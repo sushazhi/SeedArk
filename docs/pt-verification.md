@@ -1,3 +1,5 @@
+> 注（2026-11-11）：发种资料包已在提交 7895e2a 下线（`POST /pt/publish/preview` 与 `POST /pt/publish/kit` 两个接口、前端页签、类型与演示数据均已删除），本文件保留当时的验证记录，正文不再逐行改写。
+
 # 保种台 · 验收记录
 
 > 验证对象：`docs/pt-feature-proposal.md` §11 列出的 5 个方向 MVP（后端 `backend/internal/pt` + 前端 `components/PT/PTDialog.tsx`）。
@@ -6,7 +8,7 @@
 
 ## 1. 结论
 
-**通过。** 后端 `build` / `vet` / `test` 全绿，前端 `typecheck` / `build` 全绿，契约 14 条路径全部实现（16 条路由，含同路径多方法），真机端到端跑通「删除 → 自动留档 → 复活 → 删档」与「站点规则 → 日历/风险联动」。自测过程中发现并修复 4 个真实缺陷（见 §5），无遗留阻塞问题。
+**通过。** 后端 `build` / `vet` / `test` 全绿，前端 `typecheck` / `build` 全绿，契约 14 条路径全部实现（16 条路由，含同路径多方法），真机端到端跑通「删除 → 自动留档 → 复活 → 删档」与「站点规则 → 日历/风险联动」。自测过程中发现并修复 4 个真实缺陷（见 §5），无遗留阻塞问题。当时契约含发种两条路径（`/pt/publish/preview`、`/pt/publish/kit`），二者已于 7895e2a 随功能下线，其余 12 条路径的结论不受影响。
 
 ## 2. 命令与结果
 
@@ -23,7 +25,7 @@
 
 ## 3. 契约逐条比对
 
-契约中出现 14 条路径，`backend/internal/api/handlers.go:276-291` 注册 16 条路由（`/pt/sites` 与 `/pt/vault/:id` 各含两种方法）：
+契约中当时出现 14 条路径（含发种两条，已于 7895e2a 下线），`backend/internal/api/handlers.go:276-291` 注册 16 条路由（`/pt/sites` 与 `/pt/vault/:id` 各含两种方法）：
 
 | 契约路径 | 方法 | 路由行 | 结论 |
 |:--|:--|:--|:--|
@@ -36,8 +38,8 @@
 | `/pt/vault/:id/revive` | POST | 282 | ✅ 返回 `{id, via}` |
 | `/pt/vault/:id` | DELETE | 283 | ✅ 返回 `{deleted:true}` |
 | `/pt/matrix` | GET | 284 | ✅ |
-| `/pt/publish/preview` | POST | 285 | ✅ |
-| `/pt/publish/kit` | POST（multipart） | 286 | ✅ zip 含 `bbcode.txt`/`mediainfo.txt`/`checklist.txt`(+可选 `.torrent`) |
+| ~~`/pt/publish/preview`~~ | POST | 285 | 已下线（7895e2a） |
+| ~~`/pt/publish/kit`~~ | POST（multipart） | 286 | 已下线（7895e2a） |
 | `/pt/sites` | GET | 287 | ✅ `{profiles, detected}` |
 | `/pt/sites` | POST | 288 | ✅ 返回保存后的 profile |
 | `/pt/sites/seed` | POST | 289 | ✅ 返回 `{created:n}` |
@@ -87,8 +89,8 @@
 | `GET /api/pt/vault/:id/file` | 404 `{"code":1,"message":"该档案没有留存的种子文件"}` |
 | `POST /api/pt/vault/:id/revive` | 200 `{"id":21,"via":"magnet"}`（真实重新添加成功） |
 | `DELETE /api/pt/vault/:id` | 200 `{"deleted":true}`，列表与体积同步减少 |
-| `POST /api/pt/publish/preview` | 字段齐全时 `warnings=[]`；全空时 3 条告警；`bbcode` 含 `[quote]`/`[hide]`/`[img]` |
-| `POST /api/pt/publish/kit` | 200，994 字节 zip，条目 `['bbcode.txt','checklist.txt','fake.torrent','mediainfo.txt']` |
+| ~~`POST /api/pt/publish/preview`~~ | 已下线（7895e2a），当时的实测结论见 git 历史 |
+| ~~`POST /api/pt/publish/kit`~~ | 已下线（7895e2a），当时的实测结论见 git 历史 |
 | `POST /api/pt/sites` → `/sites/seed` | 新建规则成功；`seed` 为未覆盖站点 `created=3`；`M-Team(match=private-hd)` 命中最长匹配，未生成重复占位 |
 | 规则生效联动 | `hrRiskCount 0→5`、`readyCount 0→2`、日历首日 `{date:"2026-10-13",count:1,ready:true,hrRisk:true,reason:"min_days"}` |
 | `POST /api/pt/sample` | 同日连续两次均 `{"count":20,"sampled":true}` |
@@ -98,7 +100,7 @@
 ## 7. 已知限制（判定为符合 v1 约定，不计缺陷）
 
 1. 无 `.torrent` 导出能力（`driver.Backend` 未暴露），档案只留磁力；`hasTorrent=false`、`canRevive=true`；文件端点 404。
-2. 发种资料包内文本为中文；`PublishRequest.lang` 已预留未使用。
+2. ~~发种资料包内文本为中文；`PublishRequest.lang` 已预留未使用。~~ 发种资料包已于 7895e2a 整体下线，这条限制不再适用。
 3. `DEMO_MODE` 未补 `/pt/*` mock，演示模式打开 PT 弹窗显示错误态而非白屏。
 4. 采样历史依赖运行时长：首日按折算值展示（带 `≈`），随采样累积逐步转为真实增量。
 5. 所有释放时间/效率均为预计值，不触发任何自动操作。
