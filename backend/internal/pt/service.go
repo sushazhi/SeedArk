@@ -1,13 +1,10 @@
 package pt
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -1070,87 +1067,6 @@ func (s *Service) Revive(ctx context.Context, id string) (int64, string, error) 
 	return newID, "magnet", nil
 }
 
-// ---------- 发种工作台 ----------
-
-// Preview 生成 BBCode（不落盘）。生成前做基本检查，缺失项以 warnings 返回。
-// 无告警时返回空数组而非 null：契约里 warnings 是数组，前端会直接做 .length/.map。
-func Preview(req PublishRequest) PublishPreview {
-	warnings := []string{}
-	if strings.TrimSpace(req.Name) == "" {
-		warnings = append(warnings, "缺少种子名称")
-	}
-	if strings.TrimSpace(req.MediaInfo) == "" {
-		warnings = append(warnings, "未粘贴 MediaInfo，发布前请补齐")
-	}
-	if len(req.Screenshots) == 0 {
-		warnings = append(warnings, "未填写截图链接，发布前请补齐")
-	}
-	if strings.TrimSpace(req.Resolution) == "" && strings.TrimSpace(req.MediaInfo) != "" {
-		req.Resolution = guessResolution(req.MediaInfo)
-	}
-	return PublishPreview{BBCode: buildBBCode(req), Warnings: warnings}
-}
-
-// guessResolution 从 MediaInfo 文本里猜分辨率，猜不到就留空
-func guessResolution(mi string) string {
-	low := strings.ToLower(mi)
-	switch {
-	case strings.Contains(low, "3840") || strings.Contains(low, "2160p"):
-		return "3840x2160"
-	case strings.Contains(low, "1920") || strings.Contains(low, "1080p"):
-		return "1920x1080"
-	case strings.Contains(low, "1280") || strings.Contains(low, "720p"):
-		return "1280x720"
-	}
-	return ""
-}
-
-func bbcLine(k, v string) string {
-	if strings.TrimSpace(v) == "" {
-		return ""
-	}
-	return "[b]" + k + "[/b] " + v + "\n"
-}
-
-func buildBBCode(req PublishRequest) string {
-	var b strings.Builder
-	for _, s := range req.Screenshots {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		b.WriteString("[img]" + s + "[/img]\n")
-	}
-	if len(req.Screenshots) > 0 {
-		b.WriteString("\n")
-	}
-	b.WriteString("[quote]")
-	b.WriteString(bbcLine("译名", req.Title))
-	b.WriteString(bbcLine("片名", req.Name))
-	if req.Year > 0 {
-		b.WriteString(bbcLine("年代", strconv.Itoa(req.Year)))
-	}
-	b.WriteString(bbcLine("国家", req.Country))
-	b.WriteString(bbcLine("类别", req.Genre))
-	b.WriteString(bbcLine("分辨率", req.Resolution))
-	b.WriteString(bbcLine("视频编码", req.Video))
-	b.WriteString(bbcLine("音频", req.Audio))
-	b.WriteString(bbcLine("字幕", req.Subtitle))
-	if req.SizeBytes > 0 {
-		b.WriteString(bbcLine("大小", humanBytes(req.SizeBytes)))
-	}
-	if strings.TrimSpace(req.Description) != "" {
-		b.WriteString("\n" + req.Description + "\n")
-	}
-	b.WriteString("[/quote]\n")
-	if strings.TrimSpace(req.MediaInfo) != "" {
-		b.WriteString("\n[hide]MediaInfo\n")
-		b.WriteString(strings.TrimSpace(req.MediaInfo))
-		b.WriteString("\n[/hide]\n")
-	}
-	return b.String()
-}
-
 // humanBytes 体积的人类可读写法：与前端 formatBytes 同一套口径——1024 进制、
 // 自动升到「装得下它的最小单位」、小于 100 保留两位小数、大于等于 100 取整。
 //
@@ -1180,77 +1096,3 @@ func humanBytes(bytes int64) string {
 	return strconv.FormatFloat(v, 'f', 2, 64) + " " + units[i]
 }
 
-// Kit 生成发布资料包 zip：bbcode.txt、mediainfo.txt、checklist.txt（有种子时附 .torrent）
-func Kit(req PublishRequest, torrentName string, torrentData []byte) ([]byte, error) {
-	pv := Preview(req)
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	write := func(name, content string) error {
-		w, err := zw.Create(name)
-		if err != nil {
-			return err
-		}
-		_, err = w.Write([]byte(content))
-		return err
-	}
-	if err := write("bbcode.txt", pv.BBCode); err != nil {
-		return nil, err
-	}
-	mi := req.MediaInfo
-	if strings.TrimSpace(mi) == "" {
-		mi = "(未提供 MediaInfo)"
-	}
-	if err := write("mediainfo.txt", mi); err != nil {
-		return nil, err
-	}
-	if err := write("checklist.txt", checklist(req, pv)); err != nil {
-		return nil, err
-	}
-	if len(torrentData) > 0 {
-		if torrentName == "" {
-			torrentName = safeName(req.Name) + ".torrent"
-		}
-		w, err := zw.Create(path.Base(torrentName))
-		if err != nil {
-			return nil, err
-		}
-		if _, err := w.Write(torrentData); err != nil {
-			return nil, err
-		}
-	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func checklist(req PublishRequest, pv PublishPreview) string {
-	var b strings.Builder
-	b.WriteString("发布前检查清单\n\n")
-	check := func(ok bool, label string) {
-		mark := "[ ]"
-		if ok {
-			mark = "[x]"
-		}
-		b.WriteString(mark + " " + label + "\n")
-	}
-	check(strings.TrimSpace(req.Name) != "", "标题/种子名称已填写")
-	check(len(req.Screenshots) > 0, fmt.Sprintf("截图已准备（%d 张）", len(req.Screenshots)))
-	check(strings.TrimSpace(req.MediaInfo) != "", "MediaInfo 已粘贴")
-	check(strings.TrimSpace(req.Subtitle) != "", "字幕信息已填写")
-	check(strings.TrimSpace(req.Resolution) != "", "分辨率已填写")
-	check(strings.TrimSpace(req.Category) != "", "分类已选择")
-	if len(pv.Warnings) > 0 {
-		b.WriteString("\n待处理：\n")
-		for _, w := range pv.Warnings {
-			b.WriteString("- " + w + "\n")
-		}
-	}
-	b.WriteString("\n注意：资料包只生成发布素材，SeedArk 不会自动上传到站点。\n")
-	return b.String()
-}
-
-func safeName(name string) string {
-	bad := strings.NewReplacer("/", "_", "\\", "_", ":", "_", "*", "_", "?", "_", "\"", "_", "<", "_", ">", "_", "|", "_")
-	return bad.Replace(strings.TrimSpace(name))
-}

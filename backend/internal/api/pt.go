@@ -1,9 +1,7 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
@@ -132,55 +130,6 @@ func (h *Handler) ptMatrix(c *gin.Context) {
 		return
 	}
 	respond(c, out)
-}
-
-// ptPublishPreview 生成 BBCode 预览（不落盘）
-func (h *Handler) ptPublishPreview(c *gin.Context) {
-	var req pt.PublishRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondError(c, http.StatusBadRequest, "请求体无效: "+err.Error())
-		return
-	}
-	respond(c, pt.Preview(req))
-}
-
-// ptPublishKit 生成发布资料包 zip（multipart：payload + 可选 torrent）
-func (h *Handler) ptPublishKit(c *gin.Context) {
-	var req pt.PublishRequest
-	if raw := c.PostForm("payload"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &req); err != nil {
-			respondError(c, http.StatusBadRequest, "payload 无效: "+err.Error())
-			return
-		}
-	}
-	var torrentData []byte
-	var torrentName string
-	if fh, err := c.FormFile("torrent"); err == nil {
-		if fh.Size > 10<<20 {
-			respondError(c, http.StatusBadRequest, "种子文件不能超过 10MB")
-			return
-		}
-		f, err := fh.Open()
-		if err != nil {
-			respondError(c, http.StatusBadRequest, "读取种子文件失败: "+err.Error())
-			return
-		}
-		defer f.Close()
-		data, err := io.ReadAll(io.LimitReader(f, 10<<20))
-		if err != nil {
-			respondError(c, http.StatusBadRequest, "读取种子文件失败: "+err.Error())
-			return
-		}
-		torrentData = data
-		torrentName = fh.Filename
-	}
-	buf, err := pt.Kit(req, torrentName, torrentData)
-	if err != nil {
-		respondError(c, http.StatusInternalServerError, "生成资料包失败: "+err.Error())
-		return
-	}
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="seedark-publish-%s.zip"`, safeDownloadName(req.Name)))
-	c.Data(http.StatusOK, "application/zip", buf)
 }
 
 // ptSites 站点规则 + 当前检测到的站点

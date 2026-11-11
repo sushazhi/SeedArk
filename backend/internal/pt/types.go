@@ -1,5 +1,5 @@
 // Package pt 提供 PT 中心的数据能力：站点规则估算、保种资产台账、释放日历、
-// 种子档案库与复活、发种资料包、跨站同内容分组。
+// 种子档案库与复活、跨站同内容分组。
 //
 // 设计边界（与 MoviePilot 的差异）：本包只读下载器的全量种子并做资产视角的
 // 统计与估算，不参与「把内容弄进来」的搜索/订阅/整理链路；所有释放时间都是
@@ -499,32 +499,6 @@ type MatrixSummary struct {
 type Matrix struct {
 	Groups  []ContentGroup `json:"groups"`
 	Summary MatrixSummary  `json:"summary"`
-}
-
-// PublishRequest 发种资料包的输入
-type PublishRequest struct {
-	Title       string   `json:"title"`
-	Name        string   `json:"name"`
-	Site        string   `json:"site"`
-	Category    string   `json:"category"`
-	SizeBytes   int64    `json:"sizeBytes"`
-	MediaInfo   string   `json:"mediaInfo"`
-	Screenshots []string `json:"screenshots"`
-	Subtitle    string   `json:"subtitle"`
-	Video       string   `json:"video"`
-	Audio       string   `json:"audio"`
-	Resolution  string   `json:"resolution"`
-	Year        int      `json:"year"`
-	Country     string   `json:"country"`
-	Genre       string   `json:"genre"`
-	Description string   `json:"description"`
-	Lang        string   `json:"lang"` // zh / en，影响资料包内文本语言，缺省 zh
-}
-
-// PublishPreview BBCode 预览结果
-type PublishPreview struct {
-	BBCode   string   `json:"bbcode"`
-	Warnings []string `json:"warnings"`
 }
 
 // DetectedSite 当前快照里检测到的站点（用于一键生成规则）

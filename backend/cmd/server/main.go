@@ -113,7 +113,7 @@ func main() {
 	moveSvc := automove.New(manager, store)
 	policySvc := seedpolicy.New(manager, store)
 	speedSvc := speedpolicy.New(manager, store)
-	// PT 中心：资产台账/释放日历/档案库/发种/同内容。数据目录不可写等异常时
+	// PT 中心：资产台账/释放日历/档案库/同内容。数据目录不可写等异常时
 	// 降级为 nil（面板其余功能不受影响），相关接口返回 503 而不是整体启动失败。
 	ptSvc, ptErr := pt.New(manager, store, cfg.DataDir)
 	if ptErr != nil {

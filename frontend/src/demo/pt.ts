@@ -1,8 +1,8 @@
 // 保种台的演示数据。
 //
 // 演示模式跑在浏览器里、没有后端，因此这里自己造一套自洽的数据，
-// 让七个页签都有内容可看（调研文档 §4.4 列的必补项：不同站点/不同效率的种子、
-// 档案库条目、一个同内容分组、发种资料包）。数据是**手工编排**的而非从种子列表
+// 让各页签都有内容可看（调研文档 §4.4 列的必补项：不同站点/不同效率的种子、
+// 档案库条目、一个同内容分组）。数据是**手工编排**的而非从种子列表
 // 推导：演示需要保证每个页签都有代表性内容（无效做种、保种契约、超预算各来一个），
 // 推导出来的集合未必恰好覆盖这些情形。
 //
@@ -15,8 +15,6 @@ import type {
   PTLedger,
   PTMatrix,
   PTOverview,
-  PTPublishPreview,
-  PTPublishRequest,
   PTSiteProfile,
   PTSitesResponse,
   PTTorrentRef,
@@ -429,82 +427,6 @@ export function ptDeleteContract(hash: string): boolean {
     row.contractBreach = false
   }
   return existed
-}
-
-// —— 发种 ——
-export function ptPublishPreview(req: PTPublishRequest): PTPublishPreview {
-  const warnings: string[] = []
-  if (!req.name?.trim()) warnings.push('缺少种子名称')
-  if (!req.mediaInfo?.trim()) warnings.push('未粘贴 MediaInfo，发布前请补齐')
-  if (!req.screenshots?.length) warnings.push('未填写截图链接，发布前请补齐')
-  const lines = [
-    ...(req.screenshots ?? []).map((s) => `[img]${s}[/img]`),
-    '[quote]',
-    req.title ? `[b]译名[/b] ${req.title}` : '',
-    req.name ? `[b]片名[/b] ${req.name}` : '',
-    req.resolution ? `[b]分辨率[/b] ${req.resolution}` : '',
-    req.video ? `[b]视频编码[/b] ${req.video}` : '',
-    req.audio ? `[b]音频[/b] ${req.audio}` : '',
-    req.subtitle ? `[b]字幕[/b] ${req.subtitle}` : '',
-    req.sizeBytes ? `[b]大小[/b] ${(req.sizeBytes / GB).toFixed(2)} GB` : '',
-    '[/quote]',
-    req.mediaInfo ? `[hide]MediaInfo\n${req.mediaInfo}\n[/hide]` : '',
-  ]
-  return { bbcode: lines.filter(Boolean).join('\n'), warnings }
-}
-
-/** 演示资料包：真的能打开的最小 ZIP（stored，不压缩）。 */
-function crc32(bytes: Uint8Array): number {
-  let c = ~0
-  for (let i = 0; i < bytes.length; i++) {
-    c ^= bytes[i]
-    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1))
-  }
-  return ~c >>> 0
-}
-
-function makeZip(files: { name: string; text: string }[]): Blob {
-  const enc = new TextEncoder()
-  const chunks: Uint8Array[] = []
-  const central: Uint8Array[] = []
-  let offset = 0
-  const u16 = (v: number) => [v & 0xff, (v >> 8) & 0xff]
-  const u32 = (v: number) => [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff]
-
-  for (const f of files) {
-    const nameBytes = enc.encode(f.name)
-    const data = enc.encode(f.text)
-    const crc = crc32(data)
-    const local = new Uint8Array([
-      0x50, 0x4b, 0x03, 0x04, ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
-      ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nameBytes.length), ...u16(0),
-    ])
-    chunks.push(local, nameBytes, data)
-    central.push(new Uint8Array([
-      0x50, 0x4b, 0x01, 0x02, ...u16(20), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
-      ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nameBytes.length),
-      ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset),
-    ]), nameBytes)
-    offset += local.length + nameBytes.length + data.length
-  }
-  const centralSize = central.reduce((a, c) => a + c.length, 0)
-  const end = new Uint8Array([
-    0x50, 0x4b, 0x05, 0x06, ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length),
-    ...u32(centralSize), ...u32(offset), ...u16(0),
-  ])
-  // Uint8Array 的 buffer 类型在 TS 里是 ArrayBufferLike，与 BlobPart 不兼容，这里显式转一次
-  return new Blob([...chunks, ...central, end] as unknown as BlobPart[], { type: 'application/zip' })
-}
-
-export function ptPublishKit(req: PTPublishRequest, torrentName?: string): Blob {
-  const pv = ptPublishPreview(req)
-  const files = [
-    { name: 'bbcode.txt', text: pv.bbcode },
-    { name: 'mediainfo.txt', text: req.mediaInfo || '(未提供 MediaInfo)' },
-    { name: 'checklist.txt', text: `发布前检查清单\n\n[x] 标题/种子名称已填写\n${pv.warnings.map((w) => `[ ] ${w}`).join('\n')}\n\n注意：资料包只生成发布素材，SeedArk 不会自动上传到站点。\n` },
-  ]
-  if (torrentName) files.push({ name: torrentName, text: '(演示模式：未附带真实种子文件)' })
-  return makeZip(files)
 }
 
 /** 站点分布是只读视图，这里没有额外需要模拟的写操作 */

@@ -53,8 +53,6 @@ import {
   ptLedger,
   ptMatrix,
   ptOverview,
-  ptPublishKit,
-  ptPublishPreview,
   ptSample,
   ptSaveSite,
   ptSetContract,
@@ -75,12 +73,6 @@ function respond(config: InternalAxiosRequestConfig, data?: unknown): AxiosRespo
 
 function fail(config: InternalAxiosRequestConfig, message: string): AxiosResponse<ApiResponse> {
   return { data: { code: 1, message, data: null }, status: 200, statusText: 'OK', headers: {}, config }
-}
-
-// 二进制响应（档案 .torrent、发种资料包）：调用方用的是 responseType:'blob'，
-// axios 不会再套 ApiResponse，拿到的就是 Blob 本身，因此不能走 respond()
-function respondBlob(config: InternalAxiosRequestConfig, blob: Blob): AxiosResponse<Blob> {
-  return { data: blob, status: 200, statusText: 'OK', headers: {}, config }
 }
 
 function formDataToObject(data: FormData): Record<string, unknown> {
@@ -256,13 +248,6 @@ export const demoAdapter: AxiosAdapter = async (config) => {
   if (url === '/pt/sites' && method === 'post') return respond(config, ptSaveSite(body as never))
   if (url === '/pt/sites/seed' && method === 'post') return respond(config, { created: 0 })
   if (url === '/pt/contract' && method === 'post') return respond(config, ptSetContract(body as never))
-  if (url === '/pt/publish/preview' && method === 'post') return respond(config, ptPublishPreview(body as never))
-  if (url === '/pt/publish/kit' && method === 'post') {
-    let payload: never
-    try { payload = JSON.parse(String(body.payload ?? '{}')) as never } catch { payload = {} as never }
-    const file = body.torrent as { name?: string } | undefined
-    return respondBlob(config, ptPublishKit(payload, file?.name))
-  }
   // 档案文件必须先于 /pt/vault/:id 匹配，否则会被当成档案详情
   if (/^\/pt\/vault\/[^/]+\/file$/.test(url) && method === 'get') {
     // 与真实实现一致：v1 只留档磁力，没有 .torrent 文件时返回失败而不是伪造一个

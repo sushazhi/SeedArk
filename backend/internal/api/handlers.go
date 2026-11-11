@@ -275,7 +275,7 @@ func (h *Handler) Register(r *gin.Engine, prefix string) {
 		api.POST("/speedpolicy/run", h.runSpeedPolicy)
 		// Peer 地理位置
 		api.POST("/peers/geo", h.lookupPeers)
-		// PT 中心：资产台账 / 释放日历 / 档案库 / 同内容 / 发种 / 站点规则
+		// PT 中心：资产台账 / 释放日历 / 档案库 / 同内容 / 站点规则
 		api.GET("/pt/overview", h.ptOverview)
 		api.GET("/pt/ledger", h.ptLedger)
 		api.GET("/pt/calendar", h.ptCalendar)
@@ -285,8 +285,6 @@ func (h *Handler) Register(r *gin.Engine, prefix string) {
 		api.POST("/pt/vault/:id/revive", h.ptVaultRevive)
 		api.DELETE("/pt/vault/:id", h.ptVaultDelete)
 		api.GET("/pt/matrix", h.ptMatrix)
-		api.POST("/pt/publish/preview", h.ptPublishPreview)
-		api.POST("/pt/publish/kit", h.ptPublishKit)
 		api.GET("/pt/sites", h.ptSites)
 		api.POST("/pt/sites", h.ptSaveSite)
 		api.POST("/pt/sites/seed", h.ptSeedSites)

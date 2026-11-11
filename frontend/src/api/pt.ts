@@ -11,8 +11,6 @@ import type {
   PTLone,
   PTMatrix,
   PTOverview,
-  PTPublishPreview,
-  PTPublishRequest,
   PTSettings,
   PTSiteProfile,
   PTSitesResponse,
@@ -23,7 +21,7 @@ import type {
   PTVaultReviveResult,
 } from '@/types/pt'
 
-// PT 中心接口。除资料包下载（zip 二进制）外都走统一 ApiResponse 解包。
+// PT 中心接口。除种子文件下载（二进制 blob）外都走统一 ApiResponse 解包。
 export const ptApi = {
   overview: () => request<PTOverview>(client.get('/pt/overview')),
   ledger: () => request<PTLedger>(client.get('/pt/ledger')),
@@ -38,15 +36,6 @@ export const ptApi = {
     return resp.data as Blob
   },
   matrix: () => request<PTMatrix>(client.get('/pt/matrix')),
-  publishPreview: (body: PTPublishRequest) => request<PTPublishPreview>(client.post('/pt/publish/preview', body)),
-  // 资料包是 zip 流，直接拿到 Blob 由调用方触发下载
-  publishKit: async (body: PTPublishRequest, torrent?: File | null) => {
-    const form = new FormData()
-    form.append('payload', JSON.stringify(body))
-    if (torrent) form.append('torrent', torrent)
-    const resp = await client.post('/pt/publish/kit', form, { responseType: 'blob' })
-    return resp.data as Blob
-  },
   sites: () => request<PTSitesResponse>(client.get('/pt/sites')),
   saveSite: (profile: PTSiteProfile) => request<PTSiteProfile>(client.post('/pt/sites', profile)),
   deleteSite: (id: string) => request<{ deleted: boolean }>(client.delete(`/pt/sites/${encodeURIComponent(id)}`)),

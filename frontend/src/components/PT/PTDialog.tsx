@@ -5,10 +5,8 @@ import {
   AlertTriangle,
   BarChart3,
   CalendarDays,
-  Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Database,
   Download,
   FileArchive,
@@ -16,7 +14,6 @@ import {
   HardDriveDownload,
   Layers,
   Loader2,
-  Package,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -56,7 +53,6 @@ import { confirm } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { formatBytes, formatDate, formatRatio } from '@/utils/format'
-import { copyText } from '@/utils/clipboard'
 import { normalizeSearch } from '@/hooks/useFilter'
 
 // PT 状态色只引用全站已定义的状态变量，不在这里写十六进制
@@ -77,7 +73,6 @@ const TABS = [
   { id: 'ledger', icon: HardDrive },
   { id: 'vault', icon: FileArchive },
   { id: 'matrix', icon: Layers },
-  { id: 'publish', icon: Package },
   // v3：腾空间（淘汰建议/未做种/热力图）与站点数据（快照/考核/设置）
   { id: 'space', icon: HardDriveDownload },
   { id: 'site', icon: Database },
@@ -1367,180 +1362,6 @@ function MatrixTab() {
   )
 }
 
-// ---------- 发种工作台 ----------
-
-const EMPTY_PUBLISH = {
-  title: '',
-  name: '',
-  site: '',
-  category: '',
-  sizeBytes: '',
-  mediaInfo: '',
-  screenshots: '',
-  subtitle: '',
-  video: '',
-  audio: '',
-  resolution: '',
-  year: '',
-  country: '',
-  genre: '',
-  description: '',
-}
-
-function PublishTab() {
-  const { t } = useTranslation()
-  const [form, setForm] = useState(EMPTY_PUBLISH)
-  const [torrent, setTorrent] = useState<File | null>(null)
-  const [preview, setPreview] = useState<{ bbcode: string; warnings: string[] } | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  const payload = () => ({
-    title: form.title.trim(),
-    name: form.name.trim(),
-    site: form.site.trim(),
-    category: form.category.trim(),
-    sizeBytes: Math.max(0, Math.round(Number(form.sizeBytes) * 1024 * 1024 * 1024) || 0),
-    mediaInfo: form.mediaInfo,
-    screenshots: form.screenshots
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean),
-    subtitle: form.subtitle.trim(),
-    video: form.video.trim(),
-    audio: form.audio.trim(),
-    resolution: form.resolution.trim(),
-    year: Number(form.year) || 0,
-    country: form.country.trim(),
-    genre: form.genre.trim(),
-    description: form.description.trim(),
-  })
-
-  const doPreview = async () => {
-    setBusy(true)
-    try {
-      setPreview(await ptApi.publishPreview(payload()))
-    } catch {
-      /* 拦截器已提示 */
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const doKit = async () => {
-    setBusy(true)
-    try {
-      const blob = await ptApi.publishKit(payload(), torrent)
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `seedark-publish-${(form.name || 'kit').replace(/[\\/:*?"<>|]/g, '_')}.zip`
-      a.click()
-      URL.revokeObjectURL(url)
-      toast.success(t('pt.publish.kitDone'))
-    } catch {
-      /* 拦截器已提示 */
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const copy = async () => {
-    if (!preview) return
-    const ok = await copyText(preview.bbcode)
-    if (ok) toast.success(t('pt.publish.copied'))
-    else toast.error(t('pt.publish.copyFailed'))
-  }
-
-  const field = (key: keyof typeof EMPTY_PUBLISH, label: string, placeholder?: string, textarea = false) => (
-    <label className="block space-y-1">
-      <span className="text-caption1 text-gray-500 dark:text-gray-400">{label}</span>
-      {textarea ? (
-        <textarea
-          value={form[key]}
-          onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }) as typeof EMPTY_PUBLISH)}
-          placeholder={placeholder}
-          rows={key === 'mediaInfo' ? 8 : 3}
-          className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-caption1 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-        />
-      ) : (
-        <Input value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }) as typeof EMPTY_PUBLISH)} placeholder={placeholder} className="h-8 text-footnote" />
-      )}
-    </label>
-  )
-
-  return (
-    <div className="grid gap-3 lg:grid-cols-2">
-      <div className="space-y-2">
-        <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.publish.intro')}</p>
-        {field('name', t('pt.publish.name'), t('pt.publish.namePh'))}
-        <div className="grid grid-cols-2 gap-2">
-          {field('title', t('pt.publish.title'))}
-          {field('site', t('pt.publish.site'))}
-          {field('category', t('pt.publish.category'))}
-          {field('resolution', t('pt.publish.resolution'))}
-          {field('year', t('pt.publish.year'))}
-          {field('sizeBytes', t('pt.publish.sizeGiB'))}
-          {field('video', t('pt.publish.video'))}
-          {field('audio', t('pt.publish.audio'))}
-          {field('subtitle', t('pt.publish.subtitle'))}
-          {field('country', t('pt.publish.country'))}
-          {field('genre', t('pt.publish.genre'))}
-        </div>
-        {field('screenshots', t('pt.publish.screenshots'), t('pt.publish.screenshotsPh'), true)}
-        {field('mediaInfo', t('pt.publish.mediaInfo'), t('pt.publish.mediaInfoPh'), true)}
-        {field('description', t('pt.publish.description'), undefined, true)}
-        <label className="block space-y-1">
-          <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.publish.torrentFile')}</span>
-          <input
-            type="file"
-            accept=".torrent,application/x-bittorrent"
-            onChange={(e) => setTorrent(e.target.files?.[0] ?? null)}
-            className="block w-full text-caption1 file:mr-2 file:rounded-md file:border-0 file:bg-primary/10 file:px-2 file:py-1 file:text-caption1 file:text-primary"
-          />
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" className="gap-1.5" disabled={busy} onClick={() => void doPreview()}>
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sprout className="h-3.5 w-3.5" />}
-            {t('pt.publish.preview')}
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1.5" disabled={busy} onClick={() => void doKit()}>
-            <FileArchive className="h-3.5 w-3.5" />
-            {t('pt.publish.kit')}
-          </Button>
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        {preview && preview.warnings.length > 0 && (
-          <div className="rounded-tile border border-amber-400/40 bg-amber-400/10 p-2">
-            <p className="mb-1 text-caption1 font-medium">{t('pt.publish.warnings')}</p>
-            <ul className="list-inside list-disc space-y-0.5 text-caption1 text-gray-600 dark:text-gray-300">
-              {preview.warnings.map((w) => (
-                <li key={w}>{w}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <div className="flex items-center justify-between">
-          <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.publish.bbcode')}</span>
-          <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-caption1" disabled={!preview} onClick={() => void copy()}>
-            {preview ? <Copy className="h-3 w-3" /> : <Check className="h-3 w-3" />}
-            {t('pt.publish.copy')}
-          </Button>
-        </div>
-        <textarea
-          readOnly
-          value={preview?.bbcode ?? ''}
-          placeholder={t('pt.publish.previewPh')}
-          rows={18}
-          className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-caption1 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-        />
-        <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.publish.disclaimer')}</p>
-      </div>
-    </div>
-  )
-}
-
 // 时魔引擎选项。顺序就是推荐的落地顺序：先用抄录档拿到真实数字，再考虑用公式估。
 // 常量只用来列 key，文案在 i18n（pt.bonusEngine.*）。
 const BONUS_ENGINES = {
@@ -1975,9 +1796,6 @@ export function PTDialog({ open, onClose }: { open: boolean; onClose: () => void
             </TabsContent>
             <TabsContent value="matrix">
               <MatrixTab />
-            </TabsContent>
-            <TabsContent value="publish">
-              <PublishTab />
             </TabsContent>
             <TabsContent value="space">
               <SpaceTab />

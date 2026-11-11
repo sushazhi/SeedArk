@@ -281,50 +281,6 @@ type ReleaseReason = 'min_days' | 'hr' | 'ratio' | 'unknown'
 
 `sites` 是这一组压着义务的站点集合（风险视角：这份数据一旦丢，几站同时违约）；`multiServer` 表示副本跨多台下载器（跨机路径体系不同，不做共用/重复比较）。`overview` 的 `duplicateBytes` 同步改为 `reclaimableBytes` + `sharedGroups`。
 
-## 发种
-
-### POST /pt/publish/preview
-
-```json
-{
-  "title": "沙丘2",
-  "name": "Dune.Part.Two.2024.2160p.UHD.BluRay.x265",
-  "site": "M-Team",
-  "category": "电影",
-  "sizeBytes": 62400000000,
-  "mediaInfo": "General\nComplete name : ...",
-  "screenshots": ["https://example.com/01.jpg"],
-  "subtitle": "中英特效",
-  "video": "HEVC 10bit",
-  "audio": "DTS-HD MA 5.1",
-  "resolution": "3840x2160",
-  "year": 2024,
-  "country": "美国",
-  "genre": "剧情 / 科幻",
-  "description": "",
-  "lang": "zh"
-}
-```
-
-```json
-{
-  "bbcode": "[img]...[/img]\n[quote]...[/quote]",
-  "warnings": ["未填写截图链接，发布前请补齐"]
-}
-```
-
-- `warnings`：缺失项提示数组；**无告警时返回 `[]`，不是 `null`**（前端直接做 `.length` / `.map`）。
-- `lang`：模板语言，预留字段；当前只实现 `zh`，省略或传其它值都按中文生成。
-
-### POST /pt/publish/kit
-
-`multipart/form-data`：
-
-- `payload`：上面的 JSON 字符串
-- `torrent`：可选 `.torrent` 文件
-
-返回 `application/zip`，内含 `bbcode.txt`、`mediainfo.txt`、`checklist.txt`，有种子时附 `<name>.torrent`。
-
 ## 站点规则
 
 ```json
@@ -557,8 +513,8 @@ H&R 判定升级为四参数：达标 = `做种小时 ≥ minSeedDays×24` **或
 ## 前端约定
 
 - 入口：TopBar 右侧新增「保种台」按钮（`Sprout` 图标），移动端同样可见；点击打开大尺寸 Dialog。
-- 页签：概览 / 统计 / 释放日历 / 资产台账 / 档案库 / 多站辅种 / 发种 / 腾空间 / 站点数据 / 站点规则。
+- 页签：概览 / 统计 / 释放日历 / 资产台账 / 档案库 / 多站辅种 / 腾空间 / 站点数据 / 站点规则。
 - 所有估算必须显式标注「预计/估算」，不得出现「自动删除」措辞。
 - 复用现有 `glass-panel-strong`、`rounded-panel`、`text-caption1/footnote/body` 等 token；最小字号 11px。
 - 站点规则保存后，台账/日历/概览自动刷新。
-- 档案库复活、删除需二次确认；发种只生成资料包，不自动上传。
+- 档案库复活、删除需二次确认。

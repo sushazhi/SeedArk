@@ -392,30 +392,6 @@ export interface PTSitesResponse {
   detected: PTDetectedSite[]
 }
 
-export interface PTPublishRequest {
-  title: string
-  name: string
-  site: string
-  category: string
-  sizeBytes: number
-  mediaInfo: string
-  screenshots: string[]
-  subtitle: string
-  video: string
-  audio: string
-  resolution: string
-  year: number
-  country: string
-  genre: string
-  description: string
-  lang?: string
-}
-
-export interface PTPublishPreview {
-  bbcode: string
-  warnings: string[]
-}
-
 export interface PTVaultReviveResult {
   id: number
   via: 'torrent' | 'magnet'
