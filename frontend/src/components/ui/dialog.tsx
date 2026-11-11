@@ -36,7 +36,12 @@ const DialogContent = React.forwardRef<
   return (
   <DialogPortal>
     <DialogOverlay />
-    {/* flex 容器 + my-auto：内容超高时顶部对齐可滚动，否则垂直居中 */}
+    {/* flex 容器 + my-auto：内容超高时顶部对齐可滚动，否则垂直居中。
+        注意：radix 的滚动锁（RemoveScroll）只放行弹窗内容 shard 内部的滚动——它会在
+        文档级 wheel/touchmove 上 preventDefault，凡是滚动结果落在这个外层容器上的手势
+        一律无效（默认事件被拦，scrollTop 一动不动）。所以「内容比视口高」的弹窗必须
+        自己在 DialogContent 里封顶并内部滚动（flex flex-col + max-h-[...] +
+        滚动区 flex-1 min-h-0 overflow-y-auto），不能指望这个容器的 overflow-y-auto。 */}
     <div className="pointer-events-none fixed inset-0 z-50 flex justify-center overflow-y-auto p-4 sm:p-6">
       <DialogPrimitive.Content
         ref={ref}

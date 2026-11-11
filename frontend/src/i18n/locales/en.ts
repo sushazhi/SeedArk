@@ -223,6 +223,8 @@ export default {
     private: 'Private',
     selectAll: 'Select All',
     deselectAll: 'Deselect All',
+    expandFiles: 'Show files',
+    collapseFiles: 'Hide files',
     searchFiles: 'Search files...',
     noFiles: 'No matching files',
     selectedFiles: '{{n}} / {{total}} files selected',

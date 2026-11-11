@@ -223,6 +223,8 @@ export default {
     private: '私有种子',
     selectAll: '全选',
     deselectAll: '反选',
+    expandFiles: '查看内容',
+    collapseFiles: '收起',
     searchFiles: '搜索文件...',
     noFiles: '无匹配文件',
     selectedFiles: '已选 {{n}} / {{total}} 个文件',

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FolderOpen, Inbox, Search, X } from 'lucide-react'
+import { ChevronRight, FolderOpen, Inbox, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { torrentApi } from '@/api/torrent'
 import { usePlatform } from '@/platform'
@@ -72,6 +72,9 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
   // 每个种子的文件勾选状态（与 parsed 对齐）；搜索词独立于每个种子
   const [selections, setSelections] = useState<boolean[][]>([])
   const [searches, setSearches] = useState<string[]>([])
+  // 每个种子的文件清单是否展开（与 parsed 对齐）。默认折叠：种子动辄上千个文件，
+  // 选中就把整份清单铺开会把下载目录、标签等选项挤到弹窗外
+  const [expanded, setExpanded] = useState<boolean[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const reset = () => {
@@ -87,6 +90,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
     setParsedFiles([])
     setSelections([])
     setSearches([])
+    setExpanded([])
     setTab('file')
   }
 
@@ -133,10 +137,11 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
     void load()
   }, [files])
 
-  // 解析结果变化时重置勾选状态为全选（默认下载全部文件）
+  // 解析结果变化时重置勾选状态为全选（默认下载全部文件），文件清单回到折叠态
   useEffect(() => {
     setSelections(parsed.map((p) => p.files.map(() => true)))
     setSearches(parsed.map(() => ''))
+    setExpanded(parsed.map(() => false))
   }, [parsed])
 
   // 切换单个文件勾选
@@ -145,6 +150,15 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
       const next = prev.map((row) => [...row])
       if (!next[pi]) next[pi] = []
       next[pi][fi] = v
+      return next
+    })
+  }
+
+  // 展开 / 收起某个种子的文件清单
+  const toggleExpanded = (pi: number) => {
+    setExpanded((prev) => {
+      const next = [...prev]
+      next[pi] = !next[pi]
       return next
     })
   }
@@ -279,12 +293,16 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-[480px]">
-        <DialogHeader>
+      {/* 高度封顶 + 内部滚动：radix 的滚动锁（RemoveScroll）只放行弹窗内容 shard
+          内部的滚动，DialogContent 外层那个 overflow-y-auto 容器收不到滚轮/触摸手势
+          （事件被 preventDefault）。此前把超高内容交给外层容器滚，选中种子后卡片
+          既滑不动、底部的「添加」按钮也就永远点不到。 */}
+      <DialogContent className="flex max-h-[calc(100dvh-3rem)] flex-col gap-4 sm:max-w-[480px]">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t('addTorrent.title')}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="-mr-1 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
           <Tabs value={tab} onValueChange={(k) => setTab(k as 'file' | 'url')}>
             <TabsList className="grid grid-cols-2 w-full">
               <TabsTrigger value="file">{t('addTorrent.fileTab')} ({files.length})</TabsTrigger>
@@ -367,7 +385,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
                   ))}
                 </div>
               )}
-              {/* 种子内容：文件列表 + 勾选下载 + 搜索（qB 风格） */}
+              {/* 种子内容：文件列表 + 勾选下载 + 搜索（qB 风格）；清单默认折叠，按需展开 */}
               {parsed.length > 0 && (
                 <div className="space-y-2 max-h-[32dvh] overflow-y-auto pr-1">
                   {parsed.map((p, pi) => {
@@ -379,52 +397,77 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
                     const wantedCount = sel.filter(Boolean).length
                     const wantedSize = p.files.reduce((s, f, fi) => s + (sel[fi] ? f.length : 0), 0)
                     const allSelected = wantedCount === p.files.length
+                    const isOpen = expanded[pi] ?? false
                     return (
                       <div key={pi} className="rounded-xl border border-gray-200 dark:border-gray-700 p-2.5 space-y-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="flex-1 min-w-0 truncate text-footnote font-medium" title={p.name}>{p.name}</span>
                           <button
                             type="button"
-                            onClick={() => toggleAll(pi)}
+                            onClick={() => toggleExpanded(pi)}
+                            aria-expanded={isOpen}
+                            className="flex items-center gap-1.5 flex-1 min-w-0 text-left"
+                          >
+                            <ChevronRight className={`w-3.5 h-3.5 shrink-0 text-gray-400 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+                            <span className="min-w-0 truncate text-footnote font-medium" title={p.name}>{p.name}</span>
+                            {p.private && (
+                              <span className="text-caption2 text-primary shrink-0">{t('addTorrent.private')}</span>
+                            )}
+                          </button>
+                          {/* 文件清单默认折叠，展开入口放在标题行右侧 */}
+                          <button
+                            type="button"
+                            onClick={() => toggleExpanded(pi)}
+                            aria-expanded={isOpen}
+                            aria-label={`${isOpen ? t('addTorrent.collapseFiles') : t('addTorrent.expandFiles')} ${p.name}`}
                             className="text-caption1 text-primary hover:underline shrink-0"
                           >
-                            {allSelected ? t('addTorrent.deselectAll') : t('addTorrent.selectAll')}
+                            {isOpen ? t('addTorrent.collapseFiles') : t('addTorrent.expandFiles')}
                           </button>
                         </div>
-                        {p.private && (
-                          <div className="text-caption2 text-primary">{t('addTorrent.private')}</div>
+                        {isOpen && (
+                          <>
+                            <div className="flex items-center gap-2">
+                              <div className="relative flex-1 min-w-0">
+                                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+                                <Input
+                                  value={searches[pi] ?? ''}
+                                  onChange={(e) => setSearches((prev) => {
+                                    const next = [...prev]
+                                    next[pi] = e.target.value
+                                    return next
+                                  })}
+                                  placeholder={t('addTorrent.searchFiles')}
+                                  className="h-8 pl-8 text-footnote bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10 rounded-lg"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => toggleAll(pi)}
+                                className="text-caption1 text-primary hover:underline shrink-0"
+                              >
+                                {allSelected ? t('addTorrent.deselectAll') : t('addTorrent.selectAll')}
+                              </button>
+                            </div>
+                            <div className="max-h-44 overflow-y-auto space-y-0.5 pr-1">
+                              {shown.length === 0 && (
+                                <div className="text-footnote text-gray-400 text-center py-3">{t('addTorrent.noFiles')}</div>
+                              )}
+                              {shown.map(({ f, fi }) => (
+                                <label
+                                  key={fi}
+                                  className="flex items-center gap-2 min-w-0 text-footnote cursor-pointer rounded-md px-1 py-1 hover:bg-white/60 dark:hover:bg-white/8"
+                                >
+                                  <Checkbox
+                                    checked={sel[fi] ?? false}
+                                    onCheckedChange={(v) => toggleFile(pi, fi, v === true)}
+                                  />
+                                  <span className="flex-1 min-w-0 truncate" title={f.name}>{f.name}</span>
+                                  <span className="text-gray-400 tm-mono text-caption2 shrink-0">{formatBytes(f.length)}</span>
+                                </label>
+                              ))}
+                            </div>
+                          </>
                         )}
-                        <div className="relative">
-                          <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-                          <Input
-                            value={searches[pi] ?? ''}
-                            onChange={(e) => setSearches((prev) => {
-                              const next = [...prev]
-                              next[pi] = e.target.value
-                              return next
-                            })}
-                            placeholder={t('addTorrent.searchFiles')}
-                            className="h-8 pl-8 text-footnote bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10 rounded-lg"
-                          />
-                        </div>
-                        <div className="max-h-44 overflow-y-auto space-y-0.5 pr-1">
-                          {shown.length === 0 && (
-                            <div className="text-footnote text-gray-400 text-center py-3">{t('addTorrent.noFiles')}</div>
-                          )}
-                          {shown.map(({ f, fi }) => (
-                            <label
-                              key={fi}
-                              className="flex items-center gap-2 min-w-0 text-footnote cursor-pointer rounded-md px-1 py-1 hover:bg-white/60 dark:hover:bg-white/8"
-                            >
-                              <Checkbox
-                                checked={sel[fi] ?? false}
-                                onCheckedChange={(v) => toggleFile(pi, fi, v === true)}
-                              />
-                              <span className="flex-1 min-w-0 truncate" title={f.name}>{f.name}</span>
-                              <span className="text-gray-400 tm-mono text-caption2 shrink-0">{formatBytes(f.length)}</span>
-                            </label>
-                          ))}
-                        </div>
                         <div className="flex items-center justify-between text-caption1 text-gray-400">
                           <span>{t('addTorrent.selectedFiles', { n: wantedCount, total: p.files.length })}</span>
                           <span className="tm-mono">{formatBytes(wantedSize)} / {formatBytes(p.totalSize)}</span>
@@ -503,11 +546,12 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
               <Switch checked={verify} onCheckedChange={setVerify} />
             </div>
           </div>
-
-          <Button className="w-full" disabled={submitting} onClick={submit}>
-            {submitting ? t('addTorrent.submitting') : t('common.add')}
-          </Button>
         </div>
+
+        {/* 提交按钮常驻弹窗底部：种子里的文件清单再长也挤不掉它 */}
+        <Button className="w-full shrink-0" disabled={submitting} onClick={submit}>
+          {submitting ? t('addTorrent.submitting') : t('common.add')}
+        </Button>
       </DialogContent>
     </Dialog>
   )
