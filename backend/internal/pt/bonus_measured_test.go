@@ -1,0 +1,227 @@
+package pt
+
+import (
+	"testing"
+	"time"
+
+	"github.com/sushazhi/seedark/backend/internal/state"
+)
+
+// 实测时魔（快照差分）与「没配口径时退回实测」的口径测试。
+//
+// 这一组的来由：用户接上 MoviePilot 数据源后，概览「站点分布」的时魔列仍然显示「—」。
+// 原因是那一列此前只认站点规则里的口径（公式 / 抄录），数据源采到的魔力读数只喂给了
+// 站点数据页的「时魔三通道」。下面几条把「读数够不够 → 出不出数 → 出哪个数」钉死。
+
+func floatDiff(a, b float64) float64 {
+	if a > b {
+		return a - b
+	}
+	return b - a
+}
+
+func TestMeasuredBonusOfSite(t *testing.T) {
+	base := time.Unix(testBase, 0).Unix()
+	// 历史按时间倒序（snapStore 的排序约定），第一条是最近的
+	snap := func(at int64, bonus float64) SiteSnapshot {
+		return SiteSnapshot{Site: "M-Team", At: at, Bonus: bonus}
+	}
+	cases := []struct {
+		name    string
+		history []SiteSnapshot
+		want    measuredBonus
+	}{
+		{
+			name:    "没有快照",
+			history: nil,
+			want:    measuredBonus{Reason: MeasuredReasonNoBonus},
+		},
+		{
+			name:    "有快照但没有魔力读数（没填或站点不显示魔力）",
+			history: []SiteSnapshot{{Site: "M-Team", At: base}, {Site: "M-Team", At: base - 3600}},
+			want:    measuredBonus{Reason: MeasuredReasonNoBonus},
+		},
+		{
+			name:    "只有一条读数：差一个点，不能拿 0 当分母",
+			history: []SiteSnapshot{snap(base, 1200)},
+			want:    measuredBonus{Points: 1, Reason: MeasuredReasonOnePoint},
+		},
+		{
+			name:    "两条读数相隔不足 1 小时：噪声太大，判不可比",
+			history: []SiteSnapshot{snap(base, 1210), snap(base-30*60, 1200)},
+			want:    measuredBonus{Points: 2, Hours: 0.5, Reason: MeasuredReasonShortWindow},
+		},
+		{
+			name:    "魔力下降：期间兑换过，差分不是做种收益",
+			history: []SiteSnapshot{snap(base, 900), snap(base-2*3600, 1200)},
+			want:    measuredBonus{Points: 2, Hours: 2, Reason: MeasuredReasonBonusDrop},
+		},
+		{
+			name:    "两条读数相隔 2 小时：120 点差 = 60/h",
+			history: []SiteSnapshot{snap(base, 1320), snap(base-2*3600, 1200)},
+			want:    measuredBonus{Points: 2, Hours: 2, PerHour: 60},
+		},
+		{
+			name: "中间没填魔力的快照不参与差分（不能把「没填」当读数 0）",
+			history: []SiteSnapshot{
+				snap(base, 1320),
+				{Site: "M-Team", At: base - 3600}, // 手工登记没填魔力
+				snap(base-2*3600, 1200),
+			},
+			want: measuredBonus{Points: 2, Hours: 2, PerHour: 60},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := measuredBonusOfSite(tc.history, "M-Team")
+			if got.Reason != tc.want.Reason {
+				t.Fatalf("Reason = %q, want %q", got.Reason, tc.want.Reason)
+			}
+			if got.Points != tc.want.Points {
+				t.Errorf("Points = %d, want %d", got.Points, tc.want.Points)
+			}
+			if floatDiff(got.Hours, tc.want.Hours) > 1e-9 {
+				t.Errorf("Hours = %v, want %v", got.Hours, tc.want.Hours)
+			}
+			if floatDiff(got.PerHour, tc.want.PerHour) > 1e-9 {
+				t.Errorf("PerHour = %v, want %v", got.PerHour, tc.want.PerHour)
+			}
+		})
+	}
+}
+
+// MoviePilot 的站点名是「M-Team」，tracker 主机是「m-team.io」；没配站点规则时
+// 两边对不上，概览就取不到实测值。归一化兜底必须能补上，但不能乱补。
+func TestMeasuredIndexLookup(t *testing.T) {
+	ix := newMeasuredIndex(map[string]measuredBonus{
+		"M-Team": {PerHour: 47.7, Hours: 6, Points: 2},
+		"tjupt":  {PerHour: 108, Hours: 6, Points: 2},
+	})
+	cases := []struct {
+		name  string
+		names []string
+		want  bool
+		value float64
+	}{
+		{"精确名", []string{"M-Team"}, true, 47.7},
+		{"tracker 主机名按归一化前缀命中", []string{"", "m-team.io"}, true, 47.7},
+		{"规则名与主机名都给时用规则名", []string{"tjupt", "tjupt.org"}, true, 108},
+		{"完全不认识的站不给数", []string{"springsunday.net"}, false, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := ix.lookup(tc.names...)
+			if ok != tc.want {
+				t.Fatalf("lookup(%v) ok = %v, want %v", tc.names, ok, tc.want)
+			}
+			if ok && floatDiff(got.PerHour, tc.value) > 1e-9 {
+				t.Errorf("PerHour = %v, want %v", got.PerHour, tc.value)
+			}
+		})
+	}
+
+	// 前缀命中多个站时必须放弃：把 A 站的时魔安到 B 站上比显示「—」更糟
+	ambiguous := newMeasuredIndex(map[string]measuredBonus{
+		"M-Team.io": {PerHour: 1, Points: 2},
+		"M-Team.cc": {PerHour: 2, Points: 2},
+	})
+	if _, ok := ambiguous.lookup("mteam"); ok {
+		t.Error("前缀命中多个站时应放弃，不能猜一个")
+	}
+
+	// 两个站点名归一到同一个键时同样放弃（归一表里删掉，不让后写的那条覆盖）
+	dup := newMeasuredIndex(map[string]measuredBonus{
+		"M-Team": {PerHour: 1, Points: 2},
+		"m team": {PerHour: 2, Points: 2},
+	})
+	if _, ok := dup.lookup("m.team"); ok {
+		t.Error("归一键冲突时不该出数")
+	}
+}
+
+// bonusForSite 的优先级：规则口径优先，算不出来才退回实测；显式「该站没有时魔」不退回。
+func TestBonusForSiteFallsBackToMeasured(t *testing.T) {
+	svc := &Service{local: newTestLocal(t), snaps: newSnapStore(t.TempDir())}
+	formula := state.SiteProfile{
+		Name: "公式站", Enabled: true,
+		BonusN0: 7, BonusB0: 50, BonusL: 300, BonusT0Weeks: 4, BonusPerSeeding: 0.1, BonusMaxSeeding: 50,
+	}
+	cc := &calcCtx{bonus: map[string]bonusCtx{
+		"公式站": {hasParams: true, sumA: 300, count: 10, perCount: 10},
+	}}
+	ix := newMeasuredIndex(map[string]measuredBonus{
+		"公式站": {PerHour: 99, Hours: 6, Points: 2},
+		"实测站": {PerHour: 12.5, Hours: 6, Points: 2},
+	})
+
+	// ① 配了口径且参数齐全：出公式值，不被实测覆盖
+	got := svc.bonusForSite(formula, cc, ix, "公式站")
+	if !got.OK || got.Engine != state.BonusEngineNexusPHP {
+		t.Fatalf("配了口径应走公式，got %+v", got)
+	}
+	if want := bonusTotalFrom(formula, 300, 10); floatDiff(got.PerHour, want) > 1e-9 {
+		t.Errorf("公式值 = %v, want %v", got.PerHour, want)
+	}
+
+	// ② 没配站点规则：退回实测值，并把口径标成 measured
+	none := state.SiteProfile{}
+	got = svc.bonusForSite(none, cc, ix, "实测站")
+	if !got.OK || got.Engine != EngineMeasured || floatDiff(got.PerHour, 12.5) > 1e-9 {
+		t.Fatalf("没配口径应退回数据源实测，got %+v", got)
+	}
+	if floatDiff(got.Hours, 6) > 1e-9 {
+		t.Errorf("实测窗口 = %v, want 6h", got.Hours)
+	}
+
+	// ③ 配了口径但参数不齐（例如只填了 B0）：同样退回实测。
+	// cc 里的 hasParams 是 bonusCtxBySite 按同一份规则算出来的，这里如实模拟「不齐」。
+	broken := formula
+	broken.BonusL = 0
+	brokenCC := &calcCtx{bonus: map[string]bonusCtx{"公式站": {hasParams: false}}}
+	got = svc.bonusForSite(broken, brokenCC, ix, "公式站")
+	if !got.OK || got.Engine != EngineMeasured || floatDiff(got.PerHour, 99) > 1e-9 {
+		t.Fatalf("参数不齐应退回实测，got %+v", got)
+	}
+
+	// ④ 显式声明「该站没有时魔」：即使数据源有读数也不退回（用户的判断优先）
+	noBonus := formula
+	noBonus.BonusEngine = state.BonusEngineNone
+	if got = svc.bonusForSite(noBonus, cc, ix, "公式站"); got.OK {
+		t.Fatalf("engine=none 不该出数，got %+v", got)
+	}
+
+	// ⑤ 有数据源但读数还不够：带回原因码，界面据此说「还在积累」
+	ixPending := newMeasuredIndex(map[string]measuredBonus{
+		"实测站": {Points: 1, Reason: MeasuredReasonOnePoint},
+	})
+	got = svc.bonusForSite(none, cc, ixPending, "实测站")
+	if got.OK || got.Reason != MeasuredReasonOnePoint || got.Points != 1 {
+		t.Fatalf("只有一条读数时应带回原因，got %+v", got)
+	}
+}
+
+// 整条链路：快照落盘 → 差分 → 站点分布行的 tracker 主机名取到值。
+// MoviePilot 写进来的是站点名（M-Team），下载器给的是主机名（m-team.io），
+// 中间那一步必须能对上，否则「接了数据源但时魔还是不显示」。
+func TestMeasuredBonusChainFromSnapshots(t *testing.T) {
+	svc := &Service{local: newTestLocal(t), snaps: newSnapStore(t.TempDir())}
+	// 用真实时钟：快照保留窗口是「最近 180 天」，固定基准时间会被裁掉
+	now := time.Now()
+	if _, err := svc.snaps.add(SiteSnapshot{Site: "M-Team", At: now.Add(-6 * time.Hour).Unix(), Bonus: 1000}); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if _, err := svc.snaps.add(SiteSnapshot{Site: "M-Team", At: now.Unix(), Bonus: 1400}); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	ix := newMeasuredIndex(svc.measuredBonusBySite(nil))
+	v := svc.bonusForSite(state.SiteProfile{}, &calcCtx{}, ix, "m-team.io")
+	if !v.OK || v.Engine != EngineMeasured {
+		t.Fatalf("应出实测值，got %+v", v)
+	}
+	if want := 400.0 / 6; floatDiff(v.PerHour, want) > 1e-9 {
+		t.Errorf("实测值 = %v, want %v", v.PerHour, want)
+	}
+	if floatDiff(v.Hours, 6) > 1e-9 {
+		t.Errorf("窗口 = %v, want 6h", v.Hours)
+	}
+}

@@ -288,6 +288,7 @@ type ReleaseReason = 'min_days' | 'hr' | 'ratio' | 'unknown'
   "id": "mt",
   "name": "M-Team",
   "match": "m-team",
+  "trackers": ["m-team.cc", "tracker.m-team.cc"],
   "minSeedDays": 30,
   "minRatio": 1.0,
   "hrSeedHours": 0,
@@ -295,7 +296,9 @@ type ReleaseReason = 'min_days' | 'hr' | 'ratio' | 'unknown'
 }
 ```
 
-- `match`：大小写不敏感的子串，匹配 Tracker 主机名/站点名。
+- `match`：大小写不敏感的子串，匹配 Tracker 主机名/站点名；命中处必须落在词边界（`.` / `-` / `_` / 空格）上，
+  因此 `m-team` 命中 `tracker.m-team.cc`、不命中 `m-teambition.com`。
+- `trackers`：该站自己的 announce 主机清单，按域名后缀比较（见下节「站点对照」）。缺省 = 只靠 `match`。
 - 规则用于：`releaseAt = max(doneDate + minSeedDays 天, doneDate + hrSeedHours 小时)`；`hrSeedHours>0 && 做种秒数 < hrSeedHours*3600` 判为 H&R 风险。
 - `minSeedDays=0 && hrSeedHours=0` → `releaseAt=0`，前端显示「待定」。
 
@@ -327,6 +330,70 @@ type ReleaseReason = 'min_days' | 'hr' | 'ratio' | 'unknown'
 ```json
 { "created": 5 }
 ```
+
+## 站点对照（tracker 主机 ↔ 站点）
+
+同一个站的 announce 域常常不止一个（`m-team.cc` / `tracker.m-team.cc` / `kp.m-team.cc`），
+而「站点数据」里的站名是用户手打的。规则里的 `trackers` 就是这条归属关系：
+
+```json
+{ "name": "M-Team", "match": "m-team", "trackers": ["m-team.cc", "kp.m-team.cc"] }
+```
+
+- **匹配顺序**：站点名全等 → `trackers`（全等 → 域名后缀）→ `match`（带词边界、双向子串）；同档内模式串更长者优先。
+- `trackers` 按**域名后缀**比较：`m-team.cc` 命中 `tracker.m-team.cc`，不命中 `m-teambition.com`。
+- 比较前统一归一化：小写、去协议 / 路径 / 端口 / 尾点 / `www.`（`NormalizeSiteHost`）。
+- **规范站名**（`ResolveSiteName`）：命中规则取规则名，否则取归一化后的主机名。以下接口一律按它分组，
+  因此 `m-team`、`tracker.m-team.cc` 会算同一个站：
+  - `SiteStat.trackers`（概览站点分布行覆盖的域名，缺省 = 该站没登记过）；
+  - `SiteSnapshot.siteName` / `ExamItem.siteName`（读接口时算出来，不落盘；`site` 仍是手打原样）；
+  - `SnapshotDiff.site` + `SnapshotDiff.sites`（规范名 + 它名下出现过的原始写法）。
+
+### GET /pt/sites/registry
+
+```json
+{
+  "sites": [
+    {
+      "site": "M-Team",
+      "profileId": "sp-1",
+      "match": "m-team",
+      "hasRule": true,
+      "trackers": [
+        { "host": "tracker.m-team.cc", "count": 428, "source": "observed" },
+        { "host": "m-team.cc", "count": 0, "source": "rule" }
+      ],
+      "count": 428,
+      "size": 1234567890
+    },
+    { "site": "passthepopcorn.me", "hasRule": false, "trackers": [{ "host": "passthepopcorn.me", "count": 12, "source": "observed" }], "count": 12, "size": 999 }
+  ],
+  "unassigned": [{ "host": "passthepopcorn.me", "count": 12, "source": "observed" }],
+  "generatedAt": 1730000000,
+  "note": "…口径说明…"
+}
+```
+
+- `source`：`rule` = 只在规则里登记过（当前没种子在用它，`count=0`）；`observed` = 只在种子列表里观察到；
+  `both` = 登记过且观察到了。
+- `count` / `size` 与概览站点分布同一口径（`displaySite`），两处数字不同即为 bug。
+- 只收「有规则认领」或「本身就是种子归属站」的主机：种子上挂的公共 tracker 不进表，否则「待归属」会被堆满。
+- `unassigned` 是 `sites` 里 `hasRule=false` 那些行的主机，单独一份便于前端直接给计数。
+
+### POST /pt/sites/trackers/bind
+
+```json
+{ "site": "m-team", "host": "http://tracker.m-team.cc:8443/announce" }
+```
+
+返回保存后的 profile。`host` 按 `NormalizeSiteHost` 归一后追加到该站的 `trackers`（已存在则不重复加）；
+站点不存在时**新建一条占位规则**（`minSeedDays/minRatio/hrSeedHours` 全 0、`match` 取站名），
+与 `/pt/sites/seed` 同一口径——不替用户猜天数。只写站点规则，不改任何种子、不向站点发请求。
+
+### POST /pt/sites/trackers/unbind
+
+请求体同上，返回保存后的 profile。只移除 `trackers` 里**显式登记**的那一条；
+靠 `match` 推断出来的归属要用改匹配串的方式断开（否则会出现「点了没反应」的按钮）。
 
 ## POST /pt/sample
 
@@ -415,10 +482,11 @@ type ReleaseReason = 'min_days' | 'hr' | 'ratio' | 'unknown'
           "usedPercent": 79.4, "lowSpace": true, "targetFreeGb": 50 },
 "scarcity": { "scarceCount": 12, "scarceBytes": 812000000000, "unknownCount": 3 },
 "bonusCap": { "perHour": 107, "configured": true, "bestSite": "M-Team",
-              "engine": "nexusphp", "configCount": 3,
+              "engine": "nexusphp", "configCount": 3, "measuredCount": 1,
               "totalPerHour": 186.4,
               "sites": [ { "site": "M-Team", "engine": "nexusphp", "perHour": 92.6, "capPerHour": 107,
-                           "localSumA": 567.7, "count": 19, "observedA": 758.9, "verified": true } ] }
+                           "localSumA": 567.7, "count": 19, "observedA": 758.9, "verified": true },
+                         { "site": "tjupt", "engine": "measured", "perHour": 108.3, "measuredHours": 6.5 } ] }
 ```
 
 `disk.lowSpace` = `freeBytes < targetFreeGb`（设置 `releaseTargetFreeGb`，默认 50，0 = 不判断）。
@@ -431,18 +499,37 @@ type ReleaseReason = 'min_days' | 'hr' | 'ratio' | 'unknown'
   与 `engine` 一起显示，且界面**不得**拿它当头条。
 - `totalPerHour`（v3.1 新增，**卡片头条用这个**）= 各配置站**实际每小时**的合计：
   nexusphp 站 = 本地复刻的 `B(ΣA, 颗数)`（`bonusTotalFrom`，颗数只计正在做种的），
-  manual 站 = 用户抄录的站点时魔。未配口径的站不计入、也不补 0——「不知道」不能冒充「没有」。
+  manual 站 = 用户抄录的站点时魔，**没配口径但接了数据源的站** = 快照差分实测值
+  （`engine=measured`，见下）。未配口径且没有实测值的站不计入、也不补 0——「不知道」不能冒充「没有」。
 - `sites[]` 每站明细：`perHour`（实际）、`capPerHour`（上限）、`localSumA`/`count`
-  （本地复刻的 ΣA 与做种颗数）、`observedA`（用户从站点页抄的 `(A = xx.x)`）。
+  （本地复刻的 ΣA 与做种颗数）、`observedA`（用户从站点页抄的 `(A = xx.x)`）、
+  `measuredHours`（仅 `engine=measured`：差分跨度，小时）。
   `localSumA` 与 `observedA` 是**对账锚点**：两者一致 → 公式参数与做种集合都对；
   差得远 → 站点改过公式、或有种子在别的客户端/已停止（站点只给 `seeder='yes'` 的 peer 计时魔）。
-- `configured=false` 表示**一个站都没配口径**（不是「时魔为 0」）；`configCount` 是配了口径的站数，
-  界面用它写覆盖率（如 `3/8 个站已配口径`）。
-- **`sites[]`（站点分布表）的每站时魔列**与 `bonusCap.sites` 共用同一个实现（`bonusActualOf`），
-  两处数字不同就是 bug。`SiteStat` 新增 `bonusSet` / `bonusPerHour` / `bonusCapPerHour` /
-  `bonusEngine`：`bonusSet=false`（未配口径）界面显示「—」，`bonusSet=true` 且 `bonusPerHour=0`
+- `configured=false` 表示**一个站都没配口径、也没有实测值**（不是「时魔为 0」）；
+  `configCount` 是配了口径的站数，`measuredCount` 是退回实测的站数（与 `configCount` 分开：
+  实测不是用户配的，混进覆盖率会让人以为规则卡填过了）。
+- **`sites[]`（站点分布表）的每站时魔列**与 `bonusCap.sites` 共用同一个实现（`bonusForSite`），
+  两处数字不同就是 bug。`SiteStat` 的 `bonusSet` / `bonusPerHour` / `bonusCapPerHour` /
+  `bonusEngine`：`bonusSet=false` 界面显示「—」，`bonusSet=true` 且 `bonusPerHour=0`
   显示 `0/h`——「不知道」不能冒充「没有」。注意集合量以**规则名**为键，站点分布的站点名
   可能被规则名覆盖（站点 m-team ↔ 规则名 mt），两边的键必须都走 `profileFor` 归一。
+
+**`engine=measured`：没配口径时退回数据源实测**（v3.2 起）。
+站点规则只有「公式复刻」与「抄录」两条路，两者都需要用户先填规则卡；接了 MoviePilot
+只读数据源之后，魔力读数已经落进 `site-snapshots.json`，于是再加一条兜底：
+
+- 取值 = 最近两条**带魔力读数**（`Bonus>0`）的快照差分 `(b₂−b₁)/Δh`；
+- 优先级**配置优先**：规则卡算得出就一律用规则卡的值；只有「没配规则」或「参数不齐」
+  的站才退回实测。显式 `bonusEngine=none`（该站本来没有时魔）不退回——用户的判断优先；
+- `SiteStat` 另带 `bonusMeasuredHours`（差分跨度）与 `bonusPendingReason`：后者只在
+  「接了数据源却还算不出」时出现，取值 `no-bonus`（快照里没有魔力读数）/
+  `one-point`（只有一条读数）/ `short-window`（两条相隔不足 1 小时）/
+  `bonus-drop`（期间魔力下降，兑换或赠送过）。此时界面仍显示「—」，但 title 说明卡在哪一步；
+- 站点名匹配：MP 的站点名（`M-Team`）与 tracker 主机名（`m-team.io`）不是一套命名，
+  查表顺序为「规则名 / 行内站名 → 小写去符号后的精确值 → 唯一前缀」，多个候选时放弃（不猜）。
+- `diff[]` 的 `bonusPerHourMeasured` 与这一列读的是**同一个差分实现**（`measuredBonusOfSite`），
+  站点数据页与概览不会给出两个不同的「实测值」。
 
 ### 3. `GET /pt/eviction`
 
@@ -510,10 +597,57 @@ H&R 判定升级为四参数：达标 = `做种小时 ≥ minSeedDays×24` **或
 
 `VaultEntry` 增 `reason`（`manual` / `policy` / `api`）与 `reasonNote`；做种策略自动删种也会先留档。
 
+### 8. 站点刷流看板（B12）
+
+- `GET /pt/traffic/sites?days=7|30`（`days` 缺省 30，超出范围收敛到 `[7,30]`：采样只留 45 天）；也可用 `from=YYYY-MM-DD&to=YYYY-MM-DD` 指定闭区间（1–30 天，`to` 不得晚于今天）。
+- 响应 `{ days, from, to, series: ["2006-01-02", …], sites: [...], totals, coverage, expectedDays, sampledDays, coverageRatio, sampleGaps, note }`；
+  `sites[]` 每项 `{ site, days: [{ date, up, down, known, downKnown }], uploaded, downloaded, knownDays, downDays, dailyUpload, coverage, count, size, siteUploadedSet?, siteUploaded?, siteDownloaded?, siteRatio?, siteAt?, promo?, promoDays?, promoNote?, promoDetail?, top: [] }`。
+  全站 `totals.knownDays` 取「窗口内任一站点有样本的自然日」的并集，不以各站最大天数作分母。
+- 口径纪律（与 `uploadedToday` 同一把尺子）：
+  - 每天的增量有两条来源，**优先用采样时逐次累加**（`samples.json` 每日的 `inc`）：它涵盖
+    「当天加、当天删」的种子——这类种子等不到「第二天的读数」，只靠高水位差会整段丢掉。
+    没有累加记录的老数据仍按「当天有读数 **且** 日历前一天也有读数、读数未回退」还原。
+  - 两条路径都算不出的那格 `known=false`，**不是 0**——「没采到」和「没刷」必须能分开。
+    累加在采样间隔超过 2 小时（服务停过/下载器重启）时判废，不补那一段，免得画出假尖峰。
+  - `downKnown=false` 表示该日没有可比下载读数（`down` 字段此时无意义，不能拿去算分享率）。
+  - 站点归属沿用 `displaySite`；**归属在采样时落盘**（`samples.json` 的 `hosts`，实例键 → 站点名，随采样窗口裁剪），
+    因此窗口内已经删掉的种子（刷流常态）仍然算在正确的站上；再退回档案库的 `site`。
+    落盘的是主机名时，读取会按**当前**站点规则升级成规则名（规则改名不动历史归属）。
+  - **采样身份是 `s<ServerIndex>:<infohash>`**（`identity.go`）：同一 infohash 同时存在于多台下载器时分别记账，避免互相覆盖；
+    单下载器或 `ServerIndex` 为空时仍用裸 hash 兼容旧 `samples.json`。报表/榜单按裸 hash 聚合，对外仍按 hash 展示。
+    规则读取 `TodayDelta` 时使用 `HashKnown` / `HashUnknown` / `HashRollback` 兼容视图。
+  - 连归属都没有的增量单列在 `unattributedUploaded` / `unattributedDownloaded`，不猜站也不静默丢。
+  - `coverageRatio = sampledDays / expectedDays`；`sampleGaps` 是窗口内没有任何可归属样本的日期，前端单独提示，**不按 0 参与日均**。
+  - `promo` = 站点侧 Δ上传 ÷ 本地 Δ上传，只统计**该站**的本地增量；取最近两条带上传读数的站点快照，且快照日期必须落在当前看板区间内。
+    快照不足 / 读数回退 / 区间无本地增量时不给数，原因写 `promoNote`（不拿 ×1.00 冒充「没促销」）。
+    `promoDetail` 摊开 `siteUploadedFrom/To、siteDelta、localDelta、fromAt、toAt、spanDays、localDays`。
+  - `siteUploadedSet=true` 表示最近快照登记过上传读数（允许读数为 0）；`false/缺省` 才是「未登记」。
+- 站点表在「有站但这段没出量」时照样返回（`totals.uploaded=0`、各行 0），前端据此显示表格而不是空态。
+- 采样落盘相应扩展：`DataDir/pt/samples.json` 的每天条目在 `up` 之外新增 `down`（老文件缺该字段按「没有下载读数」处理）
+  与 `inc`（当天逐次累加的增量）；文件级新增 `hosts`（实例键 → 站点名）与 `last`（实例键 → 上次读数，用于累加）。
+
+### 9. 站点快照与考核（v3）
+
+- 快照 ID 稳定，格式 `snap-<unix秒>-<序号>`；旧数据加载时迁移为 `legacy-<at>-<index>`。每站最多 400 条、最多 180 天。
+- `SiteSnapshot` 新增 `id`、`hasUploaded`（允许上传读数为 0 的有效快照）。
+- 路由：
+  - `GET /pt/snapshots` → `{ items, diff }`
+  - `POST /pt/snapshots` 新增
+  - `PUT /pt/snapshots/id/:id` 编辑单条（保留原 ID，`at` 缺省沿用原时间）
+  - `DELETE /pt/snapshots/id/:id` 只删除这一条
+  - `POST /pt/snapshots/import` 接受 `{ items: [...] }` 或 JSON 数组，整批校验后一次落盘
+  - `DELETE /pt/snapshots/site/:site` 清空整站（前端必须二次确认并提示先导出）
+  - 旧的 `DELETE /pt/snapshots/:site` 已移除，避免与单条删除混淆
+- 校验：站点名必填且 ≤80 字符；`at` 不得晚于当前时间或早于 180 天前；上传/下载/做种数量/做种体积/H&R 计数必须非负；分享率/魔力/做种积分必须非负有限数。
+- 参数错误返回 400，落盘失败返回 500；写盘失败时内存状态回滚，不再返回成功。
+- `GET /pt/exams` 增加 `alerts: [{ level: info|warning|critical, site, title, detail }]`：
+  考核临近（≤7 天）或逾期且未达标、站点快照 H&R 未满足/预警、本地做种时长估算的 H&R 风险。
+  H&R 提醒不依赖是否录入考核目标。
+
 ## 前端约定
 
 - 入口：TopBar 右侧新增「保种台」按钮（`Sprout` 图标），移动端同样可见；点击打开大尺寸 Dialog。
-- 页签：概览 / 统计 / 释放日历 / 资产台账 / 档案库 / 多站辅种 / 腾空间 / 站点数据 / 站点规则。
+- 页签：概览 / 统计 / 释放日历 / 资产台账 / 档案库 / 多站辅种 / 空间清理 / 站点数据 / 站点规则。
 - 所有估算必须显式标注「预计/估算」，不得出现「自动删除」措辞。
 - 复用现有 `glass-panel-strong`、`rounded-panel`、`text-caption1/footnote/body` 等 token；最小字号 11px。
 - 站点规则保存后，台账/日历/概览自动刷新。

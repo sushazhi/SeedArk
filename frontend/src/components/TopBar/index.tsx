@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   FilePlus2,
@@ -13,6 +13,7 @@ import {
   Play,
   Plus,
   Repeat,
+  Regex,
   RotateCcw,
   Search,
   Settings,
@@ -36,6 +37,7 @@ import { tagColor } from '@/utils/tagColor'
 import { translateError } from '@/utils/errorText'
 import { toast } from '@/lib/toast'
 import { copyText } from '@/utils/clipboard'
+import { parseSearchQuery } from '@/utils/searchQuery'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -127,6 +129,29 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
   const [moveOpen, setMoveOpen] = useState(false)
   const [limitOpen, setLimitOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+
+  // 搜索输入：本地草稿 + 300ms 防抖写入 store。
+  // 每次按键都直接写 store 会让整个列表（含虚拟滚动与侧栏计数）逐字重算，
+  // 上千颗种子时肉眼可见地卡；草稿保证输入框本身零延迟。
+  const [searchDraft, setSearchDraft] = useState(search)
+  // 记录「已经提交给 store 的值」，用来区分「外部改动（清胶囊 / 清除全部）」与
+  // 「自己正在打字」——否则防抖回调会把用户的输入覆盖回去
+  const committedRef = useRef(search)
+  useEffect(() => {
+    if (search === committedRef.current) return
+    committedRef.current = search
+    setSearchDraft(search)
+  }, [search])
+  useEffect(() => {
+    if (searchDraft === committedRef.current) return
+    const timer = setTimeout(() => {
+      committedRef.current = searchDraft
+      setFilters({ search: searchDraft })
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [searchDraft, setFilters])
+  // 当前输入是否被当作正则：图标与 title 都随之切换，用户随时知道自己在哪种模式里
+  const searchParsed = useMemo(() => parseSearchQuery(searchDraft), [searchDraft])
 
   const hasSelection = selectedIds.length > 0
   // 与空列表里的「清除全部筛选」用同一判定：状态 / 站点 / 目录 / 标签 / 错误 / 搜索
@@ -233,20 +258,35 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           )}
         >
           <div className="relative w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            {searchParsed.isRegex ? (
+              <Regex className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary" aria-hidden />
+            ) : (
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" aria-hidden />
+            )}
             <Input
               id="search-input"
               data-search-input
               enterKeyHint="search"
               aria-label={t('topbar.searchAria')}
-              value={search}
-              onChange={(e) => setFilters({ search: e.target.value })}
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
               placeholder={t('topbar.searchPlaceholder')}
+              // 语法提示挂在 title 上：不占版面，鼠标停留即可看到「还能怎么搜」
+              title={t('topbar.searchSyntax')}
               className={cn(
                 isMobile ? 'h-11' : 'h-9',
                 'pl-9 pr-3 rounded-full bg-white/60 dark:bg-white/10 border-transparent shadow-inner text-body focus-visible:ring-primary/50',
               )}
             />
+            {/* 排除词生效时给一颗小标记：否则「明明有种子却搜不到」会无从解释 */}
+            {searchParsed.hasExclude && (
+              <span
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-caption2 tm-mono px-1 rounded bg-orange-500/15 text-orange-600 dark:text-orange-300"
+                title={t('topbar.searchExcludeActive')}
+              >
+                −
+              </span>
+            )}
           </div>
         </div>
 

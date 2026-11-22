@@ -152,6 +152,9 @@ func main() {
 	go speedSvc.Run(ctx)
 	if ptSvc != nil {
 		go ptSvc.Run(ctx)
+		// 数据源（MoviePilot）同步循环：未配置或未启用时每轮直接跳过，
+		// 因此常驻启动不会产生任何网络请求
+		go ptSvc.RunMPSource(ctx)
 	}
 	if trafficSvc != nil {
 		go trafficSvc.Run(ctx)

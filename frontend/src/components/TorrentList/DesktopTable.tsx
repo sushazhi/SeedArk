@@ -12,6 +12,8 @@ import { useAppStore } from '@/stores/appStore'
 import type { ColumnConfig, Torrent } from '@/types'
 import { formatBytes, formatDate, formatDuration, formatEta, formatRatio, formatSpeed } from '@/utils/format'
 import { translateError } from '@/utils/errorText'
+import { hasSiteAlias, siteLabel } from '@/utils/siteAlias'
+import { availableColumns } from '@/utils/columns'
 import { toast } from '@/lib/toast'
 import { cn, cssVars } from '@/lib/utils'
 import { tagColor } from '@/utils/tagColor'
@@ -19,6 +21,7 @@ import { StatusTag } from '@/components/status/StatusTag'
 import { ServerCell } from '@/components/TorrentList/ServerCell'
 import { ProgressBar } from '@/components/TorrentList/ProgressBar'
 import { EmptyList } from '@/components/TorrentList/EmptyList'
+import { TrackerHealthBanner } from '@/components/TorrentList/TrackerHealthBanner'
 import { buildTorrentMenu, EditModals, FloatingContextMenu, TorrentMenuDropdown } from '@/components/TorrentMenu'
 import { RemoveTorrentDialog, ReplaceTrackerDialog } from '@/components/ToolsDialogs'
 import type { EditMode, EditTarget, MenuItem } from '@/components/TorrentMenu'
@@ -80,12 +83,19 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
       return <span className="tm-mono text-footnote">{formatDate(torrent.addedDate)}</span>
     case 'doneDate':
       return <span className="tm-mono text-footnote">{formatDate(torrent.doneDate)}</span>
-    case 'tracker':
+    case 'tracker': {
+      const host = mainTracker(torrent)
+      // 显示站点别名（stackoverflow.tech → IPTorrents），原始域名留在 title 里备查
+      const label = siteLabel(host)
       return (
-        <span className="text-footnote text-gray-600 dark:text-gray-300 truncate" title={torrent.trackerStats?.[0]?.announce}>
-          {mainTracker(torrent) || '-'}
+        <span
+          className="text-footnote text-gray-600 dark:text-gray-300 truncate"
+          title={hasSiteAlias(host) ? `${label} · ${host}` : torrent.trackerStats?.[0]?.announce}
+        >
+          {label || '-'}
         </span>
       )
+    }
     case 'label':
       return (
         <span className="flex gap-1">
@@ -167,6 +177,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
   const actions = useTorrentActions()
   const { can } = usePlatform()
   const columns = useAppStore((s) => s.columns)
+  const session = useAppStore((s) => s.session)
   const showCheckboxes = useAppStore((s) => s.showCheckboxes)
   const selectedIds = useAppStore((s) => s.selectedIds)
   const toggleSelect = useAppStore((s) => s.toggleSelect)
@@ -367,16 +378,21 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
     }
   }
 
-  const visibleColumns = useMemo(() => columns.filter((c) => c.visible), [columns])
+  // 列的可用性门控：当前下载器给不出该字段的列不渲染（见 utils/columns 与
+  // appStore.defaultColumns 的 requires 声明）。这比「渲染空列」诚实——
+  // 一列恒为 0 或恒为「-」，用户只会当成 bug
+  const usableColumns = useMemo(() => availableColumns(columns, session), [columns, session])
+  const visibleColumns = useMemo(() => usableColumns.filter((c) => c.visible), [usableColumns])
 
-  // 表头右键菜单：全部列勾选显隐 + 重置布局
+  // 表头右键菜单：可用的列勾选显隐 + 重置布局。
+  // 不可用的列不进菜单：一个点了也没反应的开关比不出现更让人困惑
   const columnMenuItems = useMemo<MenuItem[]>(
     () => [
-      ...columns.map((c) => ({ key: c.key, label: t(c.label), checked: c.visible })),
+      ...usableColumns.map((c) => ({ key: c.key, label: t(c.label), checked: c.visible })),
       { type: 'divider' as const },
       { key: 'reset-columns', label: t('columns.reset'), icon: <RotateCcw className="w-4 h-4 text-primary" /> },
     ],
-    [columns, t],
+    [usableColumns, t],
   )
   const handleColumnMenuPick = (key: string) => {
     if (key === 'reset-columns') resetColumns()
@@ -538,6 +554,11 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
           <Columns3 className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {/* tracker 故障横幅：整站不可达 / 被拒时才有内容，没有问题时渲染 null 不占位。
+          放在表头之下、虚拟滚动区之上：它属于「全局状态」而非某一行，
+          跟着列表滚动会让人以为只影响当前可见的那几颗种子 */}
+      <TrackerHealthBanner />
 
       {/* 虚拟滚动区 */}
       <div ref={parentRef} onScroll={syncHeaderScroll} role="rowgroup" className="tm-scroll tm-scroll--notch flex-1">

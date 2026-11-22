@@ -31,6 +31,11 @@ client.interceptors.response.use(
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
       return Promise.reject(error)
     }
+    // silent：调用方自己汇总失败（批量逐条删除就是这样）。不静默的话，
+    // 一批 50 颗种子全失败就是 50 条 toast，真正该看的那条反而被顶走
+    if ((error.config as { silent?: boolean } | undefined)?.silent === true) {
+      return Promise.reject(error)
+    }
     const raw =
       error.response?.data?.message ||
       (error.code === 'ECONNABORTED' ? i18n.t('errors.requestTimeout') : i18n.t('errors.networkError'))

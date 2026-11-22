@@ -1,5 +1,12 @@
 import { useMemo } from 'react'
 import type { FilterOptions, Torrent } from '@/types'
+import { matchesParsedSearch, normalizeSearch, parseSearchQuery } from '@/utils/searchQuery'
+
+// 搜索归一化与语法解析在 utils/searchQuery 里：
+// 「一个输入框、四种语法」（包含词 / 排除词 / 短语 / 正则）的解析与既有宽松匹配
+// 都收敛在一个纯函数模块里，列表、保种台与将来的日志页共用同一套语义。
+// 这里只做 re-export，保持既有 import 路径（PTDialog 等）不变。
+export { normalizeSearch }
 
 // 状态优先级（多级排序的第一级：下载中 > 做种中 > 暂停等）
 const STATUS_RANK: Record<number, number> = {
@@ -69,9 +76,7 @@ export function sortValue(t: Torrent, field: string): number {
 }
 
 // 搜索规范化：小写并去掉空格/标点，保留字母、数字与中日韩文字
-export function normalizeSearch(s: string): string {
-  return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
-}
+// （实现与导出均迁至 utils/searchQuery，见文件头）
 
 // 活跃 = 实际有传输流量（下载或上传），处于下载/做种状态但没有流量的种子不算
 export function isActiveTorrent(t: Torrent): boolean {
@@ -154,12 +159,12 @@ export function useFilter(
       list = list.filter((t) => t.serverName != null && filters.servers.includes(t.serverName))
     }
 
-    // 搜索（名称/哈希，模糊匹配：忽略空格与标点、不区分大小写）
-    const q = normalizeSearch(filters.search)
-    if (q) {
-      list = list.filter(
-        (t) => normalizeSearch(t.name).includes(q) || normalizeSearch(t.hashString).includes(q),
-      )
+    // 搜索：名称 / 哈希。支持 4 种语法（见 utils/searchQuery）：
+    //   `m team`（每个词都要命中）· `"the matrix"`（短语）· `-hdr`（排除）· `/正则/`
+    // 解析只做一次，再逐条判定；不做「每条种子各解析一遍」
+    const parsedSearch = parseSearchQuery(filters.search)
+    if (!parsedSearch.isEmpty) {
+      list = list.filter((t) => matchesParsedSearch([t.name, t.hashString], parsedSearch))
     }
 
     // 多级排序：第一级状态优先级（下载中 > 做种中 > 暂停等），第二级所选字段

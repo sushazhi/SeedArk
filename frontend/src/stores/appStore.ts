@@ -31,8 +31,14 @@ export const defaultColumns: ColumnConfig[] = [
   { key: 'queuePosition', label: 'columns.queuePosition', visible: false, width: 60 },
   { key: 'error', label: 'columns.error', visible: false, width: 160 },
   // 附加列（默认隐藏，表头右键开启）
-  { key: 'priority', label: 'columns.priority', visible: true, width: 72 },
-  { key: 'limits', label: 'columns.limits', visible: false, width: 110 },
+  //
+  // requires 是「列的可用性门控」：当前下载器给不出这个字段时列直接不出现。
+  // 判据来自后端 Capabilities 与各驱动的映射实现（不是猜的）：
+  //   - priority：只有 Transmission 报 bandwidthPriority，qBittorrent 驱动不映射该字段
+  //   - limits：只有支持「每种子限速 + 遵循全局限速」语义的驱动才给出这两项，
+  //     qBittorrent 的 Capabilities.perTorrentLimits 为 false
+  { key: 'priority', label: 'columns.priority', visible: true, width: 72, requires: { driver: 'transmission' } },
+  { key: 'limits', label: 'columns.limits', visible: false, width: 110, requires: { cap: 'perTorrentLimits' } },
   { key: 'fileCount', label: 'columns.fileCount', visible: false, width: 70 },
   { key: 'downloadDir', label: 'columns.downloadDir', visible: false, width: 180 },
   { key: 'hashString', label: 'columns.hashString', visible: false, width: 210 },
@@ -90,6 +96,21 @@ function pruneSelection(selectedIds: number[], torrents: Torrent[]): number[] {
   return selectedIds.filter((id) => ids.has(id))
 }
 
+// 批量删除的进行态。
+//
+// 为什么要逐条而不是一次批量下发：Transmission 的 torrent-remove 是 session 线程上的
+// 同步处理器，它在 unlink 期间不响应任何其它请求，一次批量删除的 200 是「完成信号」
+// 而不是「受理 ack」——中间没有任何反馈，用户只能盯着不动的列表猜。
+// 所以这里按条下发、自己记进度；failed 跨收尾保留（没删掉的必须留在屏幕上）。
+export interface RemoveJob {
+  total: number
+  done: number
+  failed: Array<{ id: number; name: string; error: string }>
+  /** 正在删的那颗（null = 间歇中） */
+  activeId: number | null
+  deleteData: boolean
+}
+
 export interface AppState {
   torrents: Torrent[]
   selectedIds: number[]
@@ -143,6 +164,9 @@ export interface AppState {
   // 组内总限速管理弹窗（跨组件打开：侧边栏分组右键 → 预填站点/标签）
   speedOpen: boolean
   speedPreset: { sites: string[]; labels: string[] } | null
+  // 批量删除进度（不持久化；null = 没有正在/刚结束的批量删除）
+  removeJob: RemoveJob | null
+  setRemoveJob: (job: RemoveJob | null) => void
 
   openSpeedPolicy: (preset?: { sites?: string[]; labels?: string[] }) => void
   closeSpeedPolicy: () => void
@@ -234,7 +258,9 @@ export const useAppStore = create<AppState>()(
       wallpaper: '',
       speedOpen: false,
       speedPreset: null,
+      removeJob: null,
 
+      setRemoveJob: (job) => set({ removeJob: job }),
       openSpeedPolicy: (preset) => set({ speedOpen: true, speedPreset: preset ? { sites: preset.sites ?? [], labels: preset.labels ?? [] } : null }),
       closeSpeedPolicy: () => set({ speedOpen: false, speedPreset: null }),
       setFontSize: (n) => set({ fontSize: n }),

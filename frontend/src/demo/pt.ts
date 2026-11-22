@@ -12,11 +12,21 @@ import type {
   PTCalendar,
   PTContract,
   PTContractRequest,
+  PTExam,
+  PTExams,
+  PTFarmDay,
+  PTFarmReport,
   PTLedger,
   PTMatrix,
   PTOverview,
+  PTSettings,
+  PTSiteFarm,
   PTSiteProfile,
+  PTSiteRegistry,
+  PTSiteRegistryRow,
   PTSitesResponse,
+  PTSnapshot,
+  PTSnapshots,
   PTTorrentRef,
   PTVaultDetail,
   PTVaultEntry,
@@ -29,7 +39,11 @@ const GB = 1 << 30
 
 /** 演示时钟：以页面打开时刻为「今天」，避免写死日期后看起来永远过期 */
 const NOW = Math.floor(Date.now() / 1000)
-const dayKey = (offsetDays: number) => new Date((NOW + offsetDays * DAY) * 1000).toISOString().slice(0, 10)
+const dayKey = (offsetDays: number) => dayKeyAt(NOW, offsetDays)
+const dayKeyAt = (end: number, offsetDays: number) => {
+  const d = new Date((end + offsetDays * DAY) * 1000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 // —— 站点规则（与真实实现同构：一处配置，释放日历与做种策略都取它）——
 // 三个站正好覆盖三档时魔引擎，演示里就能看出「同一列在不同站不是同一个东西」：
@@ -38,14 +52,16 @@ const dayKey = (offsetDays: number) => new Date((NOW + offsetDays * DAY) * 1000)
 //   综合站   = none（该站没有时魔概念）
 let profiles: PTSiteProfile[] = [
   {
-    id: 'sp-1', name: '影音之家', match: 'private-hd.club', minSeedDays: 7, minRatio: 1.2, hrSeedHours: 72, budgetGb: 200, enabled: true,
+    id: 'sp-1', name: '影音之家', match: 'private-hd.club', trackers: ['private-hd.club', 'tracker.private-hd.club'],
+    minSeedDays: 7, minRatio: 1.2, hrSeedHours: 72, budgetGb: 200, enabled: true,
     bonusEngine: 'nexusphp', bonusT0Weeks: 4, bonusN0: 7, bonusB0: 100, bonusL: 300, bonusPerSeeding: 1, bonusMaxSeeding: 7,
   },
   {
-    id: 'sp-2', name: '开源镜像站', match: 'open-mirror.net', minSeedDays: 3, minRatio: 1, hrSeedHours: 0, budgetGb: 80, enabled: true,
+    id: 'sp-2', name: '开源镜像站', match: 'open-mirror.net', trackers: ['open-mirror.net', 'mirror.open-mirror.net'],
+    minSeedDays: 3, minRatio: 1, hrSeedHours: 0, budgetGb: 80, enabled: true,
     bonusEngine: 'manual', bonusManualPerHour: 42, bonusManualAt: NOW - 3 * DAY,
   },
-  { id: 'sp-3', name: '综合站', match: 'public.pushep.com', minSeedDays: 0, minRatio: 0, hrSeedHours: 0, budgetGb: 0, enabled: true, bonusEngine: 'none' },
+  { id: 'sp-3', name: '综合站', match: 'public.pushep.com', trackers: ['public.pushep.com'], minSeedDays: 0, minRatio: 0, hrSeedHours: 0, budgetGb: 0, enabled: true, bonusEngine: 'none' },
 ]
 
 // —— 保种契约（①）——
@@ -177,16 +193,27 @@ function siteStatOf(site: string) {
   const budgetBytes = profile && profile.budgetGb > 0 ? profile.budgetGb * GB : 0
   // 影音之家故意超预算，用来演示⑦的标记与告警
   const over = site === '影音之家'
+  // 时魔列与后端同口径：配了口径的站给「实际每小时」，该站没有时魔（nexusphp/manual/none
+  // 三档各一个示例）就留空显示「—」——演示里也要能看出这一列在不同站不是同一个东西
+  const bonus =
+    profile?.bonusEngine === 'manual'
+      ? { bonusSet: true, bonusPerHour: profile.bonusManualPerHour ?? 0, bonusCapPerHour: 0, bonusEngine: 'manual' }
+      : profile?.bonusEngine === 'none'
+        ? {}
+        : { bonusSet: true, bonusPerHour: Math.round(107 * 0.83 * 10) / 10, bonusCapPerHour: 107, bonusEngine: 'nexusphp' }
   return {
     site,
     count: list.length,
     size,
     uploaded30d: up30,
+    // 对照关系跟着站点分布行一起给：名字下面那行 announce 域名就是它
+    trackers: profile?.trackers ?? [],
     ratio: size > 0 ? Math.round((up30 / size) * 100) / 100 : 0,
     budgetBytes: over ? 100 * GB : budgetBytes,
     overBudget: over,
     uploadedToday: list.reduce((a, r) => a + r.uploadedToday, 0),
     todayQuality: (list.some((r) => r.todayQuality !== 'exact') ? 'partial' : 'exact') as PTTorrentRef['todayQuality'],
+    ...bonus,
   }
 }
 
@@ -396,6 +423,63 @@ export function ptDeleteSite(id: string): boolean {
   return profiles.length < before
 }
 
+// —— 站点对照（tracker 主机 ↔ 站点）——
+// 演示里给出两个域名属于同一个站的例子（影音之家 / 开源镜像站），
+// 再加一个「观察到但没站认领」的主机，用来演示绑定流程。
+const OBSERVED_ORPHANS = ['mirror-edge.net']
+
+export function ptSiteRegistry(): PTSiteRegistry {
+  const countOf = (site: string) => rows.filter((r) => r.site === site).length
+  const sizeOf = (site: string) => rows.filter((r) => r.site === site).reduce((n, r) => n + r.size, 0)
+  const sites: PTSiteRegistryRow[] = profiles.map((p) => {
+    const count = countOf(p.name)
+    return {
+      site: p.name,
+      profileId: p.id,
+      match: p.match,
+      hasRule: true,
+      trackers: (p.trackers ?? []).map((host) => ({ host, count, source: 'both' as const })),
+      count,
+      size: sizeOf(p.name),
+    }
+  })
+  // 没被任何规则登记的主机才算「待归属」：绑定之后它就该从这一段消失
+  const claimed = new Set(profiles.flatMap((p) => (p.trackers ?? []).map((t) => t.toLowerCase())))
+  const unassigned = OBSERVED_ORPHANS.filter((host) => !claimed.has(host.toLowerCase())).map((host) => ({
+    host,
+    count: 1,
+    source: 'observed' as const,
+  }))
+  for (const tr of unassigned) {
+    sites.push({ site: tr.host, hasRule: false, trackers: [tr], count: tr.count, size: 6 * GB })
+  }
+  return {
+    sites,
+    unassigned,
+    generatedAt: NOW,
+    note: '演示数据：真实实现按当前种子列表推断归属，绑定只写站点规则的域名清单。',
+  }
+}
+
+export function ptBindTracker(site: string, host: string): PTSiteProfile {
+  const name = site.trim()
+  const h = host.trim().toLowerCase()
+  let p = profiles.find((x) => x.name.toLowerCase() === name.toLowerCase())
+  if (!p) {
+    p = { id: `sp-${Date.now()}`, name, match: name.toLowerCase(), trackers: [], minSeedDays: 0, minRatio: 0, hrSeedHours: 0, budgetGb: 0, enabled: true }
+    profiles = [...profiles, p]
+  }
+  if (!(p.trackers ?? []).some((t) => t.toLowerCase() === h)) p.trackers = [...(p.trackers ?? []), h]
+  return p
+}
+
+export function ptUnbindTracker(site: string, host: string): PTSiteProfile {
+  const h = host.trim().toLowerCase()
+  const p = profiles.find((x) => x.name.toLowerCase() === site.trim().toLowerCase()) ?? profiles[0]
+  p.trackers = (p.trackers ?? []).filter((t) => t.toLowerCase() !== h)
+  return p
+}
+
 export function ptSetContract(req: PTContractRequest): PTContract {
   const c: PTContract = {
     hash: req.hash.toLowerCase(),
@@ -432,4 +516,212 @@ export function ptDeleteContract(hash: string): boolean {
 /** 站点分布是只读视图，这里没有额外需要模拟的写操作 */
 export function ptSample(): { sampled: boolean; count: number } {
   return { sampled: true, count: rows.length }
+}
+
+/**
+ * 站点刷流看板：与真实后端同构的「站点 × 自然日」实测增量。
+ * 口径也照抄后端：头几格 deliberately 没有基线（Known=false），
+ * 只有影音之家有两条站点快照，所以只有它算得出放大系数。
+ */
+export function ptFarm(days: number, end = NOW): PTFarmReport {
+  const n = Math.min(30, Math.max(1, days))
+  const missing = Math.min(2, Math.max(0, n - 2))
+  const series = Array.from({ length: n }, (_, i) => dayKeyAt(end, -(n - 1 - i)))
+  const spec: Array<{ site: string; base: number; size: number; count: number; promo?: number }> = [
+    { site: '影音之家', base: 24, size: 420 * GB, count: 34, promo: 2 },
+    { site: '开源镜像站', base: 9, size: 190 * GB, count: 21 },
+    { site: '综合站', base: 3, size: 60 * GB, count: 8 },
+  ]
+  const sites: PTSiteFarm[] = spec.map((s, si) => {
+    const list: PTFarmDay[] = series.map((date, i) => {
+      // 前几格演示「缺可比基线」：画空档，不画 0
+      if (i < missing) return { date, up: 0, down: 0, known: false, downKnown: false }
+      const wave = 0.55 + ((i * 7 + si * 3) % 11) / 11
+      const up = Math.round(s.base * GB * wave)
+      return { date, up, down: Math.round(up * 0.18), known: true, downKnown: true }
+    })
+    const uploaded = list.reduce((a, d) => a + d.up, 0)
+    const downloaded = list.reduce((a, d) => a + d.down, 0)
+    const knownDays = list.filter((d) => d.known).length
+    const promoDetail = s.promo
+      ? {
+          siteUploadedFrom: Math.round(uploaded * 0.5),
+          siteUploadedTo: Math.round(uploaded * (s.promo + 0.5)),
+          siteDelta: Math.round(uploaded * s.promo),
+          localDelta: uploaded,
+          fromAt: end - (n - 1) * DAY,
+          toAt: end,
+          spanDays: Math.max(1, n - 1),
+          localDays: knownDays,
+        }
+      : undefined
+    return {
+      site: s.site,
+      days: list,
+      uploaded,
+      downloaded,
+      knownDays,
+      downDays: knownDays,
+      dailyUpload: knownDays > 0 ? uploaded / knownDays : 0,
+      coverage: knownDays / n,
+      count: s.count,
+      size: s.size,
+      siteUploadedSet: true,
+      siteUploaded: s.site ? uploaded * (s.promo ?? 1) : 0,
+      siteDownloaded: Math.round(downloaded * 0.4),
+      siteRatio: 3.4,
+      siteAt: end - 2 * HOUR,
+      promo: s.promo,
+      promoDays: s.promo ? 6 : 0,
+      promoNote: s.promo ? undefined : '至少登记两条带上传量的站点快照，才能算放大系数',
+      promoDetail,
+      top: [
+        { hash: `${si}aa11bb22cc33dd44ee55ff6677889900`, name: '演示剧集 S01 1080p', size: 46 * GB, uploaded: Math.round(uploaded * 0.46), downloaded: 0, efficiency: 2.31, deleted: false },
+        { hash: `${si}bb22cc33dd44ee55ff6677889900aa11`, name: '演示电影 2160p HDR', size: 78 * GB, uploaded: Math.round(uploaded * 0.31), downloaded: 0, efficiency: 1.42, deleted: false },
+        { hash: `${si}cc33dd44ee55ff6677889900aa11bb22`, name: '演示纪录片合集', size: 120 * GB, uploaded: Math.round(uploaded * 0.12), downloaded: 0, efficiency: 0.63, deleted: si === 2 },
+      ],
+    }
+  })
+  const totals = sites.reduce(
+    (acc, s) => ({
+      uploaded: acc.uploaded + s.uploaded,
+      downloaded: acc.downloaded + s.downloaded,
+      dailyUpload: acc.dailyUpload + s.dailyUpload,
+      knownDays: Math.max(acc.knownDays, s.knownDays),
+      count: acc.count + s.count,
+      size: acc.size + s.size,
+    }),
+    { uploaded: 0, downloaded: 0, dailyUpload: 0, knownDays: 0, count: 0, size: 0 },
+  )
+  return {
+    days: n,
+    from: series[0],
+    to: series[n - 1],
+    series,
+    sites,
+    totals,
+    coverage: { days: n, from: series[0], to: series[n - 1], lastSample: end - 30, full: n >= 30 },
+    expectedDays: n,
+    sampledDays: n - missing,
+    coverageRatio: (n - missing) / n,
+    sampleGaps: series.slice(0, missing),
+    note: '只统计本地采样实测增量（不是站点统计）；站点侧数字来自手工快照，放大系数按日粒度近似',
+  }
+}
+
+// —— 站点快照与考核（演示模式同样支持新增/编辑/删除/导入导出）——
+let demoSnapshots: PTSnapshot[] = [
+  { id: 'demo-snap-1', site: '影音之家', at: NOW - 7 * DAY, uploaded: 1.2 * 1024 * GB, hasUploaded: true, downloaded: 0.2 * 1024 * GB, ratio: 3.1, bonus: 82000, levelName: 'Elite', seedingCount: 34, seedingSize: 420 * GB },
+  { id: 'demo-snap-2', site: '影音之家', at: NOW - DAY, uploaded: 1.8 * 1024 * GB, hasUploaded: true, downloaded: 0.3 * 1024 * GB, ratio: 3.4, bonus: 91400, levelName: 'Elite', seedingCount: 36, seedingSize: 440 * GB, hnrUnsatisfied: 1 },
+  { id: 'demo-snap-3', site: '开源镜像站', at: NOW - 2 * DAY, uploaded: 180 * GB, hasUploaded: true, ratio: 2.2, bonus: 4200, levelName: 'Member', seedingCount: 21, seedingSize: 190 * GB },
+] as PTSnapshot[]
+
+export function ptSnapshots(): PTSnapshots {
+  return { items: [...demoSnapshots], diff: [] }
+}
+
+export function ptAddSnapshot(body: Partial<PTSnapshot> & { site: string }): PTSnapshot {
+  const snap: PTSnapshot = {
+    ...body,
+    id: `demo-snap-${Date.now()}`,
+    site: body.site,
+    at: body.at ?? NOW,
+    hasUploaded: body.uploaded !== undefined || body.hasUploaded,
+  }
+  if ((snap.uploaded ?? 0) > 0) snap.hasUploaded = true
+  demoSnapshots = [snap, ...demoSnapshots]
+  return snap
+}
+
+export function ptUpdateSnapshot(id: string, body: Partial<PTSnapshot> & { site: string }): PTSnapshot | null {
+  const i = demoSnapshots.findIndex((s) => s.id === id)
+  if (i < 0) return null
+  const saved = { ...demoSnapshots[i], ...body, id }
+  if ((saved.uploaded ?? 0) > 0) saved.hasUploaded = true
+  demoSnapshots[i] = saved
+  return saved
+}
+
+export function ptDeleteSnapshot(id: string): boolean {
+  const before = demoSnapshots.length
+  demoSnapshots = demoSnapshots.filter((s) => s.id !== id)
+  return demoSnapshots.length < before
+}
+
+export function ptClearSiteSnapshots(site: string): boolean {
+  const before = demoSnapshots.length
+  demoSnapshots = demoSnapshots.filter((s) => s.site !== site)
+  return demoSnapshots.length < before
+}
+
+export function ptImportSnapshots(items: PTSnapshot[]): number {
+  items.forEach((it, i) => demoSnapshots.push({
+    ...it,
+    id: `demo-import-${Date.now()}-${i}`,
+    hasUploaded: it.hasUploaded || (it.uploaded ?? 0) > 0,
+  }))
+  return items.length
+}
+
+let demoExams: PTExam[] = [
+  { site: '影音之家', name: '月末保号考核', deadline: NOW + 5 * DAY, minRatio: 1.2, minUploadGb: 800, minSeedingSizeGb: 400 },
+  { site: '开源镜像站', name: '新手考核', deadline: NOW + 2 * DAY, minRatio: 1, minUploadGb: 200, minSeedingSizeGb: 150 },
+]
+
+export function ptExams(): PTExams {
+  const items = demoExams.map((e) => {
+    const met: string[] = []
+    const missing: string[] = []
+    if (e.minRatio) (3.4 >= e.minRatio ? met : missing).push('分享率')
+    if (e.minUploadGb) (1600 >= e.minUploadGb ? met : missing).push('上传量')
+    if (e.minSeedingSizeGb) (420 >= e.minSeedingSizeGb ? met : missing).push('做种体积')
+    return {
+      ...e,
+      lowerBound: true,
+      note: '本地累计为站点统计的下界（演示数据）',
+      progress: {
+        localUploadGb: 1600,
+        localSeedingSizeGb: 420,
+        localRatio: 3.4,
+        daysLeft: e.deadline ? (e.deadline - NOW) / DAY : 0,
+        met,
+        missing,
+      },
+    }
+  })
+  return {
+    items,
+    alerts: items
+      .filter((e) => e.progress.missing.length > 0 && e.progress.daysLeft <= 7)
+      .map((e) => ({
+        level: e.progress.daysLeft <= 3 ? ('critical' as const) : ('warning' as const),
+        site: e.site,
+        title: '考核进度提醒',
+        detail: `距离截止约 ${Math.max(0, Math.ceil(e.progress.daysLeft))} 天，仍有未达标项：${e.progress.missing.join('、')}`,
+      })),
+  }
+}
+
+export function ptSaveExam(e: PTExam): PTExam {
+  const i = demoExams.findIndex((x) => x.site === e.site)
+  if (i >= 0) demoExams[i] = e
+  else demoExams = [...demoExams, e]
+  return e
+}
+
+export function ptDeleteExam(site: string): boolean {
+  const before = demoExams.length
+  demoExams = demoExams.filter((e) => e.site !== site)
+  return demoExams.length < before
+}
+
+let demoSettings: PTSettings = { scarceSeeders: 10, releaseTargetFreeGb: 50 }
+
+export function ptSettings(): PTSettings {
+  return { ...demoSettings }
+}
+
+export function ptSaveSettings(s: PTSettings): PTSettings {
+  demoSettings = s
+  return s
 }

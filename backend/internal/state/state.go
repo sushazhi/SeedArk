@@ -225,6 +225,21 @@ type SiteProfile struct {
 	Name        string  `json:"name"`        // 展示名
 	Match       string  `json:"match"`       // Tracker 主机名/站点名的子串（大小写不敏感）
 	MinSeedDays float64 `json:"minSeedDays"` // 站点要求的最短做种天数，0 = 不设
+
+	// Trackers 该站自己使用的 announce 主机清单（`m-team.cc`、`tracker.m-team.cc`、
+	// `kp.m-team.cc` …）。与 Match 的分工：Match 是「一个模糊串」，回答「像不像这个站」；
+	// Trackers 是「一份明确清单」，回答「这个域名归这个站」。
+	//
+	// 为什么必须两者都有：一个站常有多个 announce 域（主域 / 备用域 / 各地区子域），
+	// 而站点数据（快照、考核）里的站名是用户手打的。只有 Match 时，`m-team` 能盖住
+	// `tracker.m-team.cc`，却盖不住另一家 `m-team.io`；而站点分布与站点数据对不上的
+	// 场景，恰恰是「同一个站的两个域名各算一行」——对照表就是这条归属关系，
+	// 见 internal/pt/siteregistry.go 与 docs/pt-api-contract.md「站点对照」。
+	//
+	// 按域名后缀比较（`m-team.cc` 命中 `tracker.m-team.cc`，不命中 `m-teambition.com`），
+	// 不是裸子串——裸子串会把无关站也算进来。
+	Trackers []string `json:"trackers,omitempty"`
+
 	MinRatio    float64 `json:"minRatio"`    // 目标分享率，0 = 不设
 	HRSeedHours float64 `json:"hrSeedHours"` // H&R 要求的最短做种小时数，0 = 无 H&R
 	// BudgetGB 该站保种体积预算（GB），0 = 不设。
@@ -354,39 +369,182 @@ type PTSettings struct {
 	ReleaseTargetFreeGB float64 `json:"releaseTargetFreeGb"`
 }
 
+// MoviePilotSource MoviePilot 只读数据源配置。
+//
+// 定位：本面板按设计**不登录站点**，所以站点侧的账号数值（上传/下载/魔力/等级/做种数/
+// H&R）只能靠手工登记。MoviePilot 是这类数据的专业采集者，且提供 REST API
+// （`GET /api/v1/site/statistic` 返回所有已配置站点的最新账号与流量统计）。
+// 这里只做**单向只读拉取**：我们从不向 MoviePilot 写任何东西，也不在本地登录站点。
+//
+// Token 只存本机 `sa-state.json`（0600），对外接口一律只回「是否已配置」。
+type MoviePilotSource struct {
+	Enabled bool   `json:"enabled"`
+	// BaseURL MoviePilot 根地址，如 http://192.168.1.10:3000（不要带 /api/v1）
+	BaseURL string `json:"baseUrl"`
+	// Token MoviePilot 的 API_TOKEN（请求头 Authorization）
+	Token string `json:"token"`
+	// IntervalMinutes 自动同步间隔（分钟），0 = 用默认值
+	IntervalMinutes int `json:"intervalMinutes"`
+	// LastSyncAt 最近一次成功同步的时间（epoch 秒）
+	LastSyncAt int64 `json:"lastSyncAt"`
+	// LastError 最近一次失败原因；成功后清空
+	LastError string `json:"lastError"`
+	// LastCount 最近一次同步写入的快照条数
+	LastCount int `json:"lastCount"`
+	// LastMessage 最近一次同步的结果说明（例如「从 /site/userdata/latest 读取 12 个站点，
+	// 写入 3 条快照，跳过 9 条」）。写入 0 条时这句话就是唯一的线索——
+	// 只在数据源卡片上显示一次失败原因，用户没法判断「连上了但一条都没写」。
+	LastMessage string `json:"lastMessage"`
+}
+
+// NormalizeSiteHost 把站点名 / announce 主机收敛成可比较的形态：
+// 小写、去协议、去路径与查询、去端口、去尾点、去 www. 前缀。
+//
+// 下载器给的可能是 `http://tracker.m-team.cc:8443/announce`，用户手打的是
+// `M-Team` 或 `tracker.m-team.cc`；不做这层归一，三种写法在 map 里就是三个站。
+func NormalizeSiteHost(raw string) string {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	if i := strings.Index(h, "://"); i >= 0 {
+		h = h[i+3:]
+	}
+	if i := strings.IndexAny(h, "/?#"); i >= 0 {
+		h = h[:i]
+	}
+	// 站点简称里不会出现冒号，第一个冒号之后一律是端口
+	if i := strings.Index(h, ":"); i > 0 {
+		h = h[:i]
+	}
+	h = strings.TrimPrefix(h, "www.")
+	return strings.Trim(h, ".")
+}
+
+// siteHostMatch 域名后缀匹配：pattern=`m-team.cc` 命中 `tracker.m-team.cc` / `kp.m-team.cc`，
+// 不命中 `m-teambition.com`（裸子串匹配会把后者也算进来）。
+func siteHostMatch(host, pattern string) bool {
+	if host == "" || pattern == "" {
+		return false
+	}
+	if host == pattern {
+		return true
+	}
+	return strings.HasSuffix(host, "."+pattern)
+}
+
+// isSiteTokenBoundary 站点串里的「词边界」：域名分隔符与连字符都算。
+// `tracker.m-team.cc` 里的 `m-team` 两侧是 `.`，是完整的一段；`m-teambition.com`
+// 里 `m-team` 后面紧跟 `b`，只是前缀，不该被当成同一段。
+func isSiteTokenBoundary(b byte) bool {
+	switch b {
+	case '.', '-', '_', ' ', '/', ':':
+		return true
+	}
+	return false
+}
+
+// siteLooseMatch 带词边界的子串匹配（双向由调用方各试一次）。
+//
+// 为什么不用裸 strings.Contains：规则里写 `m-team` 时，`m-teambition.com` 会被
+// 裸子串认成馒头，之后日历、台账、限速全按馒头的义务算——这种错会一路静默传播。
+// 加上边界后，`tracker.m-team.cc`（两侧是 `.`）仍然命中，`m-teambition.com`（后面是
+// `b`）不再命中。
+func siteLooseMatch(s, m string) bool {
+	if m == "" || len(m) > len(s) {
+		return false
+	}
+	for i := 0; i+len(m) <= len(s); {
+		j := strings.Index(s[i:], m)
+		if j < 0 {
+			return false
+		}
+		j += i
+		before := j == 0 || isSiteTokenBoundary(s[j-1])
+		end := j + len(m)
+		after := end == len(s) || isSiteTokenBoundary(s[end])
+		if before && after {
+			return true
+		}
+		i = j + 1
+	}
+	return false
+}
+
+// matchScore 该规则对 host 的匹配强度，0 = 不匹配。
+//
+// 分档决定优先级（明确清单 > 模糊串），同档内「模式串更长」取胜——沿用旧行为：
+// `m-team` 与 `team` 同时命中时选 `m-team`，否则「team」这类短串会把馒头抢走。
+func (p SiteProfile) matchScore(host string) int {
+	best := 0
+	if name := NormalizeSiteHost(p.Name); name != "" && name == host {
+		best = 1000 + len(name)
+	}
+	for _, tr := range p.Trackers {
+		t := NormalizeSiteHost(tr)
+		switch {
+		case t == "":
+		case t == host:
+			best = max(best, 900+len(t))
+		case siteHostMatch(host, t):
+			best = max(best, 800+len(t))
+		}
+	}
+	if m := NormalizeSiteHost(p.Match); m != "" {
+		switch {
+		case m == host:
+			best = max(best, 700+len(m))
+		// 双向匹配：规则里写站点简称（m-team）要能命中完整主机名（tracker.m-team.cc），
+		// 反过来写全主机名时也要能被简称命中——旧配置全靠这一条，不能去掉
+		case siteLooseMatch(host, m) || siteLooseMatch(m, host):
+			best = max(best, 500+len(m))
+		}
+	}
+	return best
+}
+
 // MatchSiteProfile 在站点规则里找最匹配的一条。
 //
 // 全站唯一的站点规则匹配实现：保种台（释放日历/台账）与做种策略都走它。
 // 两处各写一份匹配逻辑，就会出现「日历说可释放、策略却继续攥着」这类互相矛盾的结论。
-// 取「匹配串最长」的一条，避免 "m-team" 与 "team" 同时命中时选错；
-// 双向子串匹配，规则里写站点简称也能命中完整 tracker 主机名。
+//
+// 匹配顺序：站点名全等 > Trackers 清单（全等 > 域名后缀）> Match 模糊串。
+// 一个站因此可以同时拥有 `m-team`、`tracker.m-team.cc`、`kp.m-team.cc` 三个身份。
+// Match 仍是双向子串匹配，但要求命中处落在词边界上（`m-team` 命中 `tracker.m-team.cc`，
+// 不再命中 `m-teambition.com`）；它排最后，登记过 Trackers 的站不会被别人的模糊串抢走。
 func MatchSiteProfile(profiles []SiteProfile, site string) (SiteProfile, bool) {
-	s := strings.ToLower(strings.TrimSpace(site))
-	if s == "" {
+	host := NormalizeSiteHost(site)
+	if host == "" {
 		return SiteProfile{}, false
 	}
 	var best SiteProfile
-	bestLen := -1
+	bestScore := 0
 	for _, p := range profiles {
 		if !p.Enabled {
 			continue
 		}
-		m := strings.ToLower(strings.TrimSpace(p.Match))
-		if m == "" {
-			continue
-		}
-		if !strings.Contains(s, m) && !strings.Contains(m, s) {
-			continue
-		}
-		if len(m) > bestLen {
-			best = p
-			bestLen = len(m)
+		if sc := p.matchScore(host); sc > bestScore {
+			best, bestScore = p, sc
 		}
 	}
-	if bestLen < 0 {
+	if bestScore == 0 {
 		return SiteProfile{}, false
 	}
 	return best, true
+}
+
+// ResolveSiteName 把任意一种站点写法收敛成**一个**规范名：命中规则的站取规则名，
+// 否则退回归一化后的主机名（`tracker.m-team.cc` 保持原样，不会被猜成别的站）。
+//
+// 站点分布、站点数据（快照/考核）、刷流看板都用它，否则同一台站在两个页面会有两个
+// 名字——「m-team」与「tracker.m-team.cc」各占一行，看起来像两个站。
+func ResolveSiteName(profiles []SiteProfile, raw string) string {
+	if p, ok := MatchSiteProfile(profiles, raw); ok {
+		if name := strings.TrimSpace(p.Name); name != "" {
+			return name
+		}
+	}
+	if h := NormalizeSiteHost(raw); h != "" {
+		return h
+	}
+	return strings.TrimSpace(raw)
 }
 
 // State 持久化状态
@@ -403,6 +561,9 @@ type State struct {
 	SiteProfiles []SiteProfile `json:"siteProfiles"`
 	// PTSettings PT 中心的全局阈值（稀缺人数、释放目标剩余空间）
 	PTSettings PTSettings `json:"ptSettings"`
+	// MoviePilot MoviePilot 只读数据源：本面板不登录站点，站点侧的账号数值
+	// 由 MoviePilot 采集后经其 REST API 提供，这里只存连接配置与最近一次结果
+	MoviePilot MoviePilotSource `json:"moviePilot"`
 	// SpeedPolicyApplied 引擎最近一轮下发给各种子（方向 down/up）的限速 KB/s，
 	// 以及接管前是否跟随全局限速。持久化保存：服务重启后仍能区分
 	// 「引擎设定」与「用户手动设定」的限速，只在确认是引擎写入时才释放。

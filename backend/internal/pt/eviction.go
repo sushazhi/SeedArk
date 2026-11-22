@@ -154,7 +154,7 @@ func evictionReason(r TorrentRef, pos *float64) string {
 	return why
 }
 
-// savePathOf 台账行要带保存路径：磁盘统计与「按盘腾空间」都按它聚合。
+// savePathOf 台账行要带保存路径：磁盘统计与「按盘空间清理」都按它聚合。
 // 用客户端的 DownloadDir 原始值；不同下载器的路径映射各自维护，
 // 这里不做跨机归一——把两台机的路径混成一盘会让余量判断失真。
 func savePathOf(t *models.Torrent) string {

@@ -73,15 +73,29 @@ func (s *Service) Sample(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	ups := make(map[string]int64, len(torrents))
+	downs := make(map[string]int64, len(torrents))
+	sites := make(map[string]string, len(torrents))
+	// 站点归属在采样时定下并落盘：刷流种子的存活时间常常只有几小时，
+	// 等到出报表时它已经不在了，靠「现存种子」永远补不回这段流量。
+	profiles := s.store.Get().SiteProfiles
 	for _, t := range torrents {
-		if t == nil || t.HashString == "" {
+		if t == nil {
 			continue
 		}
-		ups[t.HashString] = t.UploadedEver
+		key := torrentSampleKey(t)
+		if key == "" {
+			continue
+		}
+		ups[key] = t.UploadedEver
+		downs[key] = t.DownloadedEver
+		if site := sampleSite(t, profiles); site != "" {
+			sites[key] = site
+		}
 	}
 	// 返回值语义要与契约一致：count 是「采到的种子数」，不是「上传量发生变化的种子数」，
 	// 否则同一天重复采样会返回 0，看起来像采样失败。
-	s.local.recordSample(time.Now(), ups)
+	s.local.recordSample(time.Now(), ups, downs)
+	s.local.recordSites(sites)
 	return len(ups), nil
 }
 
@@ -320,7 +334,14 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 	}
 	// 站点预算按展示名索引（有规则时 ref.Site 就是规则名）
 	budgetByName := map[string]int64{}
+	// 对照关系（规则名 → 它的 announce 主机清单）也按展示名索引：
+	// 站点分布表的每一行要能说明「这一行盖住了哪些域名」，否则同一台站的两个域名
+	// 看上去还是两个站。未配规则的站没有这一层，行名本身就是主机名。
+	trackersByName := map[string][]string{}
 	for _, p := range profiles {
+		if p.Enabled && len(p.Trackers) > 0 {
+			trackersByName[p.Name] = p.Trackers
+		}
 		if p.Enabled && p.BudgetGB > 0 {
 			budgetByName[p.Name] = int64(p.BudgetGB * float64(1<<30))
 		}
@@ -332,6 +353,9 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 	// 时魔、压根没有时魔的站），求一个全局最大值等于把馒头和黄星站比大小。
 	// 循环结束后只挑「最高的那条」并把站名一起带出去，界面就能说清这个数是哪站的。
 	bonusBySite := map[string]siteBonus{}
+	// 数据源实测值：站点分布表的时魔列在「没配口径 / 参数不齐」时退回它。
+	// 索引只建一次（快照 + 站点规则），逐行查表，不在循环里重算差。
+	measuredIdx := newMeasuredIndex(s.measuredBonusBySite(profiles))
 	ratioSize := map[string]float64{}
 	upcoming := map[string]*UpcomingDay{}
 	siteQual := map[string][]DeltaQuality{}
@@ -411,7 +435,7 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		}
 		st, ok := bySite[site]
 		if !ok {
-			st = &SiteStat{Site: site, BudgetBytes: budgetByName[site]}
+			st = &SiteStat{Site: site, BudgetBytes: budgetByName[site], Trackers: trackersByName[site]}
 			bySite[site] = st
 		}
 		st.Count++
@@ -434,8 +458,9 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		bonusCapsOf(bonusBySite)
 	// 实际口径：上限（PerHour）是「一颗不多正好打满」的数，用户拿它跟站点页
 	// 「你当前每小时能获取 108.345」对不上就会以为面板错了。这里按站算
-	// 实际值（nexusphp = 本地复刻 B(ΣA,颗数)；manual = 抄录值）求合计，
+	// 实际值（nexusphp = 本地复刻 B(ΣA,颗数)；manual = 抄录值；没配口径的退回数据源实测）求合计，
 	// 上限与 ΣA 对账退到每站明细里。
+	carded := map[string]bool{}
 	for i := range profiles {
 		p := profiles[i]
 		if !p.Enabled {
@@ -446,17 +471,22 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 			sc.Count = bc.count
 			sc.LocalSumA = bc.sumA
 		}
-		ph, cap, eng, ok := s.bonusActualOf(p, cc)
-		if !ok {
-			continue // 参数不齐/未配置：算不出实际值，宁可缺席也不编
+		v := s.bonusForSite(p, cc, measuredIdx, p.Name)
+		if !v.OK {
+			continue // 参数不齐且没有数据源读数：算不出实际值，宁可缺席也不编
 		}
-		sc.Engine = eng
-		sc.PerHour = ph
-		sc.CapPerHour = cap
+		sc.Engine = v.Engine
+		sc.PerHour = v.PerHour
+		sc.CapPerHour = v.CapPerHour
+		if v.Engine == EngineMeasured {
+			// 实测值不来自规则卡，所以「参数是否核对过」没有意义：它本来就是站点给的读数
+			sc.MeasuredHours = v.Hours
+			sc.Verified = true
+		}
 		if p.BonusASumObserved > 0 {
 			sc.ObservedA = p.BonusASumObserved
 		}
-		o.BonusCap.TotalPerHour += sc.PerHour
+		carded[p.Name] = true
 		o.BonusCap.Sites = append(o.BonusCap.Sites, sc)
 	}
 	for _, st := range bySite {
@@ -468,13 +498,21 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		// v3.1 时魔列：站点分布表每站一行「实际每小时」。
 		// 注意 cc.bonus 以**规则名**为键，profileFor 可能返回名字对不上的规则
 		// （站点 m-team ↔ 规则名 mt），所以这里必须按 p.Name 取，不能按站点名。
-		if p := s.profileFor(st.Site, profiles); p.Name != "" {
-			if ph, cap, engine, ok := s.bonusActualOf(p, cc); ok {
-				st.BonusSet = true
-				st.BonusPerHour = ph
-				st.BonusCapPerHour = cap
-				st.BonusEngine = engine
+		p := s.profileFor(st.Site, profiles)
+		if v := s.bonusForSite(p, cc, measuredIdx, st.Site); v.OK {
+			st.BonusSet = true
+			st.BonusPerHour = v.PerHour
+			st.BonusCapPerHour = v.CapPerHour
+			st.BonusEngine = v.Engine
+			if v.Engine == EngineMeasured {
+				st.BonusMeasuredHours = v.Hours
 			}
+		} else if v.Reason != "" {
+			// 有数据源数据、但还差一步（只有一条读数/相隔太短/魔力下降）：
+			// 记下原因，界面用「还在积累」代替干巴巴的「—」。
+			st.BonusPendingReason = v.Reason
+			st.BonusMeasuredPoints = v.Points
+			st.BonusMeasuredHours = v.Hours
 		}
 		// ⑦ 超预算只标记，不触发任何清理
 		if st.BudgetBytes > 0 && st.Size > st.BudgetBytes {
@@ -486,6 +524,39 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		o.Sites = append(o.Sites, *st)
 	}
 	sort.SliceStable(o.Sites, func(i, j int) bool { return o.Sites[i].Size > o.Sites[j].Size })
+	// 没有站点规则、但数据源已经给出实测值的站：站点分布表显示了数字，卡片的合计
+	// 就必须把它算进来——否则同一屏里一处有数、一处说「没配口径」。
+	// 有规则却退回实测的站已在上面的 profile 循环里按规则名收过，这里跳过避免重复计。
+	var measuredOnly []BonusSiteCard
+	for _, st := range o.Sites {
+		if !st.BonusSet || st.BonusEngine != EngineMeasured || carded[st.Site] {
+			continue
+		}
+		if p := s.profileFor(st.Site, profiles); p.Name != "" {
+			continue
+		}
+		measuredOnly = append(measuredOnly, BonusSiteCard{
+			Site:          st.Site,
+			Engine:        EngineMeasured,
+			PerHour:       st.BonusPerHour,
+			MeasuredHours: st.BonusMeasuredHours,
+			Verified:      true,
+		})
+	}
+	sort.SliceStable(measuredOnly, func(i, j int) bool { return measuredOnly[i].Site < measuredOnly[j].Site })
+	o.BonusCap.Sites = append(o.BonusCap.Sites, measuredOnly...)
+	// 合计与「几个站能给出时魔」统一在最后算：站点分布表与卡片必须同源。
+	for _, sc := range o.BonusCap.Sites {
+		o.BonusCap.TotalPerHour += sc.PerHour
+		if sc.Engine == EngineMeasured {
+			o.BonusCap.MeasuredCount++
+		}
+	}
+	if o.BonusCap.MeasuredCount > 0 {
+		// 有实测值也算「能给出时魔」，否则卡片会说「还没有站点配时魔口径」，
+		// 而同一屏的站点分布表正显示着数字。
+		o.BonusCap.Configured = true
+	}
 	// 未来 14 天
 	cutoff := now.AddDate(0, 0, 14).Format("2006-01-02")
 	for k, v := range upcoming {
@@ -503,6 +574,16 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		o.SharedGroups = m.Summary.SharedGroups
 	}
 	o.Warnings = overviewWarnings(o)
+	// 数据源同步过却一条快照都没写：这是「接了 MP，站点分布/时魔却一直没数」最直接的原因。
+	// 只在**从来没有任何自动快照**时提示——同步间隔内数值没变而跳过是正常的，不报警。
+	if cfg := s.store.Get().MoviePilot; cfg.Enabled && cfg.LastSyncAt > 0 && s.MPSourceStatus().SnapshotCount == 0 {
+		msg := "MoviePilot 数据源同步过，但还没有写入任何站点快照"
+		if cfg.LastMessage != "" {
+			msg += "（" + cfg.LastMessage + "）"
+		}
+		msg += "；去「保种台 → 站点数据 → 数据源」看原因与手动同步"
+		o.Warnings = append(o.Warnings, msg)
+	}
 	// v3 磁盘余量：取活动下载器里种子最集中的那个保存路径。
 	// 查不到就留零值（界面不显示），不能因为「查不到」就当成「空间充足」。
 	o.Disk = s.diskStat(ctx, refs)
@@ -515,17 +596,26 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 
 // todayNote 今日增量的口径说明。增量不可比时必须说清楚原因，
 // 而不是给一个看起来像「今天没上传」的 0。
+//
+// 「今日」现在有两套口径，必须分开说：逐次累加（含当天加、当天删的种子，
+// 起点是今天第一次采样）与前一日高水位差（只覆盖活到今天的种子）。
 func todayNote(t TodayDelta, q DeltaQuality) string {
 	switch q {
 	case DeltaExact:
+		if t.BySample {
+			return "按今日采样逐次累加（含当天加、当天删的种子；起点是今天第一次采样）"
+		}
 		return fmt.Sprintf("与 %s 逐个对比得到", t.PrevDay)
 	case DeltaPartial:
+		if t.BySample {
+			return fmt.Sprintf("按今日采样累加，另有部分种子只能与 %s 对比，合计偏小", t.PrevDay)
+		}
 		return fmt.Sprintf("相对 %s：部分种子当日新加或未被采到，合计偏小", t.PrevDay)
 	case DeltaRollback:
 		return "计数器读数回退（重置或更换下载器），本次不计算增量"
 	default:
 		if !t.HasPrev {
-			return fmt.Sprintf("缺少 %s 的采样，暂无法计算增量", t.PrevDay)
+			return fmt.Sprintf("缺少 %s 的采样，且今天还没有累加到增量", t.PrevDay)
 		}
 		return "暂无可比基线，无法计算增量"
 	}
@@ -1095,4 +1185,3 @@ func humanBytes(bytes int64) string {
 	}
 	return strconv.FormatFloat(v, 'f', 2, 64) + " " + units[i]
 }
-

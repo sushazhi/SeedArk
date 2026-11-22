@@ -1,0 +1,161 @@
+import { useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Ban, ChevronDown, ChevronUp, RefreshCw, X } from 'lucide-react'
+import { torrentApi } from '@/api/torrent'
+import { useAppStore } from '@/stores/appStore'
+import {
+  dismissalKey,
+  loadDismissed,
+  saveDismissed,
+  useTrackerHealth,
+} from '@/hooks/useTrackerHealth'
+import type { TrackerHealth } from '@/utils/trackerHealth'
+import { toast } from '@/lib/toast'
+import { formatDuration } from '@/utils/format'
+import { cn } from '@/lib/utils'
+
+// 一次最多显示几条告警：超过就收起，避免一排横幅把列表顶到看不见
+const MAX_VISIBLE = 2
+
+/**
+ * tracker 故障横幅。
+ *
+ * 只报两类：整站不可达（down）与被拒（rejected）。种子级失败（站点已删种）不进横幅——
+ * 那是逐种子的问题，已经在种子的错误列里，放进站级横幅会把「站挂了」的信号稀释掉。
+ *
+ * 每条告警可单独丢弃；丢弃粒度是「这一次故障」（host + 起始时刻），不是「这个站」，
+ * 否则同一个站第二次挂掉就再也不会提醒。
+ */
+export function TrackerHealthBanner() {
+  const { t } = useTranslation()
+  const torrents = useAppStore((s) => s.torrents)
+  const setSelection = useAppStore((s) => s.setSelection)
+  const { problems, affectedIds } = useTrackerHealth(torrents)
+  const [dismissed, setDismissed] = useState<Set<string>>(() => loadDismissed())
+  const [expanded, setExpanded] = useState(false)
+  const [busyHost, setBusyHost] = useState<string | null>(null)
+
+  const visible = useMemo(
+    () => problems.filter((h) => !dismissed.has(dismissalKey(h))),
+    [problems, dismissed],
+  )
+
+  const dismiss = useCallback((h: TrackerHealth) => {
+    setDismissed((prev) => {
+      const next = new Set(prev)
+      next.add(dismissalKey(h))
+      saveDismissed(next)
+      return next
+    })
+  }, [])
+
+  const idsFor = useCallback((h: TrackerHealth) => affectedIds.get(h.host) ?? [], [affectedIds])
+
+  const reannounce = useCallback(
+    async (h: TrackerHealth) => {
+      const ids = idsFor(h)
+      if (ids.length === 0) return
+      setBusyHost(h.host)
+      try {
+        // 逐条下发：Transmission 的 reannounce 是同步处理器，一次性发一大把会互相阻塞
+        await Promise.all(ids.map((id) => torrentApi.reannounce(id).catch(() => null)))
+        toast.success(t('trackerHealth.reannounced', { n: ids.length }))
+      } finally {
+        setBusyHost(null)
+      }
+    },
+    [idsFor, t],
+  )
+
+  if (visible.length === 0) return null
+
+  const shown = expanded ? visible : visible.slice(0, MAX_VISIBLE)
+  const hiddenCount = visible.length - shown.length
+
+  return (
+    <div className="shrink-0 flex flex-col gap-1 px-1 pb-1" role="status" aria-live="polite">
+      {shown.map((h) => {
+        const rejected = h.state === 'rejected'
+        const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - h.since)
+        const ids = idsFor(h)
+        return (
+          <div
+            key={h.host}
+            className={cn(
+              'group flex items-center gap-2 h-8 px-2.5 rounded-full text-footnote',
+              'border backdrop-blur transition-colors',
+              rejected
+                ? 'border-orange-400/40 bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                : 'border-red-400/40 bg-red-500/10 text-red-700 dark:text-red-300',
+            )}
+          >
+            <span
+              className={cn(
+                'w-1.5 h-1.5 rounded-full shrink-0',
+                rejected ? 'bg-orange-500' : 'bg-red-500',
+              )}
+              aria-hidden
+            />
+            <span className="font-medium shrink-0 max-w-[9rem] truncate" title={h.host}>
+              {h.label}
+            </span>
+            <span className="min-w-0 truncate text-gray-600 dark:text-gray-300">
+              {rejected
+                ? t('trackerHealth.rejected', { result: h.result || t('trackerHealth.noDetail') })
+                : t('trackerHealth.unreachable', { elapsed: formatDuration(elapsed) })}
+            </span>
+            <span className="shrink-0 tm-mono text-caption1 opacity-80">
+              {t('trackerHealth.affected', { n: h.count })}
+            </span>
+            <div className="ml-auto flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void reannounce(h)}
+                disabled={busyHost === h.host || ids.length === 0}
+                title={t('trackerHealth.reannounce')}
+                aria-label={t('trackerHealth.reannounce')}
+                className="tm-press inline-flex items-center gap-1 h-6 px-2 rounded-full hover:bg-white/60 dark:hover:bg-white/10 disabled:opacity-50"
+              >
+                <RefreshCw className={cn('w-3 h-3', busyHost === h.host && 'animate-spin')} />
+                <span className="hidden sm:inline">{t('trackerHealth.reannounce')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelection(ids)}
+                disabled={ids.length === 0}
+                title={t('trackerHealth.select')}
+                aria-label={t('trackerHealth.select')}
+                className="tm-press inline-flex items-center gap-1 h-6 px-2 rounded-full hover:bg-white/60 dark:hover:bg-white/10 disabled:opacity-50"
+              >
+                <Ban className="w-3 h-3" />
+                <span className="hidden sm:inline">{t('trackerHealth.select')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => dismiss(h)}
+                title={t('trackerHealth.dismiss')}
+                aria-label={t('trackerHealth.dismiss')}
+                className="tm-press inline-flex items-center justify-center w-6 h-6 rounded-full hover:bg-white/60 dark:hover:bg-white/10"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )
+      })}
+
+      {(hiddenCount > 0 || expanded) && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="self-start inline-flex items-center gap-1 h-6 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-white/10"
+        >
+          {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+          {expanded
+            ? t('trackerHealth.collapse')
+            : t('trackerHealth.more', { n: hiddenCount })}
+        </button>
+      )}
+    </div>
+  )
+}

@@ -313,7 +313,7 @@ func TestWindowUpload(t *testing.T) {
 	t.Run("只有今天的采样时不足一天，按无数据处理", func(t *testing.T) {
 		svc := newTestService(t)
 		// 首次运行当天：基线就是本次采样，增量恒为 0，是「刚开始看」而不是「没上传」
-		svc.local.recordSample(now, map[string]int64{hash: 1500})
+		svc.local.recordSample(now, map[string]int64{hash: 1500}, nil)
 		tr := &models.Torrent{HashString: hash, UploadedEver: 1500, SecondsSeeding: 15 * 86400}
 		got, days := svc.windowUpload(tr, now)
 		if got != 0 || days != 0 {
@@ -323,8 +323,8 @@ func TestWindowUpload(t *testing.T) {
 
 	t.Run("窗口内实测增量按实际天数报出", func(t *testing.T) {
 		svc := newTestService(t)
-		if n := svc.local.recordSample(now.AddDate(0, 0, -5), map[string]int64{hash: 1000}); n != 1 {
-			t.Fatalf("recordSample() = %d, want 1", n)
+		if n := svc.local.recordSample(now.AddDate(0, 0, -5), map[string]int64{hash: 1000}, nil); n != 1 {
+			t.Fatalf("recordSample(, nil) = %d, want 1", n)
 		}
 		tr := &models.Torrent{HashString: hash, UploadedEver: 1500, SecondsSeeding: 15 * 86400}
 		got, days := svc.windowUpload(tr, now)
@@ -336,8 +336,8 @@ func TestWindowUpload(t *testing.T) {
 	t.Run("采样覆盖满 30 天时天数封顶 30", func(t *testing.T) {
 		svc := newTestService(t)
 		// 基线放在 30 天前：更早的采样已被窗口裁掉，天数不会超过 30
-		if n := svc.local.recordSample(now.AddDate(0, 0, -30), map[string]int64{hash: 1000}); n != 1 {
-			t.Fatalf("recordSample() = %d, want 1", n)
+		if n := svc.local.recordSample(now.AddDate(0, 0, -30), map[string]int64{hash: 1000}, nil); n != 1 {
+			t.Fatalf("recordSample(, nil) = %d, want 1", n)
 		}
 		tr := &models.Torrent{HashString: hash, UploadedEver: 1500, SecondsSeeding: 15 * 86400}
 		got, days := svc.windowUpload(tr, now)
@@ -348,7 +348,7 @@ func TestWindowUpload(t *testing.T) {
 
 	t.Run("窗口内实测零上传就是 0", func(t *testing.T) {
 		svc := newTestService(t)
-		svc.local.recordSample(now.AddDate(0, 0, -3), map[string]int64{hash: 1500})
+		svc.local.recordSample(now.AddDate(0, 0, -3), map[string]int64{hash: 1500}, nil)
 		tr := &models.Torrent{HashString: hash, UploadedEver: 1500, SecondsSeeding: 15 * 86400}
 		got, days := svc.windowUpload(tr, now)
 		if got != 0 || days != 3 {
@@ -358,7 +358,7 @@ func TestWindowUpload(t *testing.T) {
 
 	t.Run("基线高于累计上传（计数器重置）时按无数据处理", func(t *testing.T) {
 		svc := newTestService(t)
-		svc.local.recordSample(now.AddDate(0, 0, -4), map[string]int64{hash: 2000})
+		svc.local.recordSample(now.AddDate(0, 0, -4), map[string]int64{hash: 2000}, nil)
 		tr := &models.Torrent{HashString: hash, UploadedEver: 1500, SecondsSeeding: 15 * 86400}
 		got, days := svc.windowUpload(tr, now)
 		if got != 0 || days != 0 {
@@ -368,7 +368,7 @@ func TestWindowUpload(t *testing.T) {
 
 	t.Run("基线里没有该 hash 时无数据", func(t *testing.T) {
 		svc := newTestService(t)
-		svc.local.recordSample(now.AddDate(0, 0, -4), map[string]int64{"ffffffff": 1})
+		svc.local.recordSample(now.AddDate(0, 0, -4), map[string]int64{"ffffffff": 1}, nil)
 		tr := &models.Torrent{HashString: hash, UploadedEver: 900, SecondsSeeding: 15 * 86400}
 		got, days := svc.windowUpload(tr, now)
 		if got != 0 || days != 0 {
@@ -392,26 +392,26 @@ func TestRecordSampleHighWater(t *testing.T) {
 	ls := newTestLocal(t)
 	now := time.Now()
 
-	if n := ls.recordSample(now, map[string]int64{"h1": 100}); n != 1 {
+	if n := ls.recordSample(now, map[string]int64{"h1": 100}, nil); n != 1 {
 		t.Fatalf("首次采样 n = %d, want 1", n)
 	}
-	if n := ls.recordSample(now, map[string]int64{"h1": 50}); n != 0 {
+	if n := ls.recordSample(now, map[string]int64{"h1": 50}, nil); n != 0 {
 		t.Errorf("同一天较低值被计入: n = %d, want 0", n)
 	}
 	if got := ls.sample.Days[dayKey(now)].Up["h1"]; got != 100 {
 		t.Errorf("高水位被拉低: got = %d, want 100", got)
 	}
-	if n := ls.recordSample(now, map[string]int64{"h1": 200}); n != 1 {
+	if n := ls.recordSample(now, map[string]int64{"h1": 200}, nil); n != 1 {
 		t.Errorf("更高值应计入: n = %d, want 1", n)
 	}
 	if got := ls.sample.Days[dayKey(now)].Up["h1"]; got != 200 {
 		t.Errorf("高水位未更新: got = %d, want 200", got)
 	}
-	if n := ls.recordSample(now, map[string]int64{"": 999}); n != 0 {
+	if n := ls.recordSample(now, map[string]int64{"": 999}, nil); n != 0 {
 		t.Errorf("空 hash 应被跳过: n = %d, want 0", n)
 	}
 	next := now.AddDate(0, 0, 1)
-	if n := ls.recordSample(next, map[string]int64{"h1": 10}); n != 1 {
+	if n := ls.recordSample(next, map[string]int64{"h1": 10}, nil); n != 1 {
 		t.Errorf("新的一天应重新记录: n = %d, want 1", n)
 	}
 }
@@ -424,7 +424,7 @@ func TestRecordSamplePrunesExpiredDays(t *testing.T) {
 	ls.sample.Days[old] = &sampleDay{Up: map[string]int64{"h1": 1}}
 	ls.sample.Days[keep] = &sampleDay{Up: map[string]int64{"h1": 1}}
 
-	ls.recordSample(now, nil)
+	ls.recordSample(now, nil, nil)
 
 	if _, ok := ls.sample.Days[old]; ok {
 		t.Errorf("超出 %d 天的采样应被清理: %s 仍存在", sampleKeepDays, old)
@@ -448,7 +448,7 @@ func TestBaseline30(t *testing.T) {
 		t.Error("空 hash 不应命中")
 	}
 
-	ls.recordSample(now, map[string]int64{"h1": 1234})
+	ls.recordSample(now, map[string]int64{"h1": 1234}, nil)
 	v, at, ok := ls.baseline30("h1", now)
 	if !ok || v != 1234 {
 		t.Fatalf("baseline30() = (%d, %v, %v), want (1234, _, true)", v, at, ok)
@@ -474,8 +474,8 @@ func TestBaseline30(t *testing.T) {
 	// 基线按各自 hash 的最早一天算：h2 只在 2 天前出现，也不该因为
 	// 「错过了全库最早那天（h1 在 5 天前）」而取不到基线
 	ls3 := newTestLocal(t)
-	ls3.recordSample(now.AddDate(0, 0, -5), map[string]int64{"h1": 100})
-	ls3.recordSample(now.AddDate(0, 0, -2), map[string]int64{"h2": 200})
+	ls3.recordSample(now.AddDate(0, 0, -5), map[string]int64{"h1": 100}, nil)
+	ls3.recordSample(now.AddDate(0, 0, -2), map[string]int64{"h2": 200}, nil)
 	if v, _, ok := ls3.baseline30("h1", now); !ok || v != 100 {
 		t.Errorf("h1 基线 = (%d, %v), want (100, true)", v, ok)
 	}

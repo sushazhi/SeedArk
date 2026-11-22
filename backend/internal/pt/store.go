@@ -15,15 +15,45 @@ import (
 // 采样保留天数：略大于「近 30 天」窗口，留出跨月比对余量
 const sampleKeepDays = 45
 
-// sampleDay 某一天里各 hash 的 uploadedEver 高水位。
+// incMaxGapSeconds 逐次累加能容忍的最大采样间隔。超过它（服务停过、下载器重启过）
+// 就不再补这一段：中间的增量无从判断真伪，记进去只会造出一根假尖峰。
+const incMaxGapSeconds = int64(2 * 3600)
+
+// sampleDay 某一天里各 hash 的 uploadedEver / downloadedEver 高水位。
 // 只记高水位而不是逐次采样，文件不会随轮询频率膨胀。
 type sampleDay struct {
 	Up map[string]int64 `json:"up"`
+	// Down 下载高水位。只有 v0.1.5 起才采，老文件没有这个字段（解析后为 nil）——
+	// 读的时候按「没有下载读数」处理，绝不能当成「下载了 0 字节」。
+	Down map[string]int64 `json:"down,omitempty"`
+	// Inc 当天**逐次采样累加**出来的实测增量（不是读数）。
+	//
+	// 为什么光有高水位不够：高水位要靠「同一天和前一天都有读数」才差得出增量，
+	// 而刷流的种子常常当天加、当天删——等第二天再比对，它已经不在列表里了，
+	// 这一整天白刷的上传就这么丢了。逐次累加在采样时就把增量记下来，
+	// 种子什么时候消失都不影响已经入账的部分。
+	Inc map[string]SampleDelta `json:"inc,omitempty"`
+}
+
+// counter 一次采样读到的累计计数器（用于算「距上次采样涨了多少」）
+type counter struct {
+	Up   int64 `json:"up"`
+	Down int64 `json:"down"`
+	At   int64 `json:"at"`
 }
 
 type sampleFile struct {
-	Days   map[string]*sampleDay `json:"days"`
-	LastAt int64                 `json:"lastAt"`
+	Days map[string]*sampleDay `json:"days"`
+	// Hosts hash → 采样时定下的站点名（规则名或 tracker 主机名）。
+	//
+	// 刷流场景种子删得比谁都快，而删掉之后下载器里就再也查不到它属于哪个站了：
+	// 若等到出报表时再按「现存种子」归属，窗口内已经删掉的种子会整段丢掉。
+	// 所以归属必须在「还看得见它」的时候落盘，且随采样窗口一起裁剪。
+	Hosts map[string]string `json:"hosts,omitempty"`
+	// Last hash → 上一次采到的累计读数。没有它就只能在「跨天」时差出增量，
+	// 而当天加当天删的种子（刷流常态）永远等不到那一天。
+	Last   map[string]counter `json:"last,omitempty"`
+	LastAt int64              `json:"lastAt"`
 }
 
 // contractFile 保种契约（①）：hash -> 承诺。独立文件，与采样/档案互不影响。
@@ -65,7 +95,7 @@ func newStore(dataDir string) (*store, error) {
 	}
 	s := &store{
 		dir:       dir,
-		sample:    &sampleFile{Days: map[string]*sampleDay{}},
+		sample:    &sampleFile{Days: map[string]*sampleDay{}, Hosts: map[string]string{}, Last: map[string]counter{}},
 		vault:     &vaultFile{Records: []vaultRecord{}},
 		contracts: &contractFile{Items: map[string]Contract{}},
 	}
@@ -104,6 +134,12 @@ func (s *store) loadSample() {
 	if f.Days == nil {
 		f.Days = map[string]*sampleDay{}
 	}
+	if f.Hosts == nil {
+		f.Hosts = map[string]string{}
+	}
+	if f.Last == nil {
+		f.Last = map[string]counter{}
+	}
 	s.sample = &f
 }
 
@@ -140,8 +176,9 @@ func (s *store) writeJSON(name string, v any) error {
 func dayKey(t time.Time) string { return t.Format("2006-01-02") }
 
 // recordSample 把当前快照写入今天的采样（高水位），并按保留窗口清理。
-// 返回本轮实际记录的种子数。
-func (s *store) recordSample(now time.Time, ups map[string]int64) int {
+// ups/downs 都是 hash → 累计计数器读数；downs 可以为 nil（老调用方/只关心上传）。
+// 返回本轮上传高水位实际推进的种子数（口径不变，仍是「上传有变化」的计数）。
+func (s *store) recordSample(now time.Time, ups, downs map[string]int64) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := dayKey(now)
@@ -149,6 +186,9 @@ func (s *store) recordSample(now time.Time, ups map[string]int64) int {
 	if !ok {
 		day = &sampleDay{Up: map[string]int64{}}
 		s.sample.Days[key] = day
+	}
+	if day.Up == nil {
+		day.Up = map[string]int64{}
 	}
 	n := 0
 	for hash, up := range ups {
@@ -160,14 +200,69 @@ func (s *store) recordSample(now time.Time, ups map[string]int64) int {
 			n++
 		}
 	}
+	// —— 逐次累加：把「距上次采样涨了多少」当场记进当天增量 ——
+	//
+	// 这一步不是为了精度，是为了**种子消失之后还能留下账**：当天加、当天删的种子
+	// 没有「第二天」可比，只有采样时顺手累加才留得住。
+	// 间隔太久（服务停过、下载器重启）就不认这一段：那期间的量无法判断是不是真涨了，
+	// 记进去会变成一根假尖峰——与「断档的日子留空」是同一条纪律。
+	if len(ups) > 0 {
+		if day.Inc == nil {
+			day.Inc = map[string]SampleDelta{}
+		}
+		for hash, up := range ups {
+			if hash == "" {
+				continue
+			}
+			prev, ok := s.sample.Last[hash]
+			if !ok || up < prev.Up || now.Unix()-prev.At > incMaxGapSeconds {
+				continue
+			}
+			d := day.Inc[hash]
+			d.Up += up - prev.Up
+			if curDown, ok := downs[hash]; ok && curDown >= prev.Down {
+				d.Down += curDown - prev.Down
+				d.DownKnown = true
+			}
+			day.Inc[hash] = d
+		}
+		if s.sample.Last == nil {
+			s.sample.Last = map[string]counter{}
+		}
+		for hash, up := range ups {
+			if hash == "" {
+				continue
+			}
+			c := counter{Up: up, At: now.Unix()}
+			if curDown, ok := downs[hash]; ok {
+				c.Down = curDown
+			}
+			s.sample.Last[hash] = c
+		}
+	}
+	// 下载与上传分别记高水位：下载量对「免费种」是 0，而私有站促销下上传才是刷流收益，
+	// 两者不能共用一个「有没有变化」的判断。
+	if len(downs) > 0 && day.Down == nil {
+		day.Down = make(map[string]int64, len(downs))
+	}
+	for hash, down := range downs {
+		if hash == "" {
+			continue
+		}
+		if prev, ok := day.Down[hash]; !ok || down > prev {
+			day.Down[hash] = down
+		}
+	}
 	s.sample.LastAt = now.Unix()
-	// 清理超出保留窗口的日期
+	// 清理超出保留窗口的日期，并顺手丢掉已经没有采样可依的站点归属
 	cutoff := now.AddDate(0, 0, -sampleKeepDays).Format("2006-01-02")
 	for k := range s.sample.Days {
 		if k < cutoff {
 			delete(s.sample.Days, k)
 		}
 	}
+	s.pruneHostsLocked()
+	s.pruneLastLocked(now)
 	// 落盘节流：样本文件随种子数线性增长，每分钟全量重写没必要
 	if now.Unix()-s.lastSampleSave >= 240 {
 		if err := s.writeJSON("samples.json", s.sample); err != nil {
@@ -177,6 +272,92 @@ func (s *store) recordSample(now time.Time, ups map[string]int64) int {
 		}
 	}
 	return n
+}
+
+// recordSites 记下「这颗种子属于哪个站」。必须在种子还在下载器里时调用，
+// 否则删掉之后就再也补不回来了（刷流场景的种子存活时间常常只有几小时）。
+//
+// 归属只记一次：站点规则改名不该改变历史归属，那会让同一颗种子的流量
+// 在两次报表之间从 A 站跳到 B 站。
+func (s *store) recordSites(sites map[string]string) {
+	if len(sites) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sample.Hosts == nil {
+		s.sample.Hosts = map[string]string{}
+	}
+	changed := false
+	for hash, site := range sites {
+		if hash == "" || site == "" {
+			continue
+		}
+		if _, ok := s.sample.Hosts[hash]; ok {
+			continue
+		}
+		s.sample.Hosts[hash] = site
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	// 归属跟着采样一起裁剪：只保留还出现在某个保留日里的 hash，
+	// 否则这个 map 会随种子上上下下无界增长。归属落盘与采样共用 samples.json，
+	// 所以这里也顺手写一次（节流口径与 recordSample 一致）。
+	if now := time.Now(); now.Unix()-s.lastSampleSave >= 240 {
+		if err := s.writeJSON("samples.json", s.sample); err != nil {
+			slog.Warn("PT 站点归属落盘失败", "err", err)
+		} else {
+			s.lastSampleSave = now.Unix()
+		}
+	}
+}
+
+// hosts 全部已记录的种子 → 站点归属（副本，调用方只读）
+func (s *store) hosts() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]string, len(s.sample.Hosts))
+	for k, v := range s.sample.Hosts {
+		out[k] = v
+	}
+	return out
+}
+
+// pruneHostsLocked 丢掉已经不在任何保留日里的站点归属（调用方持锁）
+func (s *store) pruneHostsLocked() {
+	if len(s.sample.Hosts) == 0 {
+		return
+	}
+	alive := make(map[string]bool, len(s.sample.Hosts))
+	for _, day := range s.sample.Days {
+		if day == nil {
+			continue
+		}
+		for hash := range day.Up {
+			alive[hash] = true
+		}
+	}
+	for hash := range s.sample.Hosts {
+		if !alive[hash] {
+			delete(s.sample.Hosts, hash)
+		}
+	}
+}
+
+// pruneLastLocked 丢掉太久没再采到的「上次读数」。它们已经不可能再产生有效的
+// 逐次累加（间隔超过容忍值就作废），留着只会让文件无界增长。
+func (s *store) pruneLastLocked(now time.Time) {
+	if len(s.sample.Last) == 0 {
+		return
+	}
+	cutoff := now.Unix() - 2*incMaxGapSeconds
+	for hash, c := range s.sample.Last {
+		if c.At < cutoff {
+			delete(s.sample.Last, hash)
+		}
+	}
 }
 
 // baseline30 返回该 hash 在窗口内最早一天的上传高水位。
@@ -357,7 +538,22 @@ func (s *store) lastIncreaseDays(now time.Time) (last map[string]string, seen ma
 			}
 		}
 	}
-	return last, seen
+	// 下游规则以裸 infohash 查询：多实例同 hash 时取任一实例最近一次增长，
+	// 只要出现过就算 seen。内部仍然按实例键分别比较大水位，避免互相覆盖。
+	lastByHash := make(map[string]string, len(last))
+	for key, date := range last {
+		base := sampleBaseHash(key)
+		if old, ok := lastByHash[base]; !ok || date > old {
+			lastByHash[base] = date
+		}
+	}
+	seenByHash := make(map[string]bool, len(seen))
+	for key, ok := range seen {
+		if ok {
+			seenByHash[sampleBaseHash(key)] = true
+		}
+	}
+	return lastByHash, seenByHash
 }
 
 // ---------- 今日增量 ----------
@@ -373,13 +569,21 @@ func (s *store) lastIncreaseDays(now time.Time) (last map[string]string, seen ma
 // 的显示值，最小步长约 1.02T。SeedArk 读的是下载器上报的字节级累计计数器，
 // 不存在那个舍入问题，所以这里需要标注的只有「有没有可比基线」。
 type TodayDelta struct {
-	Known    map[string]int64 // hash -> 增量（仅含可信项）
-	Unknown  map[string]bool  // hash -> 今日有读数但缺可比基线
-	Rollback map[string]bool  // hash -> 读数回退，不计入
-	Total    int64            // Known 的合计
-	HasPrev  bool             // 是否存在前一自然日的采样
-	PrevDay  string
-	Today    string
+	Known    map[string]int64 // 实例键 -> 增量（仅含可信项）
+	Unknown  map[string]bool  // 实例键 -> 今日有读数但缺可比基线
+	Rollback map[string]bool  // 实例键 -> 读数回退，不计入
+	// HashKnown/HashUnknown/HashRollback 是按裸 infohash 聚合的兼容视图：
+	// 契约、概览等规则仍以 hash 为参数。多下载器同 hash 时数值相加。
+	HashKnown    map[string]int64
+	HashUnknown  map[string]bool
+	HashRollback map[string]bool
+	Total        int64 // Known 的合计
+	HasPrev      bool  // 是否存在前一自然日的采样
+	PrevDay      string
+	Today        string
+	// BySample 今日增量来自「采样时逐次累加」而不是与前一日高水位相减。
+	// 两者对被删种子的覆盖不同（累加涵盖当天加、当天删的种子），说明文案必须区分。
+	BySample bool
 }
 
 func (s *store) todayDelta(now time.Time) TodayDelta {
@@ -388,11 +592,14 @@ func (s *store) todayDelta(now time.Time) TodayDelta {
 	today := dayKey(now)
 	prev := dayKey(now.AddDate(0, 0, -1))
 	d := TodayDelta{
-		Known:    map[string]int64{},
-		Unknown:  map[string]bool{},
-		Rollback: map[string]bool{},
-		Today:    today,
-		PrevDay:  prev,
+		Known:        map[string]int64{},
+		Unknown:      map[string]bool{},
+		Rollback:     map[string]bool{},
+		HashKnown:    map[string]int64{},
+		HashUnknown:  map[string]bool{},
+		HashRollback: map[string]bool{},
+		Today:        today,
+		PrevDay:      prev,
 	}
 	todayDay := s.sample.Days[today]
 	prevDay := s.sample.Days[prev]
@@ -400,7 +607,21 @@ func (s *store) todayDelta(now time.Time) TodayDelta {
 	if todayDay == nil {
 		return d
 	}
+	// ① 采样时逐次累加出来的今日增量：当天加、当天删的种子也有账，
+	// 而且不用等「昨天有采样」——开机第一分钟就有数。
+	for hash, inc := range todayDay.Inc {
+		if hash == "" {
+			continue
+		}
+		d.Known[hash] = inc.Up
+		d.Total += inc.Up
+		d.BySample = true
+	}
+	// ② 没有累加记录的老样本（升级前的历史 / 累加被间隔判废的那一次）仍按前一日高水位差
 	for hash, cur := range todayDay.Up {
+		if _, done := todayDay.Inc[hash]; done {
+			continue
+		}
 		if prevDay == nil {
 			d.Unknown[hash] = true
 			continue
@@ -420,7 +641,104 @@ func (s *store) todayDelta(now time.Time) TodayDelta {
 		d.Known[hash] = delta
 		d.Total += delta
 	}
+	d.HashKnown = mergeTodayByHash(d.Known)
+	d.HashUnknown = mergeBoolByHash(d.Unknown)
+	d.HashRollback = mergeBoolByHash(d.Rollback)
 	return d
+}
+
+// ---------- 按日增量（站点刷流看板） ----------
+
+// SampleDelta 某个自然日的实测增量。存在即「算得出」，缺席即「不可比」——
+// 与 todayDelta 同一把尺子，调用方据此区分「当天没刷」和「当天没采到」。
+type SampleDelta struct {
+	Up   int64
+	Down int64
+	// DownKnown 当天是否有可比下载读数。老采样只记上传，此时 Down 恒为 0 但没有意义，
+	// 不能拿去算分享率——那会得出「全是免费种」的假结论。
+	DownKnown bool
+}
+
+// dailyDeltas 按 hash 摊开窗口内每天的实测增量：map[hash]map["2006-01-02"]SampleDelta。
+//
+// 规则与 todayDelta 严格一致：当天有读数 + **日历上的前一天**也有读数 + 读数没回退
+// 才算得出增量。差一点都不算——某天整轮没采到（服务停了）时，跨两天的累计量记成
+// 「昨天一天刷的」，会把柱状图画出一根假尖峰。
+func (s *store) dailyDeltas(now time.Time, days int) map[string]map[string]SampleDelta {
+	return s.dailyDeltasUntil(now, now, days)
+}
+
+// dailyDeltasUntil 是 dailyDeltas 的可指定结束日版本。自定义日期区间时，
+// 结束日可能早于今天，但存储仍按 now 的保留窗口读取。
+func (s *store) dailyDeltasUntil(now, end time.Time, days int) map[string]map[string]SampleDelta {
+	out := map[string]map[string]SampleDelta{}
+	if days <= 0 {
+		return out
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	today := dayKey(end)
+	cutoff := dayKey(end.AddDate(0, 0, -(days - 1)))
+	keys := make([]string, 0, len(s.sample.Days))
+	for k, day := range s.sample.Days {
+		if day == nil || k < cutoff || k > today {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	for _, k := range keys {
+		day := s.sample.Days[k]
+		// ① 优先用采样时逐次累加出来的增量：它包含「当天加、当天删」的种子，
+		// 而高水位差必须等到第二天才比得出来——那些种子那时已经不在列表里了。
+		for hash, d := range day.Inc {
+			// 零增量也是一次成功的“当天读数”，不能当成缺失：跳过它会少算
+			// knownDays，并把真实 0 画成空档。
+			if hash == "" {
+				continue
+			}
+			if out[hash] == nil {
+				out[hash] = map[string]SampleDelta{}
+			}
+			out[hash][k] = d
+		}
+		// ② 老数据（升级前没有 Inc）仍按高水位差还原；已经有 Inc 的 hash 跳过，避免重复计
+		at, err := time.ParseInLocation("2006-01-02", k, now.Location())
+		if err != nil {
+			continue
+		}
+		prev := s.sample.Days[at.AddDate(0, 0, -1).Format("2006-01-02")]
+		if prev == nil {
+			continue
+		}
+		for hash, cur := range day.Up {
+			if hash == "" {
+				continue
+			}
+			if _, done := day.Inc[hash]; done {
+				continue
+			}
+			base, ok := prev.Up[hash]
+			if !ok || cur < base {
+				continue
+			}
+			d := SampleDelta{Up: cur - base}
+			// 下载要高水位两边都在才算：只有上传的老采样里 Down 是空 map，
+			// 那边 `cur, ok := ...` 自然为 false，不会把「没采」算成「下载 0」。
+			if curDown, ok := day.Down[hash]; ok {
+				if baseDown, ok := prev.Down[hash]; ok && curDown >= baseDown {
+					d.Down = curDown - baseDown
+					d.DownKnown = true
+				}
+			}
+			if out[hash] == nil {
+				out[hash] = map[string]SampleDelta{}
+			}
+			out[hash][k] = d
+		}
+	}
+	return out
 }
 
 // ---------- 档案 ----------

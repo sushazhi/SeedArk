@@ -369,12 +369,23 @@ export interface PathMapping {
   to: string
 }
 
+// 列的可用性要求：三项同时满足才算可用，缺省即「任何下载器都能用」
+export interface ColumnRequirement {
+  // 需要下载器具备的能力（对应 DownloaderCaps 的键）
+  cap?: keyof DownloaderCaps
+  // 只在某种下载器下存在（驱动差异导致的字段缺失）
+  driver?: DownloaderKind
+  // 需要的最低下载器版本（如 '5.1.0'）
+  minVersion?: string
+}
+
 // 表格列配置
 export interface ColumnConfig {
   key: string
   label: string
   visible: boolean
   width?: number
+  requires?: ColumnRequirement
 }
 
 // 侧边栏分组显隐（右键菜单控制）。servers 只在多服务器聚合时才有对应分组

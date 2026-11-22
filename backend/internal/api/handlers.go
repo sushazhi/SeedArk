@@ -289,7 +289,13 @@ func (h *Handler) Register(r *gin.Engine, prefix string) {
 		api.POST("/pt/sites", h.ptSaveSite)
 		api.POST("/pt/sites/seed", h.ptSeedSites)
 		api.DELETE("/pt/sites/:id", h.ptDeleteSite)
+		// 站点对照表（tracker 主机 ↔ 站点）：读一份归属关系，绑定只写站点规则
+		api.GET("/pt/sites/registry", h.ptSiteRegistry)
+		api.POST("/pt/sites/trackers/bind", h.ptBindTracker)
+		api.POST("/pt/sites/trackers/unbind", h.ptUnbindTracker)
 		api.POST("/pt/sample", h.ptSample)
+		// 站点刷流看板：按站点 × 自然日摊开的实测上传/下载增量
+		api.GET("/pt/traffic/sites", h.ptFarmTraffic)
 		// 保种契约（①）：只记录承诺，不触发暂停/删除
 		api.POST("/pt/contract", h.ptSetContract)
 		api.DELETE("/pt/contract/:hash", h.ptDeleteContract)
@@ -300,12 +306,19 @@ func (h *Handler) Register(r *gin.Engine, prefix string) {
 		api.GET("/pt/lone", h.ptLone)
 		api.GET("/pt/snapshots", h.ptSnapshots)
 		api.POST("/pt/snapshots", h.ptAddSnapshot)
-		api.DELETE("/pt/snapshots/:site", h.ptDeleteSnapshots)
+		api.POST("/pt/snapshots/import", h.ptImportSnapshots)
+		api.PUT("/pt/snapshots/id/:id", h.ptUpdateSnapshot)
+		api.DELETE("/pt/snapshots/id/:id", h.ptDeleteSnapshot)
+		api.DELETE("/pt/snapshots/site/:site", h.ptDeleteSnapshots)
 		api.GET("/pt/exams", h.ptExams)
 		api.POST("/pt/exams", h.ptSaveExam)
 		api.DELETE("/pt/exams/:site", h.ptDeleteExam)
 		api.GET("/pt/settings", h.ptGetSettings)
 		api.POST("/pt/settings", h.ptSaveSettings)
+		// 数据源（MoviePilot）：只读拉取站点侧账号数值，写入快照（source=auto）
+		api.GET("/pt/source", h.ptSourceStatus)
+		api.POST("/pt/source", h.ptSaveSource)
+		api.POST("/pt/source/sync", h.ptSyncSource)
 		// 历史流量：统计面板的上下行折线图（range=24h|7d|30d）
 		api.GET("/traffic/history", h.trafficHistory)
 		// 远端→本地路径映射（打开目录/复制路径时的展示转换）

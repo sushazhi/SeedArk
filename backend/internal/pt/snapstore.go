@@ -2,12 +2,17 @@ package pt
 
 import (
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+var snapshotIDSeq atomic.Int64
 
 // 站点快照与考核目标的持久化。
 //
@@ -24,11 +29,32 @@ const (
 	maxSnapshotDays     = 180
 )
 
-// SiteSnapshot 一次站点侧快照（手工登记）
+// 快照来源。空串按手工处理（历史数据没有该字段）。
+const (
+	SnapshotSourceManual = "manual"
+	SnapshotSourceAuto   = "auto"
+)
+
+// SiteSnapshot 一次站点侧快照。
+//
+// Source 区分「用户手工登记」与「数据源自动采集」：两者共存，界面上分别标记。
+// 口径不同（自动那条是 MoviePilot 抓站点得到的页面值），所以不能互相覆盖，
+// 也不能在算差值时把来源藏起来——用户需要知道这个点是谁抄的。
 type SiteSnapshot struct {
-	Site           string  `json:"site"`
+	ID   string `json:"id"`
+	Site string `json:"site"`
+	// SiteName 站点规范名（读接口时算出来，不落盘）：有站点规则就是规则名，否则是
+	// 归一化后的主机名。`site` 保持用户手打的原样（那是他抄数时的凭据，不能被改写），
+	// 但归属、分组、diff 对账一律走 SiteName——`m-team` 与 `tracker.m-team.cc`
+	// 因此落进同一行。见 internal/pt/siteregistry.go。
+	SiteName string `json:"siteName,omitempty"`
+	// Domain 数据源给的站点域名（MP 的 SiteUserData.domain）。站点名可以是中文别名，
+	// 域名才是和下载器 tracker 主机对得上的那一层——时魔实测要靠它找到所属站点。
+	Domain         string  `json:"domain,omitempty"`
 	At             int64   `json:"at"`
+	Source         string  `json:"source,omitempty"` // ""/"manual" = 手工；"auto" = 数据源
 	Uploaded       int64   `json:"uploaded,omitempty"`
+	HasUploaded    bool    `json:"hasUploaded,omitempty"`
 	Downloaded     int64   `json:"downloaded,omitempty"`
 	Ratio          float64 `json:"ratio,omitempty"`
 	Bonus          float64 `json:"bonus,omitempty"`     // 魔力/猫粮/UCoin
@@ -53,9 +79,12 @@ type SiteSnapshot struct {
 //
 // 两者相差很远 → 说明站点改过公式或本地数据缺失，此时只能信 Measured / 手工抄录。
 type SnapshotDiff struct {
-	Site             string  `json:"site"`
-	DaysSince        float64 `json:"daysSince"`
-	LocalVsSiteRatio float64 `json:"localVsSiteRatio"`
+	// Site 归一后的站点名（与概览站点分布同一把尺子）；Sites 是它名下出现过的原始写法，
+	// 前端据此把「按手打站名列出的快照行」对到这一条 diff 上。
+	Site             string   `json:"site"`
+	Sites            []string `json:"sites,omitempty"`
+	DaysSince        float64  `json:"daysSince"`
+	LocalVsSiteRatio float64  `json:"localVsSiteRatio"`
 
 	// BonusPerHourMeasured 快照差分实测时魔：最近两条带魔力读数的快照 (b₂−b₁)/Δh；0 = 算不出
 	BonusPerHourMeasured float64 `json:"bonusPerHourMeasured,omitempty"`
@@ -102,14 +131,26 @@ type ExamProgress struct {
 // ExamItem 一条考核 + 进度
 type ExamItem struct {
 	Exam
+	// SiteName 站点规范名（同 SiteSnapshot.SiteName）：考核里录的是手打站名，
+	// 进度按 displaySite 的规则名统计，两者必须归一才能对上。
+	SiteName   string       `json:"siteName,omitempty"`
 	Progress   ExamProgress `json:"progress"`
 	LowerBound bool         `json:"lowerBound"`
 	Note       string       `json:"note"`
 }
 
+// ExamAlert 一条本地生成的提醒。Level: info | warning | critical。
+type ExamAlert struct {
+	Level  string `json:"level"`
+	Site   string `json:"site"`
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+}
+
 // ExamResponse GET /pt/exams
 type ExamResponse struct {
-	Items []ExamItem `json:"items"`
+	Items  []ExamItem  `json:"items"`
+	Alerts []ExamAlert `json:"alerts"`
 }
 
 type snapshotFile struct {
@@ -140,32 +181,49 @@ func newSnapStore(dir string) *snapStore {
 	if f.Exams == nil {
 		f.Exams = []Exam{}
 	}
+	migrated := false
+	for i := range f.Items {
+		if f.Items[i].Uploaded > 0 {
+			f.Items[i].HasUploaded = true
+		}
+		if f.Items[i].ID == "" {
+			f.Items[i].ID = fmt.Sprintf("legacy-%d-%d", f.Items[i].At, i)
+			migrated = true
+		}
+	}
 	s.data = f
+	if migrated {
+		if err := s.save(); err != nil {
+			slog.Warn("PT 快照 ID 迁移落盘失败", "err", err)
+		}
+	}
 	return s
 }
 
-func (s *snapStore) save() {
+func (s *snapStore) save() error {
 	raw, err := json.Marshal(s.data)
 	if err != nil {
-		return
+		return err
 	}
 	path := filepath.Join(s.dir, "site-snapshots.json")
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return
+		return err
 	}
-	_ = os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
-// add 登记一条快照，并按保留策略裁剪
-func (s *snapStore) add(snap SiteSnapshot) SiteSnapshot {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if snap.At <= 0 {
-		snap.At = time.Now().Unix()
-	}
-	s.data.Items = append(s.data.Items, snap)
-	cutoff := time.Now().AddDate(0, 0, -maxSnapshotDays).Unix()
+func newSnapshotID(at int64) string {
+	return fmt.Sprintf("snap-%d-%d", at, snapshotIDSeq.Add(1))
+}
+
+// trimLocked 执行保留策略；调用方必须持锁。
+func (s *snapStore) trimLocked(now time.Time) {
+	cutoff := now.AddDate(0, 0, -maxSnapshotDays).Unix()
 	kept := make([]SiteSnapshot, 0, len(s.data.Items))
 	for _, it := range s.data.Items {
 		if it.At >= cutoff {
@@ -185,10 +243,111 @@ func (s *snapStore) add(snap SiteSnapshot) SiteSnapshot {
 		}
 		out = append(out, list...)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At > out[j].At })
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].At != out[j].At {
+			return out[i].At > out[j].At
+		}
+		return out[i].ID > out[j].ID
+	})
 	s.data.Items = out
-	s.save()
-	return snap
+}
+
+// add 登记一条快照，并按保留策略裁剪。写盘失败必须向上返回，不能用
+// “内存里已经有了”冒充保存成功。
+func (s *snapStore) add(snap SiteSnapshot) (SiteSnapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if snap.At <= 0 {
+		snap.At = time.Now().Unix()
+	}
+	if snap.Uploaded > 0 {
+		snap.HasUploaded = true
+	}
+	if snap.ID == "" {
+		snap.ID = newSnapshotID(snap.At)
+	}
+	s.data.Items = append(s.data.Items, snap)
+	before := s.data.Items[:len(s.data.Items)-1]
+	s.trimLocked(time.Now())
+	if err := s.save(); err != nil {
+		// 写盘失败时把内存也退回原状，避免界面/后续请求看到一条并未落盘的快照。
+		s.data.Items = append([]SiteSnapshot(nil), before...)
+		return snap, err
+	}
+	return snap, nil
+}
+
+// update 以 ID 定位并覆盖一条快照，保留原 ID。
+func (s *snapStore) update(id string, snap SiteSnapshot) (SiteSnapshot, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Items {
+		if s.data.Items[i].ID != id {
+			continue
+		}
+		old := s.data.Items[i]
+		snap.ID = id
+		if snap.At <= 0 {
+			snap.At = s.data.Items[i].At
+		}
+		if snap.Uploaded > 0 {
+			snap.HasUploaded = true
+		}
+		oldItems := append([]SiteSnapshot(nil), s.data.Items...)
+		s.data.Items[i] = snap
+		s.trimLocked(time.Now())
+		if err := s.save(); err != nil {
+			s.data.Items = oldItems
+			return old, true, err
+		}
+		return snap, true, nil
+	}
+	return SiteSnapshot{}, false, nil
+}
+
+// deleteOne 删除指定 ID。
+func (s *snapStore) deleteOne(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Items {
+		if s.data.Items[i].ID != id {
+			continue
+		}
+		oldItems := append([]SiteSnapshot(nil), s.data.Items...)
+		s.data.Items = append(s.data.Items[:i], s.data.Items[i+1:]...)
+		if err := s.save(); err != nil {
+			s.data.Items = oldItems
+			return true, err
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// addMany 批量导入，整批一次落盘；任一条已被上层校验通过。
+func (s *snapStore) addMany(items []SiteSnapshot) (int, error) {
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	oldItems := append([]SiteSnapshot(nil), s.data.Items...)
+	for i := range items {
+		if items[i].At <= 0 {
+			items[i].At = now.Unix()
+		}
+		if items[i].Uploaded > 0 {
+			items[i].HasUploaded = true
+		}
+		if items[i].ID == "" {
+			items[i].ID = newSnapshotID(items[i].At)
+		}
+		s.data.Items = append(s.data.Items, items[i])
+	}
+	s.trimLocked(now)
+	if err := s.save(); err != nil {
+		s.data.Items = oldItems
+		return 0, err
+	}
+	return len(items), nil
 }
 
 func (s *snapStore) all() []SiteSnapshot {
@@ -212,7 +371,7 @@ func (s *snapStore) latest() map[string]SiteSnapshot {
 	return out
 }
 
-func (s *snapStore) deleteSite(site string) bool {
+func (s *snapStore) deleteSite(site string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	kept := make([]SiteSnapshot, 0, len(s.data.Items))
@@ -225,11 +384,44 @@ func (s *snapStore) deleteSite(site string) bool {
 		kept = append(kept, it)
 	}
 	if !hit {
-		return false
+		return false, nil
 	}
+	oldItems := append([]SiteSnapshot(nil), s.data.Items...)
 	s.data.Items = kept
-	s.save()
-	return true
+	if err := s.save(); err != nil {
+		s.data.Items = oldItems
+		return true, err
+	}
+	return true, nil
+}
+
+// deleteWhere 删除满足条件的所有快照，返回删除条数。
+//
+// 为什么需要它：清空「整站」历史时，同一个站可能既有 `m-team` 的手打快照、
+// 又有数据源写进来的 `tracker.m-team.cc`。只删字面相等的那一种，界面上
+// 「清空」之后还会剩下半屏，看着像没删干净。
+func (s *snapStore) deleteWhere(match func(SiteSnapshot) bool) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := make([]SiteSnapshot, 0, len(s.data.Items))
+	removed := 0
+	for _, it := range s.data.Items {
+		if match(it) {
+			removed++
+			continue
+		}
+		kept = append(kept, it)
+	}
+	if removed == 0 {
+		return 0, nil
+	}
+	oldItems := append([]SiteSnapshot(nil), s.data.Items...)
+	s.data.Items = kept
+	if err := s.save(); err != nil {
+		s.data.Items = oldItems
+		return 0, err
+	}
+	return removed, nil
 }
 
 func (s *snapStore) exams() []Exam {
@@ -240,22 +432,29 @@ func (s *snapStore) exams() []Exam {
 	return out
 }
 
-func (s *snapStore) putExam(e Exam) Exam {
+func (s *snapStore) putExam(e Exam) (Exam, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.Exams {
 		if s.data.Exams[i].Site == e.Site {
+			old := s.data.Exams[i]
 			s.data.Exams[i] = e
-			s.save()
-			return e
+			if err := s.save(); err != nil {
+				s.data.Exams[i] = old
+				return e, err
+			}
+			return e, nil
 		}
 	}
 	s.data.Exams = append(s.data.Exams, e)
-	s.save()
-	return e
+	if err := s.save(); err != nil {
+		s.data.Exams = s.data.Exams[:len(s.data.Exams)-1]
+		return e, err
+	}
+	return e, nil
 }
 
-func (s *snapStore) deleteExam(site string) bool {
+func (s *snapStore) deleteExam(site string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	kept := make([]Exam, 0, len(s.data.Exams))
@@ -268,9 +467,13 @@ func (s *snapStore) deleteExam(site string) bool {
 		kept = append(kept, e)
 	}
 	if !hit {
-		return false
+		return false, nil
 	}
+	oldExams := append([]Exam(nil), s.data.Exams...)
 	s.data.Exams = kept
-	s.save()
-	return true
+	if err := s.save(); err != nil {
+		s.data.Exams = oldExams
+		return true, err
+	}
+	return true, nil
 }

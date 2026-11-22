@@ -52,8 +52,9 @@ export const torrentApi = {
   queue: (id: number, direction: 'top' | 'up' | 'down' | 'bottom') =>
     request(client.post(`/torrents/${id}/queue`, { direction })),
   // 删除
-  remove: (id: number, deleteData = false) =>
-    request(client.delete(`/torrents/${id}`, { params: { deleteData } })),
+  // silent=true 时拦截器不弹错误提示：调用方（批量逐条删除）会汇总失败并自己展示
+  remove: (id: number, deleteData = false, silent = false) =>
+    request(client.delete(`/torrents/${id}`, { params: { deleteData }, ...(silent ? { silent: true } : {}) })),
   // 批量操作
   startMany: (ids: number[]) => request(client.post('/torrents/start', { ids })),
   startNowMany: (ids: number[]) => request(client.post('/torrents/start-now', { ids })),

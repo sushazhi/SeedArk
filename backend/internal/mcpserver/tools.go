@@ -74,6 +74,24 @@ func registerTools(srv *mcp.Server, s *Server, sig driverSig) {
 		Description: "列出全部种子的站点归属：站点名到种子数汇总，以及每个种子对应的站点列表",
 	}, s.getTorrentSites)
 
+	// 只读：诊断
+	//
+	// 这两个工具解决的是「AI 读不到元问题」：种子为什么没速度、面板为什么没数据，
+	// 答案往往不在种子本身，而在连接/配置/数据源/磁盘上。全部只读、不泄露凭据。
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "get_diagnostics",
+		Description: "面板自检：下载器连通性与版本、聚合视图里各台服务器的连接状态、会话统计与下载目录剩余空间、" +
+			"本地配置规模（站点规则/策略规则/服务器数）、MoviePilot 数据源上次同步结果与失败原因、MCP 写权限姿态，" +
+			"并给出 warnings 列表。排障第一步：先调它，再决定去看种子还是去看配置。不返回任何令牌明文",
+	}, s.getDiagnostics)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "get_tracker_health",
+		Description: "按 Tracker 主机聚合宣告健康度：涉及多少种子、成功宣告数、失败数、" +
+			"state=down（宣告全失败且持续 ≥10 分钟）/rejected（站点拒绝本客户端：白名单、封禁、UA 不支持）/" +
+			"issues（个别失败或种子级未注册）/ok。回答「为什么这批种子都没速度」「是不是站点挂了」。" +
+			"从未宣告过的备用域不计入，暂停中的种子不计入故障",
+	}, s.getTrackerHealth)
+
 	// 保种台（只读）：「哪些种子值多少、什么时候能删、删了还能不能找回」。
 	// 全部基于下载器全量种子的本地账本，不访问站点、不需要站点账号；
 	// 所有释放时间与效率都是估算值，这些工具只回答「是什么」，不动任何种子。
@@ -103,6 +121,12 @@ func registerTools(srv *mcp.Server, s *Server, sig driverSig) {
 			"冗余体积与「同一下载器内重复」告警。用于回答「这部片我在几个站有」。" +
 			"分组按名称近似匹配，版本不同（1080p 与 2160p）不会被合并，需人工确认",
 	}, s.ptContentMatrix)
+	addToolIf(srv, ptOK, &mcp.Tool{
+		Name: "pt_site_registry",
+		Description: "站点对照表：每个站名下有哪些 announce 主机（source=rule/observed/both）、各有多少种子，" +
+			"以及观察到但没有任何站认领的主机（pending=true 只返回后者）。" +
+			"回答「m-team 和 tracker.m-team.cc 是不是同一个站」——按站点汇总前先用它对齐归属，否则同一台站会被算成两行。只读，不改站点规则",
+	}, s.ptSiteRegistry)
 
 	// 写操作（默认开放）
 	mcp.AddTool(srv, &mcp.Tool{

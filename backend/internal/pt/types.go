@@ -70,6 +70,9 @@ type BonusCap struct {
 	// ConfigCount 配了时魔口径的站数。配合概览的站点总数，界面能说
 	// 「5/8 个站已配口径」，而不是含糊的一句「已配置」。
 	ConfigCount int `json:"configCount"`
+	// MeasuredCount 没配口径、但有数据源实测值的站数（BonusEngine=measured）。
+	// 与 ConfigCount 分开：实测不是用户配的，混进覆盖率里会让人以为规则卡填过了。
+	MeasuredCount int `json:"measuredCount,omitempty"`
 
 	// —— v3.1：上限 ≠ 实际。上面 PerHour 是「最高上限」（B0+perseeding×maxseeding），
 	// 用户拿它和站点页「你当前每小时能获取 108.345」对不上号，以为面板算错了。
@@ -86,8 +89,11 @@ type BonusCap struct {
 type BonusSiteCard struct {
 	Site   string `json:"site"`
 	Engine string `json:"engine"`
-	// PerHour 实际每小时：nexusphp = 本地复刻 B(ΣA,颗数)；manual = 抄录的站点时魔
+	// PerHour 实际每小时：nexusphp = 本地复刻 B(ΣA,颗数)；manual = 抄录的站点时魔；
+	// measured = 数据源快照差分（Δ魔力/Δ小时）
 	PerHour float64 `json:"perHour"`
+	// MeasuredHours 实测口径的差分跨度（小时）；只有 Engine=measured 时有意义
+	MeasuredHours float64 `json:"measuredHours,omitempty"`
 	// CapPerHour nexusphp 的理论上限（B0 + perseeding×maxseeding）；manual 与 log 曲线
 	// 都没有上限语义（log 的 B 跟着 A 一直涨），此时为 0，界面只写「估 X/h」
 	CapPerHour float64 `json:"capPerHour,omitempty"`
@@ -166,7 +172,7 @@ type TorrentRef struct {
 	BonusMethod string `json:"bonusMethod,omitempty"`
 	// BonusMethodKey 口径的机读键（none/nexusphp/manual），仅用于 url 状态与筛选
 	BonusMethodKey string `json:"bonusMethodKey,omitempty"`
-	// SavePath 保存路径（磁盘统计与「按盘腾空间」要用它聚合）
+	// SavePath 保存路径（磁盘统计与「按盘空间清理」要用它聚合）
 	SavePath string `json:"savePath,omitempty"`
 	// ContentPath 内容在磁盘上的完整路径。同内容分组用它判断
 	// 「几个种子是不是指向同一份数据」——这是「删了省不省盘」唯一可靠的依据。
@@ -251,12 +257,25 @@ type SiteStat struct {
 	UploadedToday int64        `json:"uploadedToday"`
 	TodayQuality  DeltaQuality `json:"todayQuality"`
 	// —— v3.1 时魔列：站点分布表里每站一行「实际每小时」——
-	// BonusSet 区分「配了口径但算出 0」和「没配口径」：前者显示 0/h，后者显示「—」，
+	// BonusSet 区分「有数」和「没数」：前者显示值（配了口径算出 0 就是 0/h），后者显示「—」，
 	// 「不知道」不能冒充「没有」。
 	BonusSet        bool    `json:"bonusSet,omitempty"`
 	BonusPerHour    float64 `json:"bonusPerHour,omitempty"`
 	BonusCapPerHour float64 `json:"bonusCapPerHour,omitempty"`
 	BonusEngine     string  `json:"bonusEngine,omitempty"`
+	// BonusMeasuredHours 实测口径（BonusEngine=measured）的差分跨度（小时）。
+	// 同一列在「本地复刻」与「数据源实测」两种口径下含义不同，界面必须标出来。
+	BonusMeasuredHours float64 `json:"bonusMeasuredHours,omitempty"`
+	// BonusPendingReason 接了数据源但还算不出实测值的原因码（见 bonus_measured.go）：
+	// no-bonus / one-point / short-window / bonus-drop。空 = 没接数据源，或已经算出来了。
+	// 界面据此说「还在积累、还差一条读数」，而不是只给一个看起来像「这功能没做」的「—」。
+	BonusPendingReason string `json:"bonusPendingReason,omitempty"`
+	// BonusMeasuredPoints 数据源里带魔力读数的快照条数（0/1/≥2）
+	BonusMeasuredPoints int `json:"bonusMeasuredPoints,omitempty"`
+	// Trackers 该站名下的 announce 主机清单（来自站点规则，见 state.SiteProfile.Trackers）。
+	// 站点分布表用它说明「这一行覆盖哪些域名」——有规则的行是 `m-team`，
+	// 没有规则的行本身就是主机名 `tracker.m-team.cc`，两行能并成一行全靠这份清单。
+	Trackers []string `json:"trackers,omitempty"`
 }
 
 // UpcomingDay 未来可释放日期（概览用）

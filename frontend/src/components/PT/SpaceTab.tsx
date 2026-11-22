@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { formatBytes } from '@/utils/format'
 
-// 「腾空间」页签：磁盘压力 / 淘汰建议 / 有文件没做种 / 活跃热力图。
+// 「空间清理」页签：磁盘压力 / 淘汰建议 / 有文件没做种 / 活跃热力图。
 //
 // 设计约束（与本项目「只读」定位一致）：
 //   - 全部是只读分析，一行代码都不发删除指令；

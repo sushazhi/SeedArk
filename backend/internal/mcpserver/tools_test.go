@@ -69,6 +69,8 @@ func TestToolsFollowCapabilities(t *testing.T) {
 		"list_torrents", "get_torrent", "get_stats", "add_torrent", "remove_torrents",
 		"get_free_space", "get_session_config", "set_session_config", "set_torrent_limits",
 		"set_torrent_labels", "move_torrents", "queue_move", "rename_file", "execute_seed_policy",
+		// 只读诊断：排障入口，两种下载器下都必须有
+		"get_diagnostics", "get_tracker_health",
 	} {
 		_, inTR := tr[name]
 		_, inQB := qb[name]

@@ -1,0 +1,285 @@
+package pt
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/sushazhi/seedark/backend/internal/state"
+)
+
+// 实测时魔（快照差分）与「算不出来时怎么说」。
+//
+// 为什么需要这一层：站点页上那句「你当前每小时能获取」并不是所有站都能抓到的字段，
+// MoviePilot 的站点统计只给**魔力余额**（`bonus`）。余额的差分 `(b₂−b₁)/Δh` 是唯一
+// 与公式无关的口径——魔改站换了曲线也照样成立。它落在 `pt/site-snapshots.json` 里，
+// 数据源每同步一次就多一个点。
+//
+// 这份逻辑有两个消费者：站点数据页的「时魔三通道」，以及概览「站点分布」表的时魔列。
+// 两处必须读**同一份结论**——一边显示 12/h、另一边显示「—」就是 bug，而这也正是
+// 「接了 MoviePilot，站点分布里的时魔还是不显示」的成因：那一列此前只认站点规则里的
+// 口径（公式 / 抄录），数据源采到的读数根本没有出口。
+
+// EngineMeasured 实测口径的展示键。**不是**站点规则里的可选项（SiteProfile.BonusEngine
+// 只接受 none/nexusphp/manual）：它只在「没配口径、或配了但参数不齐」的站上顶替显示，
+// 表示这个数来自数据源快照的差分，而不是本地复刻的估算。
+const EngineMeasured = "measured"
+
+// 实测值算不出来的原因码。界面据此说「还在积累」而不是干巴巴一个「—」：
+// 用户刚接上数据源时看到的应该是「还差一条读数」，而不是「这功能没做」。
+const (
+	// MeasuredReasonNoBonus 有快照，但没有一条带魔力读数（站点不显示魔力，或 MP 没采到）
+	MeasuredReasonNoBonus = "no-bonus"
+	// MeasuredReasonOnePoint 只有一条带魔力读数的快照，没有第二个点可减
+	MeasuredReasonOnePoint = "one-point"
+	// MeasuredReasonShortWindow 两条读数相隔不足 measuredMinHours，差分噪声太大
+	MeasuredReasonShortWindow = "short-window"
+	// MeasuredReasonBonusDrop 期间魔力下降（兑换或赠送过），差分不再是做种收益
+	MeasuredReasonBonusDrop = "bonus-drop"
+)
+
+// measuredMinHours 差分的最小跨度。站点页的魔力通常只给整数或一位小数，
+// 两条读数挨得太近时，读数取整带来的误差会被放大成离谱的速率。
+const measuredMinHours = 1.0
+
+// measuredBonus 单站实测时魔的结论。Reason 为空串才表示有值。
+type measuredBonus struct {
+	PerHour float64
+	// Hours 最近两条带魔力读数的快照相隔的小时数（Reason=short-window/bonus-drop 时也有值，
+	// 界面要能说清「两条读数只隔了 0.4 小时」）
+	Hours float64
+	// Points 该站带魔力读数的快照条数（0/1/≥2），用来解释「还差几条」
+	Points int
+	Reason string
+}
+
+// measuredBonusOfSite 从该站的快照历史里取最近两条带魔力读数的快照做差分。
+//
+// 只认 Bonus>0：手工登记时没填魔力的那条不参与，避免把「没填」当成读数 0。
+// 与 Snapshots() 的 diff 用同一把尺子（同一个函数），不允许两处各写一份。
+//
+// 刻意**不依赖历史数组的顺序**：内存里的快照由 add() 追加后按时间倒序裁剪，
+// 但刚加载自磁盘的文件、导入的文件都可能是任意顺序。按出现顺序取「前两条」，
+// 反序的文件会算出一个负的 Δh 和一个假的「魔力下降」。
+func measuredBonusOfSite(history []SiteSnapshot, site string) measuredBonus {
+	var cur, prev SiteSnapshot
+	var points int
+	for _, h := range history {
+		if h.Site != site || h.Bonus <= 0 {
+			continue
+		}
+		points++
+		switch {
+		case cur.At == 0 || h.At > cur.At:
+			prev, cur = cur, h
+		case prev.At == 0 || h.At > prev.At:
+			prev = h
+		}
+	}
+	m := measuredBonus{Points: points}
+	switch {
+	case points == 0:
+		m.Reason = MeasuredReasonNoBonus
+		return m
+	case points == 1:
+		m.Reason = MeasuredReasonOnePoint
+		return m
+	}
+	m.Hours = float64(cur.At-prev.At) / 3600
+	switch {
+	case cur.Bonus < prev.Bonus:
+		m.Reason = MeasuredReasonBonusDrop
+	case m.Hours < measuredMinHours:
+		m.Reason = MeasuredReasonShortWindow
+	default:
+		m.PerHour = (cur.Bonus - prev.Bonus) / m.Hours
+	}
+	return m
+}
+
+// measuredBonusBySite 按站点算出实测时魔，并把同一份结论挂到它的各种写法上。
+//
+// 为什么要挂多份：MoviePilot 里的站点名是显示名（`M-Team`，用户可以改成中文），
+// 下载器 tracker 是 `kp.m-team.cc`；命中站点规则时快照的 key 已经是规则名，
+// 没命中时两边就是两套命名。实测值必须能按「规则名 / 归一化主机名 / 数据源给的域名」
+// 都查得到，否则站点分布那一行永远显示「—」。
+func (s *Service) measuredBonusBySite(profiles []state.SiteProfile) map[string]measuredBonus {
+	history := s.snaps.all() // 按时间倒序
+	latest := s.snaps.latest()
+	out := make(map[string]measuredBonus, len(latest))
+	for site, snap := range latest {
+		m := measuredBonusOfSite(history, site)
+		out[site] = m
+		// 规范名（有规则就是规则名，否则是归一化主机名）
+		if canon := state.ResolveSiteName(profiles, site); canon != "" && canon != site {
+			if _, exists := out[canon]; !exists {
+				out[canon] = m
+			}
+		}
+		// 数据源给的域名：站点名被改成中文别名时，只有这一层能对上 tracker 主机
+		if d := strings.TrimSpace(snap.Domain); d != "" && d != site {
+			if _, exists := out[d]; !exists {
+				out[d] = m
+			}
+			if canon := state.ResolveSiteName(profiles, d); canon != "" && canon != site {
+				if _, exists := out[canon]; !exists {
+					out[canon] = m
+				}
+			}
+		}
+		if p, ok := matchProfile(profiles, site); ok && strings.TrimSpace(p.Name) != "" && p.Name != site {
+			if _, exists := out[p.Name]; !exists {
+				out[p.Name] = m
+			}
+		}
+	}
+	return out
+}
+
+// measuredIndex 实测值的查表器：精确名 → 归一化名 → 唯一的归一化包含关系。
+//
+// 最后一步是给「没配站点规则的站」用的：MP 叫「M-Team」、tracker 可能叫
+// `m-team.io` 或 `kp.m-team.cc`，归一后是 `mteam` / `mteamio` / `kpmteamcc`——
+// 前缀对不上子域，所以判据是「一边包含另一边」。只在前两步都落空时才用，
+// 且要求命中唯一（多个候选就放弃）——宁可显示「—」，也不能把别的站的时魔安到这站上。
+type measuredIndex struct {
+	exact map[string]measuredBonus
+	byKey map[string]measuredBonus
+	keys  []string
+}
+
+func newMeasuredIndex(m map[string]measuredBonus) *measuredIndex {
+	ix := &measuredIndex{
+		exact: make(map[string]measuredBonus, len(m)),
+		byKey: make(map[string]measuredBonus, len(m)),
+		keys:  make([]string, 0, len(m)),
+	}
+	ambiguous := map[string]bool{}
+	for k, v := range m {
+		ix.exact[k] = v
+		key := siteNameKey(k)
+		if key == "" {
+			continue
+		}
+		if prev, dup := ix.byKey[key]; dup {
+			// 同一个站会有多个写法（`M-Team` 与它的规范名 `m-team`），归一键相同、
+			// 值也相同，这不是冲突；只有值不同才是不敢猜的冲突。
+			if prev != v {
+				ambiguous[key] = true
+			}
+			continue
+		}
+		ix.byKey[key] = v
+		ix.keys = append(ix.keys, key)
+	}
+	for key := range ambiguous {
+		delete(ix.byKey, key)
+	}
+	sort.Strings(ix.keys)
+	return ix
+}
+
+// lookup 按候选名找实测值（names 依次为规则名、站点分布行里的站名）。
+func (ix *measuredIndex) lookup(names ...string) (measuredBonus, bool) {
+	if ix == nil {
+		return measuredBonus{}, false
+	}
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		if v, ok := ix.exact[n]; ok {
+			return v, true
+		}
+	}
+	for _, n := range names {
+		if key := siteNameKey(n); key != "" {
+			if v, ok := ix.byKey[key]; ok {
+				return v, true
+			}
+		}
+	}
+	for _, n := range names {
+		key := siteNameKey(n)
+		if len([]rune(key)) < 4 {
+			continue
+		}
+		var hit measuredBonus
+		matched := 0
+		for _, k := range ix.keys {
+			if len([]rune(k)) < 4 {
+				continue
+			}
+			v, ok := ix.byKey[k]
+			if !ok {
+				continue
+			}
+			// 包含而不是前缀：`kp.m-team.cc` 归一成 `kpmteamcc`，`M-Team` 是 `mteam`，
+			// 只有子串关系能把它们连起来（`tracker.` / `kp.` 这类子域前缀太常见了）。
+			if strings.Contains(k, key) || strings.Contains(key, k) {
+				hit = v
+				matched++
+				if matched > 1 {
+					break
+				}
+			}
+		}
+		if matched == 1 {
+			return hit, true
+		}
+	}
+	return measuredBonus{}, false
+}
+
+// siteNameKey 站点名的宽松归一：小写、只留字母数字。
+// 只用于「精确匹配落空之后」的兜底，不参与任何显示或规则匹配。
+func siteNameKey(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// siteBonusValue 单站在概览里的时魔展示值。
+type siteBonusValue struct {
+	PerHour    float64
+	CapPerHour float64
+	// Engine none/nexusphp/manual/measured；OK=false 时只用于说明原因
+	Engine string
+	OK     bool
+	// Reason/Hours/Points 配了口径却算不出、或没配口径时，数据源实测卡在哪一步；
+	// Reason 为空才表示 OK（此时 Hours 是差分跨度）
+	Reason string
+	Hours  float64
+	Points int
+}
+
+// bonusForSite 单站时魔的展示值：先按站点规则的口径算，算不出再退回数据源实测。
+//
+// 优先级刻意是「配置优先」而不是「实测优先」：规则里的公式/抄录值是用户对着站点页
+// 校准过的，且不受快照时间跨度影响；实测是**兜底**，专门用来覆盖「这个站根本没配规则」
+// 与「配了但参数不齐」两种情形。显式声明「该站没有时魔」（engine=none）的站也不退回——
+// 用户的判断优先，不能被一个偶然有读数的数据源推翻。
+func (s *Service) bonusForSite(p state.SiteProfile, cc *calcCtx, ix *measuredIndex, site string) siteBonusValue {
+	if p.Name != "" {
+		if ph, cap, engine, ok := s.bonusActualOf(p, cc); ok {
+			return siteBonusValue{PerHour: ph, CapPerHour: cap, Engine: engine, OK: true}
+		}
+		if state.BonusEngineOf(p) == state.BonusEngineNone {
+			return siteBonusValue{}
+		}
+	}
+	m, has := ix.lookup(site, p.Name)
+	if !has {
+		return siteBonusValue{}
+	}
+	v := siteBonusValue{Reason: m.Reason, Hours: m.Hours, Points: m.Points}
+	if m.Reason == "" {
+		v.PerHour = m.PerHour
+		v.Engine = EngineMeasured
+		v.OK = true
+	}
+	return v
+}

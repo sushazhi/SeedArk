@@ -34,6 +34,7 @@ import type {
   PTMatrixVerdict,
   PTSiteBonusEngine,
   PTSiteProfile,
+  PTSiteStat,
   PTStatus,
   PTSwarm,
   PTTorrentRef,
@@ -73,7 +74,7 @@ const TABS = [
   { id: 'ledger', icon: HardDrive },
   { id: 'vault', icon: FileArchive },
   { id: 'matrix', icon: Layers },
-  // v3：腾空间（淘汰建议/未做种/热力图）与站点数据（快照/考核/设置）
+  // v3：空间清理（淘汰建议/未做种/热力图）与站点数据（快照/考核/设置）
   { id: 'space', icon: HardDriveDownload },
   { id: 'site', icon: Database },
   { id: 'sites', icon: ShieldAlert },
@@ -195,6 +196,18 @@ const BONUS_METHOD_VAR: Record<PTBonusMethodKey, string> = {
 function bonusCapHint(bc: PTBonusCap, totalSites: number, t: (key: string, opts?: Record<string, unknown>) => string): string {
   const lines: string[] = []
   for (const s of bc.sites ?? []) {
+    // 实测档（数据源快照差分）与公式/抄录不是一回事：它没有上限、也不是本地算的，
+    // 必须单独一行说明窗口有多长，否则「估 47.7 / 实测 47.7」会被当成同一口径。
+    if (s.engine === 'measured') {
+      lines.push(
+        t('pt.card.bonusSiteMeasured', {
+          site: s.site,
+          est: bonusNum(s.perHour),
+          hours: (s.measuredHours ?? 0).toFixed(1),
+        }),
+      )
+      continue
+    }
     const cap = s.capPerHour ?? 0
     const obs = s.observedA ?? 0
     const local = s.localSumA ?? 0
@@ -211,7 +224,13 @@ function bonusCapHint(bc: PTBonusCap, totalSites: number, t: (key: string, opts?
     if (!s.verified) line += '（' + t('pt.card.bonusUnverified') + '）'
     lines.push(line)
   }
-  lines.push(t('pt.card.bonusCoverage', { n: bc.configCount, total: totalSites }))
+  // 0 个站配口径时「0/3 个站配了口径」读起来像故障；直接说清这些数是从哪来的
+  lines.push(
+    bc.configCount > 0
+      ? t('pt.card.bonusCoverage', { n: bc.configCount, total: totalSites })
+      : t('pt.card.bonusCoverageNone', { total: totalSites }),
+  )
+  if ((bc.measuredCount ?? 0) > 0) lines.push(t('pt.card.bonusMeasuredCount', { n: bc.measuredCount ?? 0 }))
   // 估算档额外交代「差多少算正常」：0.2%~1% 是本地取数的固有限度，不是 bug，
   // 但不说清用户就会拿 47.66 去和站点 47.767 对，然后以为面板算错了。
   if ((bc.sites ?? []).some((s) => s.engine === 'nexusphp')) lines.push(t('pt.card.bonusEstCaveat'))
@@ -221,6 +240,39 @@ function bonusCapHint(bc: PTBonusCap, totalSites: number, t: (key: string, opts?
 // bonusNum 时魔显示：整数不带小数点，小数最多 2 位（107 → "107"，3.5 → "3.5"）
 function bonusNum(v: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/\.?0+$/, '')
+}
+
+// 时魔单元格的 title。同一列在三种口径下是三个不同的东西：
+// 本地复刻（nexusphp 公式）/ 抄录（manual）/ 数据源快照差分（measured）。
+// 不说清，用户就会拿估算值去和站点页对账，然后以为面板算错了。
+function bonusCellTitle(s: PTSiteStat, t: (key: string, opts?: Record<string, unknown>) => string): string {
+  if (s.bonusEngine === 'measured') {
+    return t('pt.sites.colBonusMeasured', { hours: (s.bonusMeasuredHours ?? 0).toFixed(1) })
+  }
+  if (s.bonusEngine === 'manual') return t('pt.sites.colBonusManual')
+  if ((s.bonusCapPerHour ?? 0) > 0) {
+    return t('pt.sites.colBonusNexus', { cap: bonusNum(s.bonusCapPerHour ?? 0) })
+  }
+  // log 曲线没有上限：只说明口径，不写「上限 0/h」
+  return t('pt.sites.colBonusNexusNoCap')
+}
+
+// 接了数据源但还算不出实测值时，把「卡在哪一步」说清楚：
+// 刚连上就看到一个「—」，用户只会以为这功能没做。
+const BONUS_PENDING_KEY: Record<string, string> = {
+  'no-bonus': 'pt.sites.bonusPendingNoBonus',
+  'one-point': 'pt.sites.bonusPendingOnePoint',
+  'short-window': 'pt.sites.bonusPendingShortWindow',
+  'bonus-drop': 'pt.sites.bonusPendingBonusDrop',
+}
+
+function bonusPendingText(s: PTSiteStat, t: (key: string, opts?: Record<string, unknown>) => string): string {
+  const key = BONUS_PENDING_KEY[s.bonusPendingReason ?? '']
+  if (!key) return ''
+  return t(key, {
+    points: s.bonusMeasuredPoints ?? 0,
+    hours: (s.bonusMeasuredHours ?? 0).toFixed(1),
+  })
 }
 
 function StatusChip({ status }: { status: PTStatus }) {
@@ -410,14 +462,27 @@ function OverviewTab() {
                           滚动时靠它给名字留位置（11rem 覆盖得住 27 字符的域名），max-w 兜住
                           极长域名，超出才截断给 title */}
                       <td className="w-full py-1.5 pr-2">
-                        <span className="flex min-w-[11rem] max-w-[16rem] items-center gap-1.5">
-                          <span className="truncate" title={s.site}>
-                            {s.site}
+                        <span className="flex min-w-[11rem] max-w-[20rem] flex-col">
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate" title={s.site}>
+                              {s.site}
+                            </span>
+                            {/* ⑦ 超预算标记：只提示，不触发清理 */}
+                            {s.overBudget && (
+                              <span className="shrink-0 rounded-full bg-amber-100 px-1 text-caption2 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                                {t('pt.sites.overBudget')}
+                              </span>
+                            )}
                           </span>
-                          {/* ⑦ 超预算标记：只提示，不触发清理 */}
-                          {s.overBudget && (
-                            <span className="shrink-0 rounded-full bg-amber-100 px-1 text-caption2 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
-                              {t('pt.sites.overBudget')}
+                          {/* 对照关系挂在名字下面：这一行到底盖住了哪些 announce 域名。
+                              没有它，`m-team` 与 `tracker.m-team.cc` 两行就是两个站的样子，
+                              用户没法判断该把预算和规则填在哪一行。 */}
+                          {(s.trackers?.length ?? 0) > 0 && (
+                            <span
+                              className="mt-0.5 truncate text-caption2 text-gray-400 dark:text-gray-500"
+                              title={t('pt.sites.trackersTitle', { hosts: (s.trackers ?? []).join('、') })}
+                            >
+                              {(s.trackers ?? []).join(' · ')}
                             </span>
                           )}
                         </span>
@@ -443,20 +508,15 @@ function OverviewTab() {
                           <span className="ml-1 text-caption2 text-gray-400">/ {formatBytes(s.budgetBytes)}</span>
                         )}
                       </td>
-                      {/* v3.1 时魔列：与概览时魔卡片同一个实现（bonusActualOf），两处数字不同就是 bug。
-                          bonusSet=false（未配口径）显示「—」；配了但算出 0 显示 0/h——「不知道」不能冒充「没有」 */}
+                      {/* v3.1 时魔列：与概览时魔卡片同一个实现（bonusForSite），两处数字不同就是 bug。
+                          bonusSet=false 时：接了数据源但读数还不够 → 「—」+ 原因（title）；
+                          完全没数据 → 只有「—」。配了但算出 0 仍显示 0/h——「不知道」不能冒充「没有」 */}
                       <td className="whitespace-nowrap pl-3 py-1.5 text-right tabular-nums">
                         {s.bonusSet ? (
-                          <span
-                            title={
-                              s.bonusEngine === 'manual'
-                                ? t('pt.sites.colBonusManual')
-                                : (s.bonusCapPerHour ?? 0) > 0
-                                  ? t('pt.sites.colBonusNexus', { cap: bonusNum(s.bonusCapPerHour ?? 0) })
-                                  : // log 曲线没有上限：只说明口径，不写「上限 0/h」
-                                    t('pt.sites.colBonusNexusNoCap')
-                            }
-                          >
+                          <span title={bonusCellTitle(s, t)}>
+                            {s.bonusEngine === 'measured' && (
+                              <span className="mr-0.5 text-caption2 text-gray-400">{t('pt.sites.bonusMeasuredTag')}</span>
+                            )}
                             {s.bonusPerHour ? (
                               <>
                                 {bonusNum(s.bonusPerHour)}
@@ -467,7 +527,12 @@ function OverviewTab() {
                             )}
                           </span>
                         ) : (
-                          <span className="text-gray-400 dark:text-gray-500">—</span>
+                          <span
+                            className="text-gray-400 dark:text-gray-500"
+                            title={s.bonusPendingReason ? bonusPendingText(s, t) : undefined}
+                          >
+                            —
+                          </span>
                         )}
                       </td>
                     </tr>
@@ -1507,6 +1572,27 @@ function SitesTab() {
             <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.sites.match')}</span>
             <Input value={draft.match} onChange={(e) => setDraft((d) => ({ ...d, match: e.target.value }))} placeholder={t('pt.sites.matchPh')} className="h-8 text-footnote" />
           </label>
+          {/* 对照表：一个站的 announce 域常常不止一个（主域 / 备用域 / 各地区子域），
+              match 只能表达一个模糊串，这里给的是一份明确清单。按后缀比较，
+              `m-team.cc` 认 `tracker.m-team.cc`，不认 `m-teambition.com`。 */}
+          <label className="block space-y-1 sm:col-span-2 lg:col-span-1">
+            <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.sites.trackers')}</span>
+            <Input
+              value={(draft.trackers ?? []).join(', ')}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  trackers: e.target.value
+                    .split(',')
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                }))
+              }
+              placeholder={t('pt.sites.trackersPh')}
+              className="h-8 font-mono text-footnote"
+            />
+            <span className="block text-caption2 text-gray-400 dark:text-gray-500">{t('pt.sites.trackersHint')}</span>
+          </label>
           {num('minSeedDays', t('pt.sites.minSeedDays'))}
           {num('minRatio', t('pt.sites.minRatio'))}
           {num('hrSeedHours', t('pt.sites.hrSeedHours'))}
@@ -1707,7 +1793,16 @@ function SitesTab() {
               {data.profiles.map((p) => (
                 <tr key={p.id} className="border-t border-gray-200/60 dark:border-white/10">
                   <td className="px-2 py-1.5">{p.name}</td>
-                  <td className="px-2 py-1.5 text-gray-500 dark:text-gray-400">{p.match}</td>
+                  <td className="px-2 py-1.5 text-gray-500 dark:text-gray-400">
+                    {p.match}
+                    {/* 域名清单跟在同一格：匹配串回答「像不像」，清单回答「归不归」，
+                        两者放在一起才能看出这个站到底认了哪些域 */}
+                    {(p.trackers?.length ?? 0) > 0 && (
+                      <span className="mt-0.5 block font-mono text-caption2 text-gray-400 dark:text-gray-500">
+                        {p.trackers!.join(' · ')}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{p.minSeedDays}</td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{p.minRatio}</td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{p.hrSeedHours}</td>

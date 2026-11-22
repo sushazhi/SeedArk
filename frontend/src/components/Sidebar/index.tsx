@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
 import { useAppStore } from '@/stores/appStore'
 import { matchesStatus } from '@/hooks/useFilter'
+import { worstFailure, type TrackerFailure } from '@/utils/trackerHealth'
 import { useNavRail } from '@/hooks/useNavRail'
 import { useDiskSpaces } from '@/hooks/useDiskSpaces'
 import { useFloatingMenuPosition, useDismissOnOutside } from '@/hooks/useFloatingMenuPosition'
@@ -35,6 +36,7 @@ import type { MenuItem } from '@/components/TorrentMenu'
 import { formatBytes, formatRatio, formatSpeed } from '@/utils/format'
 import { translateError } from '@/utils/errorText'
 import { tagColor } from '@/utils/tagColor'
+import { hasSiteAlias, siteLabel } from '@/utils/siteAlias'
 import { cn, cssVars } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -225,21 +227,29 @@ export const DesktopSidebar: React.FC = () => {
     return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).map(([k, c]) => [k, c, s.get(k) ?? 0] as const)
   }, [torrents])
 
-  // 站点计数 + 「其他」（无站点归属的种子）
+  // 站点计数 + 「其他」（无站点归属的种子）+ 站点健康度
+  //
+  // 健康度按「站点名 → 该站下最严重的 tracker 故障」聚合，供站点行标点。
+  // 判定用 worstFailure 的「真在用」口径（备用域与从未宣告的 tracker 不算），
+  // 与列表横幅同源，否则两处会各说各话。
   const siteStats = useMemo(() => {
     const counts = new Map<string, number>()
     const sizes = new Map<string, number>()
+    const health = new Map<string, TrackerFailure>()
+    const rank: Record<TrackerFailure, number> = { ok: 0, torrent: 1, rejected: 2, tracker: 3 }
     let other = 0
     let otherSize = 0
     for (const tr of torrents) {
       const ids = torrentSites[tr.id] ?? []
       if (ids.length === 0) { other++; otherSize += tr.totalSize || 0; continue }
+      const failure = worstFailure(tr)
       for (const id of ids) {
         counts.set(id, (counts.get(id) ?? 0) + 1)
         sizes.set(id, (sizes.get(id) ?? 0) + (tr.totalSize || 0))
+        if (rank[failure] > rank[health.get(id) ?? 'ok']) health.set(id, failure)
       }
     }
-    return { counts, sizes, other, otherSize }
+    return { counts, sizes, other, otherSize, health }
   }, [torrents, torrentSites])
 
   // 错误分布（按错误信息分组）
@@ -792,7 +802,14 @@ function SectionHeader({
 // ========== 站点分组导航 ==========
 interface SiteNavProps {
   sites: Record<number, string[]>
-  siteStats: { counts: Map<string, number>; sizes: Map<string, number>; other: number; otherSize: number }
+  siteStats: {
+    counts: Map<string, number>
+    sizes: Map<string, number>
+    other: number
+    otherSize: number
+    // 站点名 → 该站最严重的 tracker 故障（ok 表示健康）
+    health: Map<string, TrackerFailure>
+  }
   currentSiteIds: string[]
   onSelect: (siteId: string) => void
   onDblSelect: (siteId: string) => void
@@ -880,6 +897,11 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
               const isActive = currentSiteIds.includes(String(site.id))
               const count = siteStats.counts.get(site.id) ?? 0
               const size = siteStats.sizes.get(site.id) ?? 0
+              // 站点健康度：红点 = 整站不可达 / 客户端被拒；琥珀点 = 该站有种子已被删（未注册）
+              const failure = siteStats.health.get(site.id) ?? 'ok'
+              const down = failure === 'tracker' || failure === 'rejected'
+              const unregistered = failure === 'torrent'
+              const label = siteLabel(site.name)
               return (
                 <button
                   key={site.id}
@@ -891,6 +913,8 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
                     e.stopPropagation()
                     onGroupMenu(String(site.id), e.clientX, e.clientY)
                   }}
+                  // 显示名可能与原始域名不同（站点别名表）：把原串放进 title，用户仍能核对
+                  title={hasSiteAlias(site.name) ? `${label} · ${site.name}` : site.name}
                   className={cn(
                     'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
                     isActive
@@ -902,7 +926,13 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
                     className="w-2 h-2 rounded-full shrink-0"
                     style={{ backgroundColor: isActive ? 'var(--color-primary)' : 'var(--color-gray-300)' }}
                   />
-                  <span className="truncate flex-1 text-left">{site.name}</span>
+                  <span className="truncate flex-1 text-left">{label}</span>
+                  {(down || unregistered) && (
+                    <span
+                      aria-hidden
+                      className={cn('w-1.5 h-1.5 rounded-full shrink-0', down ? 'bg-red-500' : 'bg-amber-500')}
+                    />
+                  )}
                   {groupShowSize && size > 0 && (
                     <span className="text-caption2 tm-mono text-gray-400">{formatBytes(size)}</span>
                   )}

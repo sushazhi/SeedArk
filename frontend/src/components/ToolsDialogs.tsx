@@ -497,6 +497,7 @@ export function RemoveTorrentDialog({ open, ids, onClose }: { open: boolean; ids
   const { t } = useTranslation()
   const actions = useTorrentActions()
   const torrents = useAppStore((s) => s.torrents)
+  const removeJob = useAppStore((s) => s.removeJob)
   const [deleteData, setDeleteData] = useState(false)
   const [onlyNonSeeding, setOnlyNonSeeding] = useState(false)
 
@@ -511,6 +512,12 @@ export function RemoveTorrentDialog({ open, ids, onClose }: { open: boolean; ids
 
   const selected = useMemo(() => torrents.filter((x) => ids.includes(x.id)), [torrents, ids])
   const seedingCount = useMemo(() => selected.filter((x) => x.status === 6).length, [selected])
+
+  // 批量删除进行中：进度条取代「删除」按钮，失败项留在下方可重试。
+  // 判定用 removeJob 而不是本地 loading——进行态由 store 持有，
+  // 弹窗被误关再打开也不会以为「已经删完了」
+  const running = !!removeJob && removeJob.done < removeJob.total
+  const finished = !!removeJob && removeJob.done >= removeJob.total
 
   const submit = async () => {
     setLoading(true)
@@ -535,7 +542,7 @@ export function RemoveTorrentDialog({ open, ids, onClose }: { open: boolean; ids
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !running) onClose() }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t('confirm.removeTitle')}</DialogTitle>
@@ -547,7 +554,48 @@ export function RemoveTorrentDialog({ open, ids, onClose }: { open: boolean; ids
               {t('confirm.selectedCount')}: {selected.length} · {t('confirm.seedingCount')}: {seedingCount}
             </div>
           )}
-          {selected.length > 0 && (
+
+          {/* 进行中：进度条 + 当前正在删的那颗，替代「点完盯着不动的列表」 */}
+          {removeJob && (running || finished) && (
+            <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-2 space-y-1.5">
+              <div className="flex items-center justify-between text-footnote text-gray-600 dark:text-gray-300">
+                <span>{t('confirm.removeProgress', { done: removeJob.done, total: removeJob.total })}</span>
+                <span className="tm-mono text-caption1 text-gray-400">
+                  {Math.round((removeJob.done / Math.max(1, removeJob.total)) * 100)}%
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-150"
+                  style={{ width: `${(removeJob.done / Math.max(1, removeJob.total)) * 100}%` }}
+                />
+              </div>
+              {running && removeJob.activeId != null && (
+                <div className="text-caption1 text-gray-500 dark:text-gray-400 truncate">
+                  {t('confirm.removingOne', {
+                    name: torrents.find((x) => x.id === removeJob.activeId)?.name ?? `#${removeJob.activeId}`,
+                  })}
+                </div>
+              )}
+              {/* 失败留存：这是这个功能存在的理由——没删掉的必须留在屏幕上 */}
+              {removeJob.failed.length > 0 && (
+                <div className="pt-1 border-t border-gray-200 dark:border-gray-700">
+                  <div className="text-caption1 text-red-600 dark:text-red-400 mb-1">
+                    {t('confirm.removeFailed', { n: removeJob.failed.length })}
+                  </div>
+                  <div className="max-h-24 overflow-y-auto space-y-0.5">
+                    {removeJob.failed.map((f) => (
+                      <div key={f.id} className="text-caption1 text-gray-600 dark:text-gray-300 truncate" title={`${f.name} · ${f.error}`}>
+                        {f.name} · <span className="text-red-500">{f.error}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {selected.length > 0 && !running && (
             <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-2">
               <div className="max-h-32 overflow-y-auto space-y-0.5">
                 {selected.map((tor) => (
@@ -559,17 +607,39 @@ export function RemoveTorrentDialog({ open, ids, onClose }: { open: boolean; ids
             </div>
           )}
           <label className="flex items-center gap-2 text-body text-gray-600 dark:text-gray-300 cursor-pointer">
-            <input type="checkbox" checked={deleteData} onChange={(e) => setDeleteData(e.target.checked)} />
+            <input type="checkbox" checked={deleteData} onChange={(e) => setDeleteData(e.target.checked)} disabled={running} />
             {t('confirm.removeWithData')}
           </label>
           <label className="flex items-center gap-2 text-body text-gray-600 dark:text-gray-300 cursor-pointer">
-            <input type="checkbox" checked={onlyNonSeeding} onChange={(e) => setOnlyNonSeeding(e.target.checked)} />
+            <input type="checkbox" checked={onlyNonSeeding} onChange={(e) => setOnlyNonSeeding(e.target.checked)} disabled={running} />
             {t('confirm.onlyNonSeeding')}
           </label>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="destructive" disabled={loading} onClick={submit}>{loading ? t('common.loading') : t('common.delete')}</Button>
+          {removeJob && removeJob.failed.length > 0 && !running ? (
+            <>
+              <Button variant="outline" onClick={() => { actions.dismissRemove(); onClose() }}>{t('common.close')}</Button>
+              <Button
+                variant="destructive"
+                disabled={loading}
+                onClick={async () => {
+                  setLoading(true)
+                  const ok = await actions.retryRemove()
+                  setLoading(false)
+                  if (ok) onClose()
+                }}
+              >
+                {loading ? t('common.loading') : t('confirm.retryFailed', { n: removeJob.failed.length })}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose} disabled={running}>{t('common.cancel')}</Button>
+              <Button variant="destructive" disabled={loading || running} onClick={submit}>
+                {loading || running ? t('common.loading') : t('common.delete')}
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

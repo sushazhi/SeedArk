@@ -16,6 +16,7 @@ import { RemoveTorrentDialog, ReplaceTrackerDialog } from '@/components/ToolsDia
 import { Checkbox } from '@/components/ui/checkbox'
 import { ProgressBar } from '@/components/TorrentList/ProgressBar'
 import { EmptyList } from '@/components/TorrentList/EmptyList'
+import { TrackerHealthBanner } from '@/components/TorrentList/TrackerHealthBanner'
 import { ServerInline } from '@/components/TorrentList/ServerCell'
 import { cn, cssVars } from '@/lib/utils'
 import { MoreVertical } from 'lucide-react'
@@ -167,6 +168,8 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
       className="tm-scroll h-full"
       style={{ paddingLeft: 'calc(var(--safe-left) + 0.75rem)', paddingRight: 'calc(var(--safe-right) + 0.75rem)' }}
     >
+      {/* tracker 故障横幅：跟着内容滚动（移动端列表本来就只有一列，置顶不会遮住卡片） */}
+      <TrackerHealthBanner />
       <div className="relative max-w-5xl mx-auto" style={{ height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((vi) => {
           const torrent = torrents[vi.index]

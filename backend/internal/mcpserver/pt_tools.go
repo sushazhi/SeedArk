@@ -269,3 +269,41 @@ func (s *Server) ptContentMatrix(ctx context.Context, _ *mcp.CallToolRequest, in
 		"note": "分组按名称近似匹配；同名不同版本（1080p 与 2160p）不会被合并，需人工确认",
 	}, nil
 }
+
+// ---- pt_site_registry ----
+
+type ptSiteRegistryIn struct {
+	Pending bool `json:"pending,omitempty" jsonschema:"为 true 时只返回没有站点认领的主机（站点分布里以主机名成行的那些）"`
+}
+
+// ptSiteRegistry 站点对照表：一个站名下有哪些 announce 主机、哪些主机还没站认领。
+//
+// 回答的是「m-team 和 tracker.m-team.cc 是不是同一个站」：AI 客户端在按站点汇总时
+// 如果两处各算一行，结论会整体偏一半。只读，不改任何规则。
+func (s *Server) ptSiteRegistry(ctx context.Context, _ *mcp.CallToolRequest, in ptSiteRegistryIn) (*mcp.CallToolResult, any, error) {
+	reg, err := s.ptSvc.SiteRegistry(ctx)
+	if err != nil {
+		return nil, nil, errors.New(err.Error())
+	}
+	rows := make([]map[string]any, 0, len(reg.Sites))
+	for _, r := range reg.Sites {
+		if in.Pending && r.HasRule {
+			continue
+		}
+		trackers := make([]map[string]any, 0, len(r.Trackers))
+		for _, tr := range r.Trackers {
+			trackers = append(trackers, map[string]any{"host": tr.Host, "count": tr.Count, "source": tr.Source})
+		}
+		rows = append(rows, map[string]any{
+			"site": r.Site, "hasRule": r.HasRule, "match": r.Match,
+			"torrentCount": r.Count, "sizeBytes": r.Size, "trackers": trackers,
+		})
+	}
+	return nil, map[string]any{
+		"returned":    len(rows),
+		"sites":       rows,
+		"unassigned":  reg.Unassigned,
+		"generatedAt": reg.GeneratedAt,
+		"note":        reg.Note,
+	}, nil
+}

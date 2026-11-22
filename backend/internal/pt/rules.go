@@ -189,7 +189,7 @@ func (s *Service) windowUpload(t *models.Torrent, now time.Time) (up int64, days
 	if t.HashString == "" {
 		return 0, 0
 	}
-	base, at, ok := s.local.baseline30(t.HashString, now)
+	base, at, ok := s.local.baseline30(torrentSampleKey(t), now)
 	if !ok || t.UploadedEver < base {
 		return 0, 0
 	}
@@ -320,15 +320,28 @@ func displaySite(t *models.Torrent, cc *calcCtx, profiles []state.SiteProfile) (
 	return site, p, ok
 }
 
+// sampleSite 采样时定下站点名，结果会落盘（见 store.recordSites）。
+//
+// 复用 displaySite 的归属优先级（规则名 > 主 tracker 主机名），但不带 siteNames 映射：
+// 采样 60s 一次，不能为此再打一遍全量 RPC。代价是「同一颗种子同时挂多站」时按主 tracker
+// 归属——与侧栏筛选在映射缺失时的口径一致，不会出现两处不同的站名。
+//
+// 这里定下的名字是**历史归属**：站点规则之后改名也不会改它，否则同一颗种子的流量
+// 会在两次报表之间从 A 站跳到 B 站。
+func sampleSite(t *models.Torrent, profiles []state.SiteProfile) string {
+	site, _, _ := displaySite(t, &calcCtx{}, profiles)
+	return site
+}
+
 // todayQualityOf 单颗种子的今日增量可信度
 func todayQualityOf(hash string, cc *calcCtx) DeltaQuality {
 	if cc == nil || hash == "" {
 		return DeltaUnknown
 	}
-	if _, ok := cc.today.Known[hash]; ok {
+	if _, ok := cc.today.HashKnown[hash]; ok {
 		return DeltaExact
 	}
-	if cc.today.Rollback[hash] {
+	if cc.today.HashRollback[hash] {
 		return DeltaRollback
 	}
 	return DeltaUnknown
@@ -474,7 +487,7 @@ func (s *Service) refOf(t *models.Torrent, profiles []state.SiteProfile, cc *cal
 		SavePath:         savePathOf(t),
 		ContentPath:      t.ContentPath,
 		IdleDays:         idleDaysOf(t.HashString, cc),
-		UploadedToday:    cc.today.Known[t.HashString],
+		UploadedToday:    cc.today.HashKnown[t.HashString],
 		TodayQuality:     todayQualityOf(t.HashString, cc),
 		InvalidSeed:      invalid,
 		InvalidReason:    invalidReason,

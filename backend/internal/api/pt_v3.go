@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -75,10 +76,82 @@ func (h *Handler) ptAddSnapshot(c *gin.Context) {
 	}
 	saved, err := h.ptSvc.AddSnapshot(snap)
 	if err != nil {
-		respondError(c, http.StatusBadRequest, err.Error())
+		snapshotError(c, err)
 		return
 	}
 	respond(c, saved)
+}
+
+// ptUpdateSnapshot 编辑单条快照
+func (h *Handler) ptUpdateSnapshot(c *gin.Context) {
+	if !h.ptReady(c) {
+		return
+	}
+	var snap pt.SiteSnapshot
+	if err := c.ShouldBindJSON(&snap); err != nil {
+		respondError(c, http.StatusBadRequest, "请求体无效: "+err.Error())
+		return
+	}
+	saved, err := h.ptSvc.UpdateSnapshot(c.Param("id"), snap)
+	if err != nil {
+		snapshotError(c, err)
+		return
+	}
+	respond(c, saved)
+}
+
+// ptDeleteSnapshot 删除单条快照
+func (h *Handler) ptDeleteSnapshot(c *gin.Context) {
+	if !h.ptReady(c) {
+		return
+	}
+	ok, err := h.ptSvc.DeleteSnapshot(c.Param("id"))
+	if err != nil {
+		snapshotError(c, err)
+		return
+	}
+	if !ok {
+		respondError(c, http.StatusNotFound, "快照不存在")
+		return
+	}
+	respond(c, gin.H{"deleted": true})
+}
+
+// ptImportSnapshots 批量导入，支持 {"items":[...]} 或直接数组
+func (h *Handler) ptImportSnapshots(c *gin.Context) {
+	if !h.ptReady(c) {
+		return
+	}
+	raw, err := c.GetRawData()
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "读取请求体失败")
+		return
+	}
+	var body struct {
+		Items []pt.SiteSnapshot `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		var items []pt.SiteSnapshot
+		if err2 := json.Unmarshal(raw, &items); err2 != nil {
+			respondError(c, http.StatusBadRequest, "导入文件格式无效，应为 JSON 数组或 {items:[]}")
+			return
+		}
+		body.Items = items
+	}
+	n, err := h.ptSvc.ImportSnapshots(body.Items)
+	if err != nil {
+		snapshotError(c, err)
+		return
+	}
+	respond(c, gin.H{"imported": n})
+}
+
+func snapshotError(c *gin.Context, err error) {
+	status := http.StatusBadRequest
+	if pt.IsSnapshotSaveError(err) {
+		status = http.StatusInternalServerError
+	}
+	respondError(c, status, err.Error())
 }
 
 // ptDeleteSnapshots 清空某站快照历史
@@ -86,7 +159,12 @@ func (h *Handler) ptDeleteSnapshots(c *gin.Context) {
 	if !h.ptReady(c) {
 		return
 	}
-	if !h.ptSvc.DeleteSnapshots(c.Param("site")) {
+	ok, err := h.ptSvc.DeleteSnapshots(c.Param("site"))
+	if err != nil {
+		snapshotError(c, err)
+		return
+	}
+	if !ok {
 		respondError(c, http.StatusNotFound, "该站点没有快照")
 		return
 	}
@@ -124,7 +202,12 @@ func (h *Handler) ptDeleteExam(c *gin.Context) {
 	if !h.ptReady(c) {
 		return
 	}
-	if !h.ptSvc.DeleteExam(c.Param("site")) {
+	ok, err := h.ptSvc.DeleteExam(c.Param("site"))
+	if err != nil {
+		snapshotError(c, err)
+		return
+	}
+	if !ok {
 		respondError(c, http.StatusNotFound, "该站点没有考核目标")
 		return
 	}
@@ -157,4 +240,64 @@ func (h *Handler) ptSaveSettings(c *gin.Context) {
 		return
 	}
 	respond(c, in)
+}
+
+// ---------- 站点对照表（tracker 主机 ↔ 站点） ----------
+
+// ptSiteRegistry 站点对照表：每个站名下有哪些 announce 主机、哪些主机还没站认领。
+//
+// 只读：数据来自当前种子列表与站点规则，不登录站点、不动种子。
+func (h *Handler) ptSiteRegistry(c *gin.Context) {
+	if !h.ptReady(c) {
+		return
+	}
+	out, err := h.ptSvc.SiteRegistry(c.Request.Context())
+	if err != nil {
+		respondError(c, http.StatusBadGateway, "生成站点对照表失败: "+err.Error())
+		return
+	}
+	respond(c, out)
+}
+
+// trackerRef 绑定/解绑请求体。
+// 站点用**名字**而不是 ID：界面上的对照表是按站名排版的一列，用户选的就是那个名字，
+// 而「新建一个站」时还没有 ID。
+type trackerRef struct {
+	Site string `json:"site"`
+	Host string `json:"host"`
+}
+
+// ptBindTracker 把一个 announce 主机登记到站点名下。
+//
+// 这是对照表唯一的写操作，且只写站点规则（Trackers 清单）：不删种、不暂停、
+// 不向任何站点发请求。站点还不存在时新建一条阈值全 0 的占位规则——与「一键生成规则」
+// 同一口径，不为用户猜天数。
+func (h *Handler) ptBindTracker(c *gin.Context) {
+	var in trackerRef
+	if err := c.ShouldBindJSON(&in); err != nil {
+		respondError(c, http.StatusBadRequest, "请求体无效: "+err.Error())
+		return
+	}
+	saved, err := pt.BindTracker(h.state, in.Site, in.Host)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond(c, saved)
+}
+
+// ptUnbindTracker 从站点规则里移除一个 tracker 主机（只解绑显式登记的那一条，
+// 靠匹配串推断出来的归属要用改匹配串的方式断开）。
+func (h *Handler) ptUnbindTracker(c *gin.Context) {
+	var in trackerRef
+	if err := c.ShouldBindJSON(&in); err != nil {
+		respondError(c, http.StatusBadRequest, "请求体无效: "+err.Error())
+		return
+	}
+	saved, err := pt.UnbindTracker(h.state, in.Site, in.Host)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond(c, saved)
 }

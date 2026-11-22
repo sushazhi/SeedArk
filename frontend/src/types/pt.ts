@@ -114,11 +114,56 @@ export interface PTSiteStat {
   /** 今日上传增量（严格对前一自然日）与可信度 */
   uploadedToday: number
   todayQuality: PTDeltaQuality
-  /** v3.1 时魔列：配了口径的站显示实际每小时；未配口径的站字段缺省（显示「—」） */
+  /** v3.1 时魔列：配了口径（或数据源实测）的站显示实际每小时；都没有的站字段缺省（显示「—」） */
   bonusSet?: boolean
   bonusPerHour?: number
   bonusCapPerHour?: number
+  /** none / nexusphp / manual / measured（measured = 数据源快照差分，Δ魔力/Δ小时） */
   bonusEngine?: string
+  /** measured 口径的差分跨度（小时） */
+  bonusMeasuredHours?: number
+  /**
+   * 接了数据源但还没算出实测值的原因码：
+   * no-bonus（快照里没有魔力读数）/ one-point（只有一条读数）/
+   * short-window（两条相隔不足 1 小时）/ bonus-drop（期间魔力下降）。
+   * 空 = 没接数据源，或已经算出来了。
+   */
+  bonusPendingReason?: string
+  /** 数据源里带魔力读数的快照条数（0/1/≥2） */
+  bonusMeasuredPoints?: number
+  /**
+   * 该站名下的 announce 主机清单（后端按站点规则给出）。
+   * 有规则的行是 `m-team`，没规则的行本身就是主机名——两行能并成一行全靠这份清单。
+   */
+  trackers?: string[]
+}
+
+/** 站点对照表的一条 tracker 归属（GET /pt/sites/registry） */
+export interface PTSiteTracker {
+  host: string
+  /** 当前观察到的种子数；0 = 只在规则里登记过、眼下没有种子在用 */
+  count: number
+  /** rule = 规则里显式登记；observed = 只在种子列表里观察到；both = 都占 */
+  source: 'rule' | 'observed' | 'both'
+}
+
+export interface PTSiteRegistryRow {
+  site: string
+  profileId?: string
+  match?: string
+  /** 有站点规则认领这个站；false 的行是「观察到了但没有规则」，可直接绑定 */
+  hasRule: boolean
+  trackers: PTSiteTracker[]
+  count: number
+  size: number
+}
+
+export interface PTSiteRegistry {
+  sites: PTSiteRegistryRow[]
+  /** 没有规则认领的主机（sites 里 hasRule=false 那些行的主机） */
+  unassigned: PTSiteTracker[]
+  generatedAt: number
+  note: string
 }
 
 export interface PTSiteSize {
@@ -313,6 +358,13 @@ export interface PTSiteProfile {
   id: string
   name: string
   match: string
+  /**
+   * 该站自己的 announce 主机清单（`m-team.cc`、`tracker.m-team.cc`、`kp.m-team.cc`…）。
+   * 与 match 的分工：match 是「一个模糊串」，回答「像不像这个站」；这里是「一份明确清单」，
+   * 回答「这个域名归这个站」。两者都有，一个站才能同时拥有主域、备用域与各地区子域，
+   * 而站点分布与站点数据不会各算一行。见 docs/pt-api-contract.md「站点对照」。
+   */
+  trackers?: string[]
   minSeedDays: number
   minRatio: number
   hrSeedHours: number
@@ -435,6 +487,8 @@ export interface PTBonusCap {
   engine?: string
   /** 所有站里配了时魔口径的站数（配合总站数说明覆盖率） */
   configCount: number
+  /** 没配口径、但有数据源实测值的站数（与 configCount 分开：实测不是用户配的） */
+  measuredCount?: number
   /**
    * 各配置站**实际每小时**的合计（nexusphp=本地复刻 B(ΣA,颗数)，manual=抄录值）。
    * 头条应该用它——上限（perHour）是「打满」的数，跟站点页显示的当前值对不上，
@@ -447,9 +501,12 @@ export interface PTBonusCap {
 
 export interface PTBonusSiteCard {
   site: string
+  /** none / nexusphp / manual / measured */
   engine: string
   /** 实际每小时 */
   perHour: number
+  /** measured 口径的差分跨度（小时） */
+  measuredHours?: number
   /** nexusphp 理论上限 */
   capPerHour?: number
   /** 本地复刻 ΣA（与站点的 (A = xx.x) 对账） */
@@ -538,9 +595,25 @@ export interface PTSiteLevel {
 }
 
 export interface PTSnapshot {
+  /** 稳定 ID；旧数据由后端在加载时补齐 */
+  id?: string
   site: string
+  /**
+   * 站点规范名（后端按站点规则算出来，不落盘）：有规则就是规则名，否则是归一化主机名。
+   * `site` 保持手打原样（那是用户抄数时的凭据），但归属、分组、对账一律看这个——
+   * 所以「m-team」与「tracker.m-team.cc」会落进同一行。
+   */
+  siteName?: string
   at: number
+  /**
+   * 数据来源：`auto` = 从 MoviePilot 数据源自动采集，缺省 = 用户手工登记。
+   * 两者共存且口径不同（自动那条是 MoviePilot 抓站点得到的页面值），
+   * 界面必须标出来，不能让用户以为每一行都是自己抄的。
+   */
+  source?: 'manual' | 'auto'
   uploaded?: number
+  /** 显式标记上传读数存在；允许上传量为 0 的快照参与倍率计算 */
+  hasUploaded?: boolean
   downloaded?: number
   ratio?: number
   bonus?: number
@@ -555,7 +628,10 @@ export interface PTSnapshot {
 }
 
 export interface PTSnapshotDiff {
+  /** 归一后的站点名（与概览站点分布同一把尺子） */
   site: string
+  /** 该站名下出现过的原始写法（手打名 / 主机名），前端据此把快照行对到这一条 diff 上 */
+  sites?: string[]
   daysSince: number
   /** 本地累计 ÷ 站点累计：告诉用户「本地口径与站点差多少」 */
   localVsSiteRatio: number
@@ -584,6 +660,44 @@ export interface PTSnapshots {
   diff: PTSnapshotDiff[]
 }
 
+// ---------- 数据源（MoviePilot 站点统计） ----------
+//
+// 本面板不登录站点，站点侧数值由 MoviePilot 采集后经其 REST 提供；
+// 这里只做单向只读拉取，令牌只进不出（接口只回 tokenSet）。
+
+export interface PTMPSourceStatus {
+  enabled: boolean
+  baseUrl: string
+  /** 是否已保存令牌；明文永远不回传 */
+  tokenSet: boolean
+  intervalMinutes: number
+  lastSyncAt: number
+  lastError: string
+  lastCount: number
+  /** 最近一次同步的结果说明（含实际读取的端点）；写入 0 条时是唯一的线索 */
+  lastMessage?: string
+  /** 已写入的自动快照条数与覆盖站点数 */
+  snapshotCount: number
+  siteCount: number
+}
+
+export interface PTMPSyncResult {
+  at: number
+  written: number
+  skipped: number
+  sites: string[]
+  message: string
+}
+
+export interface PTMPSourceConfig {
+  enabled: boolean
+  baseUrl: string
+  /** 留空 = 保留原令牌；填值 = 覆盖 */
+  token?: string
+  intervalMinutes: number
+  clearToken?: boolean
+}
+
 export interface PTExam {
   site: string
   name: string
@@ -604,17 +718,120 @@ export interface PTExamProgress {
 }
 
 export interface PTExamItem extends PTExam {
+  /** 站点规范名（考核里录的是手打站名，进度按规则名统计，靠它归一） */
+  siteName?: string
   progress: PTExamProgress
   /** 恒定 true：本地累计永远是站点统计的下界 */
   lowerBound: boolean
   note: string
 }
 
+export interface PTExamAlert {
+  level: 'info' | 'warning' | 'critical'
+  site: string
+  title: string
+  detail: string
+}
+
 export interface PTExams {
   items: PTExamItem[]
+  alerts: PTExamAlert[]
 }
 
 export interface PTSettings {
   scarceSeeders: number
   releaseTargetFreeGb: number
+}
+
+// —— 站点刷流看板（GET /pt/traffic/sites）：全部为本地采样的实测增量 ——
+
+export interface PTFarmDay {
+  date: string
+  up: number
+  down: number
+  /** false = 当天缺可比基线（新加种 / 当天没采到），必须画成空档而不是 0 */
+  known: boolean
+  /** false = 当天没有可比下载读数（老采样只记上传） */
+  downKnown: boolean
+}
+
+export interface PTFarmTop {
+  hash: string
+  name: string
+  size: number
+  uploaded: number
+  downloaded: number
+  /** 上传 ÷ 体积：一份盘换来几倍流量 */
+  efficiency: number
+  /** 已经不在下载器里（数据来自采样历史与档案库） */
+  deleted: boolean
+}
+
+/** 倍率计算明细：让用户能看到用了哪两条快照、各站/本地增量及覆盖天数 */
+export interface PTFarmPromo {
+  siteUploadedFrom: number
+  siteUploadedTo: number
+  siteDelta: number
+  localDelta: number
+  fromAt: number
+  toAt: number
+  spanDays: number
+  localDays: number
+}
+
+export interface PTSiteFarm {
+  site: string
+  days: PTFarmDay[]
+  uploaded: number
+  downloaded: number
+  knownDays: number
+  downDays: number
+  /** 字节/天，按 knownDays 折算 */
+  dailyUpload: number
+  /** 当前窗口内有可信读数的比例 0..1 */
+  coverage: number
+  count: number
+  size: number
+  /** 站点侧：最近一次手工快照（没登记则缺省，界面显示「—」） */
+  siteUploadedSet?: boolean
+  siteUploaded?: number
+  siteDownloaded?: number
+  siteRatio?: number
+  siteAt?: number
+  /** 促销放大系数 = 站点侧 Δ上传 ÷ 本地 Δ上传；缺省 = 算不出（原因在 promoNote） */
+  promo?: number
+  promoDays?: number
+  promoNote?: string
+  promoDetail?: PTFarmPromo
+  top: PTFarmTop[]
+}
+
+export interface PTFarmTotals {
+  uploaded: number
+  downloaded: number
+  dailyUpload: number
+  knownDays: number
+  count: number
+  size: number
+}
+
+export interface PTFarmReport {
+  days: number
+  from: string
+  to: string
+  /** 日期键升序，与每个站点的 days 下标一一对应 */
+  series: string[]
+  sites: PTSiteFarm[]
+  totals: PTFarmTotals
+  coverage: PTSampleCoverage
+  /** 窗口期望天数与真正有样本的天数 */
+  expectedDays: number
+  sampledDays: number
+  coverageRatio: number
+  /** 没有可归属样本的日期 */
+  sampleGaps: string[]
+  /** 查不到站点归属的增量（归属落盘上线前就删掉的种子）：单列，不猜站也不静默丢 */
+  unattributedUploaded?: number
+  unattributedDownloaded?: number
+  note: string
 }

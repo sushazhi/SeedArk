@@ -344,7 +344,7 @@ NexusPHP 内核**没有**独立考核模块【事实：allconfig 无相关配置
 - `findalone`：查找下载目录里「有文件但没在做种」的内容。
 - `cookiecloud` 同步站点 cookie、`impersonate` 模拟 Chrome TLS/HTTP2 指纹绕 CF 盾 —— **这正是「碰站点账号」的真实代价**。
 
-→ SeedArk 取它的**判据**（稀缺阈值 10、体积上限、免费/H&R 闸门、swarm 健康才可释放），**不取它的动作**（它真的会下载/删除；我们只输出建议）。`findalone` 已移植为「腾空间 → 有文件没做种」。
+→ SeedArk 取它的**判据**（稀缺阈值 10、体积上限、免费/H&R 闸门、swarm 健康才可释放），**不取它的动作**（它真的会下载/删除；我们只输出建议）。`findalone` 已移植为「空间清理 → 有文件没做种」。
 
 ### 3.4 tracker-tracker —— 账号侧数据层的成熟形态
 [仓库](https://github.com/jordanlambrecht/tracker-tracker) / [文档](https://jordanlambrecht.github.io/tracker-tracker/)

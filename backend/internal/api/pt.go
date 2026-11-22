@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -200,6 +201,28 @@ func (h *Handler) ptSample(c *gin.Context) {
 		return
 	}
 	respond(c, gin.H{"sampled": true, "count": n})
+}
+
+// ptFarmTraffic 站点刷流看板（days=7|30，缺省 30）
+func (h *Handler) ptFarmTraffic(c *gin.Context) {
+	if !h.ptReady(c) {
+		return
+	}
+	days := 0
+	if raw := strings.TrimSpace(c.Query("days")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "days 必须是整数")
+			return
+		}
+		days = n
+	}
+	out, err := h.ptSvc.FarmTrafficRange(c.Request.Context(), days, c.Query("from"), c.Query("to"))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond(c, out)
 }
 
 // ptSetContract 设置/覆盖一颗种子的保种契约（①）。只写承诺，不触发任何动作。

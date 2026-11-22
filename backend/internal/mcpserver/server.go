@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sushazhi/seedark/backend/internal/driver"
@@ -33,6 +34,8 @@ type Server struct {
 	allowDangerous *atomic.Bool
 	// onMutation 写操作成功后回调（触发 WebSocket 立即刷新），可为 nil
 	onMutation func()
+	// startedAt 进程启动时刻，供诊断工具回答「跑了多久」
+	startedAt time.Time
 	// mu 保护 cache
 	mu sync.Mutex
 	// cache 按驱动签名缓存工具服务实例（见 server()）
@@ -50,6 +53,7 @@ func New(manager *rpc.Manager, policy *seedpolicy.Service, store *state.Store, p
 		allowDelete:    allowDelete,
 		allowDangerous: allowDangerous,
 		onMutation:     onMutation,
+		startedAt:      time.Now(),
 		cache:          map[driverSig]*mcp.Server{},
 	}
 }

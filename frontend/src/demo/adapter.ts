@@ -48,15 +48,30 @@ import {
 } from './state'
 import {
   ptCalendar,
+  ptAddSnapshot,
+  ptClearSiteSnapshots,
+  ptDeleteExam,
   ptDeleteContract,
   ptDeleteSite,
+  ptDeleteSnapshot,
+  ptExams,
+  ptFarm,
+  ptImportSnapshots,
   ptLedger,
   ptMatrix,
   ptOverview,
   ptSample,
+  ptSaveExam,
   ptSaveSite,
+  ptSaveSettings,
   ptSetContract,
+  ptSettings,
+  ptSnapshots,
   ptSites,
+  ptSiteRegistry,
+  ptBindTracker,
+  ptUnbindTracker,
+  ptUpdateSnapshot,
   ptVault,
   ptVaultDetail,
 } from './pt'
@@ -244,9 +259,74 @@ export const demoAdapter: AxiosAdapter = async (config) => {
   if (url === '/pt/calendar' && method === 'get') return respond(config, ptCalendar(params.month as string | undefined))
   if (url === '/pt/matrix' && method === 'get') return respond(config, ptMatrix())
   if (url === '/pt/sample' && method === 'post') return respond(config, ptSample())
+  if (url === '/pt/traffic/sites' && method === 'get') {
+    const from = params.from as string | undefined
+    const to = params.to as string | undefined
+    if (from && to) {
+      const start = new Date(`${from}T00:00:00`).getTime()
+      const end = new Date(`${to}T00:00:00`).getTime()
+      const days = Math.round((end - start) / 86400000) + 1
+      if (days >= 1 && days <= 30) return respond(config, ptFarm(days, end / 1000))
+    }
+    return respond(config, ptFarm(Number(params.days) || 7))
+  }
+  if (url === '/pt/snapshots' && method === 'get') return respond(config, ptSnapshots())
+  if (url === '/pt/snapshots' && method === 'post') return respond(config, ptAddSnapshot(body as never))
+  if (url === '/pt/snapshots/import' && method === 'post') {
+    const items = (body as { items?: Array<Record<string, unknown>> }).items ?? []
+    return respond(config, { imported: ptImportSnapshots(items as never) })
+  }
+  const snapID = /^\/pt\/snapshots\/id\/([^/]+)$/.exec(url)
+  if (snapID && method === 'put') {
+    const saved = ptUpdateSnapshot(decodeURIComponent(snapID[1]), body as never)
+    return saved ? respond(config, saved) : fail(config, '快照不存在')
+  }
+  if (snapID && method === 'delete') {
+    return ptDeleteSnapshot(decodeURIComponent(snapID[1])) ? respond(config, { deleted: true }) : fail(config, '快照不存在')
+  }
+  const snapSite = /^\/pt\/snapshots\/site\/([^/]+)$/.exec(url)
+  if (snapSite && method === 'delete') {
+    return ptClearSiteSnapshots(decodeURIComponent(snapSite[1]))
+      ? respond(config, { deleted: true })
+      : fail(config, '该站点没有快照')
+  }
+  if (url === '/pt/exams' && method === 'get') return respond(config, ptExams())
+  if (url === '/pt/exams' && method === 'post') return respond(config, ptSaveExam(body as never))
+  const examDel = /^\/pt\/exams\/([^/]+)$/.exec(url)
+  if (examDel && method === 'delete') {
+    return ptDeleteExam(decodeURIComponent(examDel[1])) ? respond(config, { deleted: true }) : fail(config, '该站点没有考核目标')
+  }
+  if (url === '/pt/settings' && method === 'get') return respond(config, ptSettings())
+  if (url === '/pt/settings' && method === 'post') return respond(config, ptSaveSettings(body as never))
+  // 数据源（MoviePilot）：演示模式不联网，只能给「未配置」的初始态。
+  // 同步按钮在演示里会明确失败——比返回一个假的成功更诚实（用户会以为真连上了）
+  if (url === '/pt/source' && method === 'get') {
+    return respond(config, {
+      enabled: false, baseUrl: '', tokenSet: false, intervalMinutes: 30,
+      lastSyncAt: 0, lastError: '', lastCount: 0, snapshotCount: 0, siteCount: 0,
+    })
+  }
+  if (url === '/pt/source' && method === 'post') {
+    return respond(config, {
+      enabled: Boolean(body.enabled), baseUrl: String(body.baseUrl ?? ''), tokenSet: Boolean(body.token),
+      intervalMinutes: Number(body.intervalMinutes ?? 30), lastSyncAt: 0, lastError: '',
+      lastCount: 0, snapshotCount: 0, siteCount: 0,
+    })
+  }
+  if (url === '/pt/source/sync' && method === 'post') {
+    return fail(config, '演示模式不联网，无法同步 MoviePilot 数据源')
+  }
   if (url === '/pt/sites' && method === 'get') return respond(config, ptSites())
   if (url === '/pt/sites' && method === 'post') return respond(config, ptSaveSite(body as never))
   if (url === '/pt/sites/seed' && method === 'post') return respond(config, { created: 0 })
+  // 站点对照：演示模式也走一遍绑定/解绑，方便在无后端时检查交互
+  if (url === '/pt/sites/registry' && method === 'get') return respond(config, ptSiteRegistry())
+  if (url === '/pt/sites/trackers/bind' && method === 'post') {
+    return respond(config, ptBindTracker(String(body.site ?? ''), String(body.host ?? '')))
+  }
+  if (url === '/pt/sites/trackers/unbind' && method === 'post') {
+    return respond(config, ptUnbindTracker(String(body.site ?? ''), String(body.host ?? '')))
+  }
   if (url === '/pt/contract' && method === 'post') return respond(config, ptSetContract(body as never))
   // 档案文件必须先于 /pt/vault/:id 匹配，否则会被当成档案详情
   if (/^\/pt\/vault\/[^/]+\/file$/.test(url) && method === 'get') {
