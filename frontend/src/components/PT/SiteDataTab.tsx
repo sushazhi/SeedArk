@@ -281,6 +281,16 @@ function SourcePanel({ onSynced }: { onSynced?: () => void }) {
             {status.snapshotCount > 0 &&
               ` · ${t('pt.source.counts', { count: status.snapshotCount, sites: status.siteCount })}`}
           </div>
+          {/* 数据时间与同步时间是两个数：同步可能刚刚成功、而 MP 侧数据是一天前的，
+              只写「上次同步：刚刚」会让人以为一切正常、时魔为什么不出数也就查不到根上 */}
+          {status.lastDataAt > 0 && (
+            <div>{t('pt.source.dataTime', { time: formatDate(status.lastDataAt, 'YYYY-MM-DD HH:mm') })}</div>
+          )}
+          {status.stale && (
+            <div className="text-amber-600 dark:text-amber-300">
+              {t('pt.source.dataStale', { hours: Math.round(status.dataAgeHours) })}
+            </div>
+          )}
           {status.lastMessage && <div className="break-all">{status.lastMessage}</div>}
           {status.lastError && <div className="break-all text-red-500 dark:text-red-400">{status.lastError}</div>}
         </div>
@@ -638,6 +648,16 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                   {siteKey}
                 </span>
                 <SnapshotSourceTag source={it.source} />
+                {/* 自动快照带上数据源自己的采集时间：同一条「19:10」如果是同步时间，
+                    数值没变就会被读成「MP 刚采的」，而真实情况可能是数据停在昨天 */}
+                {it.source === 'auto' && (it.sourceAt ?? 0) > 0 && (
+                  <span
+                    className="shrink-0 text-caption2 text-gray-400 dark:text-gray-500"
+                    title={t('pt.source.rowDataTime', { time: formatDate(it.sourceAt as number, 'YYYY-MM-DD HH:mm') })}
+                  >
+                    {t('pt.source.rowDataShort', { time: formatDate(it.sourceAt as number, 'M-D HH:mm') })}
+                  </span>
+                )}
                 {it.levelName && <span className="shrink-0 text-gray-500 dark:text-gray-400">{it.levelName}</span>}
                 {(it.hasUploaded || (it.uploaded ?? 0) > 0) && (
                   <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400" title={t('pt.site.snapshotUploaded')}>

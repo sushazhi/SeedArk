@@ -45,6 +45,14 @@ const (
 	mpHeartbeatHours = 6
 	// mpMinGapMinutes 同一站点两条自动快照的最小间隔，避免手动连点把文件灌满
 	mpMinGapMinutes = 10
+	// mpStaleHours 数据源侧的读数超过这么久没变，就当成「MP 没在刷新」而不是「我们没同步」：
+	// 一个在做种的站，12 小时里上传量不可能一动不动。这个阈值只决定提示的早晚，
+	// 不参与任何计算——数据照旧按到达时间落盘，绝不替对方补点。
+	mpStaleHours = 12
+	// mpStaleStreak 连续多少次「零写入且没有解析失败」就单独提示一次。
+	// 为什么要连击计数：单次零写入可能只是两次同步挨得太近（去重心跳 6 小时），
+	// 连着一整天零写入才值得让用户去查 MoviePilot。
+	mpStaleStreak = 3
 	// mpMaxBody 响应体上限，防止对端返回异常大内容
 	mpMaxBody = 8 << 20
 )
@@ -74,6 +82,17 @@ type MPSourceStatus struct {
 	SnapshotCount int `json:"snapshotCount"`
 	// SiteCount 自动快照覆盖的站点数
 	SiteCount int `json:"siteCount"`
+	// LastDataAt 数据源侧最新一条读数的采集时间（epoch 秒）；0 = 对方没给
+	LastDataAt int64 `json:"lastDataAt"`
+	// DataAgeHours 那份读数到现在有多少小时；0 = 未知（没有 LastDataAt）
+	//
+	// 与 LastSyncAt 分开暴露，是为了让界面能说「同步是刚刚，但数据是一天前的」——
+	// 实测时魔卡住时，用户第一个怀疑对象往往是「同步没跑」，而真正的原因常在这里。
+	DataAgeHours float64 `json:"dataAgeHours"`
+	// Stale 数据源侧读数已经超过 mpStaleHours 没变（= MP 很可能没在刷新站点数据）
+	Stale bool `json:"stale"`
+	// UnchangedSyncs 连续零写入的同步次数（见 state.MoviePilotSource.UnchangedSyncs）
+	UnchangedSyncs int `json:"unchangedSyncs"`
 }
 
 // MPSyncResult 一次同步的结果
@@ -103,6 +122,16 @@ func (s *Service) MPSourceStatus() MPSourceStatus {
 		LastError:       cfg.LastError,
 		LastCount:       cfg.LastCount,
 		LastMessage:     cfg.LastMessage,
+		LastDataAt:      cfg.LastDataAt,
+		UnchangedSyncs:  cfg.UnchangedSyncs,
+	}
+	// 数据年龄按「数据源侧那条读数」算，不按同步时间算：同步可能一分钟前刚成功，
+	// 而数据是一天前的。这两个数在界面上必须分开说，否则「时魔为什么不出数」查不到根上。
+	if cfg.LastDataAt > 0 {
+		if age := float64(time.Now().Unix()-cfg.LastDataAt) / 3600; age > 0 {
+			status.DataAgeHours = age
+			status.Stale = age >= mpStaleHours
+		}
 	}
 	sites := map[string]struct{}{}
 	for _, it := range s.snaps.all() {
@@ -270,10 +299,13 @@ func (s *Service) syncMP(ctx context.Context, cfg state.MoviePilotSource) (MPSyn
 	}
 
 	profiles := s.store.Get().SiteProfiles
+	prevCfg := s.store.Get().MoviePilot
 	latest := s.snaps.latest()
 	result := MPSyncResult{At: now, Sites: make([]string, 0, len(items))}
 	var lastErr error
 	var unusable, deduped int
+	// newestDataAt 这一轮里数据源自己声明的最新采集时间；0 = 对方没给这个字段
+	var newestDataAt int64
 	for _, raw := range items {
 		snap, ok := mpSnapshotFrom(raw, profiles, now)
 		if !ok {
@@ -282,6 +314,9 @@ func (s *Service) syncMP(ctx context.Context, cfg state.MoviePilotSource) (MPSyn
 			unusable++
 			result.Skipped++
 			continue
+		}
+		if snap.SourceAt > newestDataAt {
+			newestDataAt = snap.SourceAt
 		}
 		if skipMPDuplicate(latest, snap, now) {
 			deduped++
@@ -303,14 +338,32 @@ func (s *Service) syncMP(ctx context.Context, cfg state.MoviePilotSource) (MPSyn
 		return result, fmt.Errorf("部分快照写入失败: %w", lastErr)
 	}
 
+	// 连续零写入的连击数：只在「读到了数据、全部因数值未变而跳过、且没有解析失败」时累加。
+	// 有解析失败说明是字段/接口问题，那是另一类线索，混进来会让提示指错方向。
+	streak := 0
+	if result.Written == 0 && deduped > 0 && unusable == 0 {
+		streak = prevCfg.UnchangedSyncs + 1
+	}
+	// 对方这次没给采集时间时保留上次的值：把「已知的一天前」抹成「未知」，
+	// 反而会让陈旧提示时有时无。
+	dataAt := newestDataAt
+	if dataAt == 0 {
+		dataAt = prevCfg.LastDataAt
+	}
+
 	// 结果说明先拼好再落盘：界面读的是落盘的那一份，晚一步赋值会让「最近一次同步」
 	// 永远显示空字符串——而写入 0 条时，这句话恰恰是唯一能指着查的线索。
 	result.Message = mpSyncMessage(source, len(items), result.Written, deduped, unusable)
+	if hint := mpStaleHint(result.Written, deduped, dataAt, streak, now); hint != "" {
+		result.Message += "；" + hint
+	}
 	err = s.store.Update(func(st *state.State) {
 		st.MoviePilot.LastSyncAt = now
 		st.MoviePilot.LastError = ""
 		st.MoviePilot.LastCount = result.Written
 		st.MoviePilot.LastMessage = result.Message
+		st.MoviePilot.LastDataAt = dataAt
+		st.MoviePilot.UnchangedSyncs = streak
 	})
 	if err != nil {
 		slog.Warn("MoviePilot 同步状态落盘失败", "err", err)
@@ -332,6 +385,56 @@ func mpSyncMessage(source string, read, written, deduped, unusable int) string {
 		msg += fmt.Sprintf("，%d 条没有任何可用数值（或字段名没认出来）", unusable)
 	}
 	return msg
+}
+
+// mpStaleHint 「同步成功但一条都没写」时补一句能照着查的话。
+//
+// 为什么需要它：写入 0 条有两种完全不同的成因——
+//   - 正常的去重心跳（数值没变且距上一条不足 6 小时）：什么都不用做；
+//   - 数据源侧的站点数据早就不刷新了：此时无论同步多少次、间隔多长，快照里的数值都
+//     一模一样，实测时魔（Δ魔力/Δ小时）永远得不到非零增量，界面上只能显示「—」或 0/h。
+//
+// 这两种在旧文案里是同一句「N 条数值没变未重复写」，用户没法判断该不该管，
+// 只能反复点「立即同步」等一个不会来的数。这里按「数据源自己声明的采集时间」与
+// 「连续零写入次数」把第二种单独说出来。
+func mpStaleHint(written, deduped int, dataAt int64, streak int, now int64) string {
+	if written > 0 || deduped == 0 {
+		return ""
+	}
+	if dataAt > 0 && now-dataAt >= mpStaleHours*3600 {
+		return "MoviePilot 侧最近一条站点数据是 " + time.Unix(dataAt, 0).Format("2006-01-02 15:04") +
+			" 采集的（约 " + mpAgeText(now-dataAt) + "前），读数一直没变——" +
+			"实测时魔要等它刷新后才有新点；去 MP 的站点页对某个站刷一次再同步即可验证"
+	}
+	if streak >= mpStaleStreak {
+		msg := "已连续 " + strconv.Itoa(streak) + " 次同步没有任何数值变化"
+		if dataAt > 0 {
+			// 对方说刚采过、数值却一直一样：这不是「没刷新」，是「刷新了也没变化」，
+			// 两种都可能，提示里不要替它下结论。
+			msg += "（数据源自称最近采集于 " + time.Unix(dataAt, 0).Format("01-02 15:04") + "）"
+		}
+		return msg + "；实测时魔要读数真的增长才出数"
+	}
+	return ""
+}
+
+// mpAgeText 「1 天 3 小时」「5 小时」这类人话时长（只用于提示文案）。
+func mpAgeText(seconds int64) string {
+	if seconds < 0 {
+		seconds = 0
+	}
+	h := seconds / 3600
+	if h < 1 {
+		return strconv.Itoa(int(seconds/60)) + " 分钟"
+	}
+	if h < 24 {
+		return strconv.FormatInt(h, 10) + " 小时"
+	}
+	days, rest := h/24, h%24
+	if rest == 0 {
+		return strconv.FormatInt(days, 10) + " 天"
+	}
+	return strconv.FormatInt(days, 10) + " 天 " + strconv.FormatInt(rest, 10) + " 小时"
 }
 
 func (s *Service) recordMPSyncError(err error) {
@@ -634,7 +737,9 @@ func fetchMPPageViaMCP(ctx context.Context, base, token string, ep mpEndpoint, p
 // mpExtractMCPText 从 JSON-RPC 响应里取出 content[0].text
 func mpExtractMCPText(body []byte) (string, string) {
 	var env struct {
-		Error  *struct{ Message string `json:"message"` } `json:"error"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
 		Result *struct {
 			IsError bool `json:"isError"`
 			Content []struct {
@@ -854,6 +959,15 @@ var (
 	mpSeedingSizeKeys   = []string{"seeding_size", "seedingSize", "seeding_size_bytes", "seed_size"}
 	mpHNRUnsatisfiedKey = []string{"hr_unsatisfied", "hnr_unsatisfied", "hnrUnsatisfied", "hr_unsatisfy", "un_satisfied"}
 	mpHNRPreWarningKeys = []string{"hr_pre_warning", "hnr_pre_warning", "hnrPreWarning", "hr_prewarn"}
+	// mpUpdatedKeys 数据源侧「这份读数是什么时候采的」。不同版本的 MoviePilot 用不同名字
+	// （甚至可能不给），所以同样是「命中即取、全都不命中就当没有」。
+	// 没有它时，陈旧判断退回「连续零写入」计数——不能因为对方少一个字段就编一个时间。
+	mpUpdatedKeys = []string{
+		"updated_at", "update_at", "updatedAt", "updateAt",
+		"last_update", "lastUpdate", "last_update_at", "lastUpdateAt",
+		"data_updated_at", "dataUpdatedAt", "last_refresh", "refresh_at",
+		"last_state_time", "sync_at", "data_time",
+	}
 )
 
 // mpSnapshotFrom 把一条 MoviePilot 站点统计映射成快照。
@@ -880,6 +994,7 @@ func mpSnapshotFrom(raw map[string]any, profiles []state.SiteProfile, now int64)
 		Site:           site,
 		Domain:         domain,
 		At:             now,
+		SourceAt:       pickTime(raw, now, mpUpdatedKeys...),
 		Source:         SnapshotSourceAuto,
 		Note:           "MoviePilot 自动采集",
 		Uploaded:       pickBytes(raw, mpUploadedKeys...),
@@ -942,6 +1057,77 @@ func pickBytes(m map[string]any, keys ...string) int64 {
 		}
 	}
 	return 0
+}
+
+// pickTime 取「这份读数什么时候采的」。now 用来挡住明显的脏值（未来时间会让
+// 「数据年龄」变成负数、陈旧判断失效）。取不到就返回 0 = 未知，绝不拿同步时间兜底——
+// 那会把「不知道 MP 有没有刷新」伪装成「刚刚刷新过」。
+func pickTime(m map[string]any, now int64, keys ...string) int64 {
+	for _, k := range keys {
+		v, ok := m[k]
+		if !ok {
+			continue
+		}
+		if t := anyToUnix(v); t > 0 && t <= now+300 {
+			return t
+		}
+	}
+	return 0
+}
+
+// anyToUnix 时间字段的容错解析：epoch 秒/毫秒（数字或字符串）、RFC3339、
+// `2006-01-02 15:04:05` 这类页面式写法。解析不出来返回 0。
+//
+// 为什么毫秒要单独判：同一个字段在不同版本里可能是 `1795263458` 也可能是
+// `1795263458000`，差 1000 倍的时间戳会让「数据年龄」变成 5 万小时，比没有还糟。
+func anyToUnix(v any) int64 {
+	switch t := v.(type) {
+	case float64:
+		return msOrSeconds(int64(t))
+	case float32:
+		return msOrSeconds(int64(t))
+	case int:
+		return msOrSeconds(int64(t))
+	case int64:
+		return msOrSeconds(t)
+	case json.Number:
+		if n, err := t.Int64(); err == nil {
+			return msOrSeconds(n)
+		}
+		if f, err := t.Float64(); err == nil {
+			return msOrSeconds(int64(f))
+		}
+	case string:
+		s := strings.TrimSpace(t)
+		if s == "" {
+			return 0
+		}
+		// 先当数字试（"1795263458" / "1795263458.0"）
+		if f, err := strconv.ParseFloat(strings.ReplaceAll(s, ",", ""), 64); err == nil {
+			return msOrSeconds(int64(f))
+		}
+		// 再当日期字符串试。站点/接口里常见的是不带时区的本地时间。
+		for _, layout := range []string{
+			time.RFC3339Nano, time.RFC3339,
+			"2006-01-02T15:04:05", "2006-01-02T15:04",
+			"2006-01-02 15:04:05", "2006-01-02 15:04",
+			"2006/01/02 15:04:05", "2006-01-02",
+		} {
+			if parsed, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+				return parsed.Unix()
+			}
+		}
+	}
+	return 0
+}
+
+// msOrSeconds 把 13 位毫秒时间戳收回秒；10 位秒级原样返回。
+// 阈值取 1e11：秒级时间戳要到公元 5138 年才会越过它，而毫秒级从 1973 年起就超过了。
+func msOrSeconds(n int64) int64 {
+	if n > 1e11 {
+		return n / 1000
+	}
+	return n
 }
 
 func anyToFloat(v any) (float64, bool) {

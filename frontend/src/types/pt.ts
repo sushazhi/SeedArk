@@ -611,6 +611,14 @@ export interface PTSnapshot {
    * 界面必须标出来，不能让用户以为每一行都是自己抄的。
    */
   source?: 'manual' | 'auto'
+  /**
+   * 数据源侧这份读数自己的采集时间（MoviePilot 的 `updated_at` 之类）；缺省 = 对方没给。
+   *
+   * 与 `at` 不是一回事：`at` 是「我们什么时候记下这条」，`sourceAt` 是「站点数据本身是
+   * 什么时候抓的」。两者差很远 = 我们同步得很勤、MP 侧却没在刷新——那时每条快照的数值
+   * 都一样，实测时魔永远是 0 或「—」。
+   */
+  sourceAt?: number
   uploaded?: number
   /** 显式标记上传读数存在；允许上传量为 0 的快照参与倍率计算 */
   hasUploaded?: boolean
@@ -679,6 +687,18 @@ export interface PTMPSourceStatus {
   /** 已写入的自动快照条数与覆盖站点数 */
   snapshotCount: number
   siteCount: number
+  /**
+   * 数据源侧最新一条读数的采集时间（epoch 秒）；0 = 对方没给这个字段。
+   * 与 lastSyncAt 分开看：同步可能刚刚成功，而数据是一天前的——那时实测时魔不会出数，
+   * 但界面只写「上次同步：刚刚」会让人以为一切正常。
+   */
+  lastDataAt: number
+  /** 那份读数距今多少小时（0 = 未知） */
+  dataAgeHours: number
+  /** 数据源侧读数已经超过后端阈值（12 小时）没变化 = MP 很可能没在刷新站点数据 */
+  stale: boolean
+  /** 连续「零写入且无解析失败」的同步次数 */
+  unchangedSyncs: number
 }
 
 export interface PTMPSyncResult {

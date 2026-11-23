@@ -50,9 +50,16 @@ type SiteSnapshot struct {
 	SiteName string `json:"siteName,omitempty"`
 	// Domain 数据源给的站点域名（MP 的 SiteUserData.domain）。站点名可以是中文别名，
 	// 域名才是和下载器 tracker 主机对得上的那一层——时魔实测要靠它找到所属站点。
-	Domain         string  `json:"domain,omitempty"`
-	At             int64   `json:"at"`
-	Source         string  `json:"source,omitempty"` // ""/"manual" = 手工；"auto" = 数据源
+	Domain string `json:"domain,omitempty"`
+	At     int64  `json:"at"`
+	Source string `json:"source,omitempty"` // ""/"manual" = 手工；"auto" = 数据源
+	// SourceAt 数据源侧这份读数自己的采集时间（MoviePilot 的 `updated_at` 之类），0 = 对方没给。
+	//
+	// 与 At 的区别是本字段存在的理由：At 是「我们什么时候把这条记下来」，SourceAt 是
+	// 「站点数据本身是什么时候抓的」。两者差很远 = 我们同步得很勤、但 MP 侧没在刷新——
+	// 那种情况下每条快照的数值都一样，实测时魔永远是 0/「—」，而用户看到的只有
+	// 「同步成功、写入 0 条」，无从判断该去查谁。
+	SourceAt       int64   `json:"sourceAt,omitempty"`
 	Uploaded       int64   `json:"uploaded,omitempty"`
 	HasUploaded    bool    `json:"hasUploaded,omitempty"`
 	Downloaded     int64   `json:"downloaded,omitempty"`

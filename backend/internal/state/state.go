@@ -378,7 +378,7 @@ type PTSettings struct {
 //
 // Token 只存本机 `sa-state.json`（0600），对外接口一律只回「是否已配置」。
 type MoviePilotSource struct {
-	Enabled bool   `json:"enabled"`
+	Enabled bool `json:"enabled"`
 	// BaseURL MoviePilot 根地址，如 http://192.168.1.10:3000（不要带 /api/v1）
 	BaseURL string `json:"baseUrl"`
 	// Token MoviePilot 的 API_TOKEN（请求头 Authorization）
@@ -395,6 +395,18 @@ type MoviePilotSource struct {
 	// 写入 3 条快照，跳过 9 条」）。写入 0 条时这句话就是唯一的线索——
 	// 只在数据源卡片上显示一次失败原因，用户没法判断「连上了但一条都没写」。
 	LastMessage string `json:"lastMessage"`
+	// LastDataAt 数据源侧最新一条站点读数的采集时间（MoviePilot 的 updated_at 之类，epoch 秒）；
+	// 0 = 对方没给这个字段，无从判断新旧。
+	//
+	// 与 LastSyncAt 是**两件事**：我们可以每 30 分钟同步成功一次，而 MP 那边可能一整天
+	// 没刷新站点数据——于是每条快照的数值完全相同，实测时魔（Δ魔力/Δ小时）得不到非零的
+	// 增量，界面上就只能显示「—」或 0/h。没有这个字段时，「去重跳过」与「数据源早就不动了」
+	// 在用户眼里是同一句话。
+	LastDataAt int64 `json:"lastDataAt,omitempty"`
+	// UnchangedSyncs 连续「写入 0 条、全部数值未变、且没有解析失败」的同步次数。
+	// 用来把「正常的去重心跳」与「数据源一直没刷新」分开说：连续多次全绿却零写入，
+	// 就该提示去看 MP，而不是让用户继续等。
+	UnchangedSyncs int `json:"unchangedSyncs,omitempty"`
 }
 
 // NormalizeSiteHost 把站点名 / announce 主机收敛成可比较的形态：

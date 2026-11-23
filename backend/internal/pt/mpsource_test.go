@@ -63,16 +63,16 @@ func TestMPSnapshotFromAliases(t *testing.T) {
 
 	// 形态一：数字字段 + 主机名
 	raw := map[string]any{
-		"site_name":         "kp.m-team.io",
-		"uploaded":          float64(3_000_000_000_000),
-		"downloaded":        float64(1_000_000_000_000),
-		"ratio":             float64(3.0),
-		"bonus":             float64(12_345.5),
-		"seeding":           float64(120),
-		"seeding_size":      float64(9_000_000_000_000),
-		"level_name":        "Power User",
-		"hr_unsatisfied":    float64(2),
-		"hr_pre_warning":    float64(1),
+		"site_name":      "kp.m-team.io",
+		"uploaded":       float64(3_000_000_000_000),
+		"downloaded":     float64(1_000_000_000_000),
+		"ratio":          float64(3.0),
+		"bonus":          float64(12_345.5),
+		"seeding":        float64(120),
+		"seeding_size":   float64(9_000_000_000_000),
+		"level_name":     "Power User",
+		"hr_unsatisfied": float64(2),
+		"hr_pre_warning": float64(1),
 	}
 	snap, ok := mpSnapshotFrom(raw, profiles, now)
 	if !ok {
@@ -606,4 +606,128 @@ func keysOf[V any](m map[string]V) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// ---------- 数据源侧采集时间 / 数据陈旧提示 ----------
+
+// 同步成功但数值一动不动时，「去重跳过」与「MoviePilot 早就不刷新了」在旧文案里是
+// 同一句话。这一组钉住两件事：采集时间要能落进快照，陈旧要能单独说出来。
+func TestMPSnapshotFromSourceTime(t *testing.T) {
+	now := time.Now().Unix()
+	local := func(s string) int64 {
+		parsed, err := time.ParseInLocation("2006-01-02 15:04:05", s, time.Local)
+		if err != nil {
+			t.Fatalf("测试基准时间写错了: %v", err)
+		}
+		return parsed.Unix()
+	}
+	cases := []struct {
+		name string
+		raw  map[string]any
+		want int64
+	}{
+		{"秒级数字", map[string]any{"site": "A", "upload": 1, "updated_at": float64(now - 3600)}, now - 3600},
+		{"毫秒级数字", map[string]any{"site": "A", "upload": 1, "update_at": float64((now - 7200) * 1000)}, now - 7200},
+		{"字符串秒级", map[string]any{"site": "A", "upload": 1, "updatedAt": strconv.FormatInt(now-60, 10)}, now - 60},
+		{"页面式日期串", map[string]any{"site": "A", "upload": 1, "last_update": "2026-11-22 08:30:00"}, local("2026-11-22 08:30:00")},
+		{"RFC3339", map[string]any{"site": "A", "upload": 1, "data_time": "2026-11-22T08:30:00+08:00"}, local("2026-11-22 08:30:00")},
+		// 未来时间会被「数据年龄」算成负数，必须当成未知而不是采信
+		{"未来时间不采信", map[string]any{"site": "A", "upload": 1, "updated_at": float64(now + 86400)}, 0},
+		{"对方没给这个字段", map[string]any{"site": "A", "upload": 1}, 0},
+		{"字段是垃圾", map[string]any{"site": "A", "upload": 1, "updated_at": "not a time"}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, ok := mpSnapshotFrom(tc.raw, nil, now)
+			if !ok {
+				t.Fatalf("应能映射出一条快照")
+			}
+			if snap.SourceAt != tc.want {
+				t.Fatalf("SourceAt = %d, want %d", snap.SourceAt, tc.want)
+			}
+		})
+	}
+}
+
+func TestMPStaleHint(t *testing.T) {
+	now := time.Now().Unix()
+
+	if got := mpStaleHint(2, 0, now-72*3600, 9, now); got != "" {
+		t.Fatalf("有写入时不该提陈旧：%q", got)
+	}
+	if got := mpStaleHint(0, 0, now-72*3600, 9, now); got != "" {
+		t.Fatalf("一条都没读到时不该提陈旧：%q", got)
+	}
+	// 数据源自己说读数是一天半前的 → 直说「等它刷新」
+	got := mpStaleHint(0, 51, now-36*3600, 1, now)
+	if !strings.Contains(got, "采集的") || !strings.Contains(got, "实测时魔") {
+		t.Fatalf("陈旧提示应说清数据时间与后果，得到 %q", got)
+	}
+	// 对方没给采集时间时退回连击计数：连续 3 次零写入才提示
+	if got := mpStaleHint(0, 51, 0, 2, now); got != "" {
+		t.Fatalf("未达连击阈值不该提示：%q", got)
+	}
+	got = mpStaleHint(0, 51, 0, mpStaleStreak, now)
+	if !strings.Contains(got, "连续") {
+		t.Fatalf("连击提示文案不对：%q", got)
+	}
+	// 数据是新的（刚采过）就别用「陈旧」那套话，但连击照样要说：
+	// 对方声称刚采过、数值却一直一样，是「刷新了也没变化」，不能替它下「没刷新」的结论
+	got = mpStaleHint(0, 51, now-600, 9, now)
+	if strings.Contains(got, "一直没变——") || !strings.Contains(got, "连续") || !strings.Contains(got, "自称") {
+		t.Fatalf("新鲜数据应退回连击口径并保留对方说法：%q", got)
+	}
+	// 新鲜数据 + 未达连击阈值 → 什么都不用说（正常的去重心跳）
+	if got := mpStaleHint(0, 51, now-600, 1, now); got != "" {
+		t.Fatalf("正常的去重心跳不该提示：%q", got)
+	}
+}
+
+// 端到端：数据源一直报同一组数、且采集时间停在一天多以前。
+// 第二次同步应写 0 条，但要把「MP 侧没刷新」说出来，并把数据时间落盘。
+func TestSyncMPSourceReportsStaleDataSource(t *testing.T) {
+	now := time.Now().Unix()
+	dataAt := now - 30*3600
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		payload := map[string]any{
+			"success": true,
+			"data": []map[string]any{
+				{"name": "M-Team", "domain": "kp.m-team.io", "upload": 5000, "download": 1000, "bonus": 300, "updated_at": dataAt},
+			},
+		}
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	defer srv.Close()
+
+	svc := newMPTestService(t)
+	if _, err := svc.SaveMPSource(MPSourceConfig{Enabled: true, BaseURL: srv.URL, Token: "tok", IntervalMinutes: 30}); err != nil {
+		t.Fatalf("保存配置失败: %v", err)
+	}
+	if _, err := svc.SyncMPSource(context.Background()); err != nil {
+		t.Fatalf("首次同步失败: %v", err)
+	}
+	// 快照要带上数据源自己的采集时间（不是我们的同步时间）
+	snaps := svc.snaps.all()
+	if len(snaps) != 1 || snaps[0].SourceAt != dataAt {
+		t.Fatalf("快照应带 SourceAt=%d，得到 %+v", dataAt, snaps)
+	}
+
+	time.Sleep(10 * time.Millisecond)
+	res, err := svc.SyncMPSource(context.Background())
+	if err != nil {
+		t.Fatalf("第二次同步失败: %v", err)
+	}
+	if res.Written != 0 {
+		t.Fatalf("数值没变不该写，得到 written=%d", res.Written)
+	}
+	if !strings.Contains(res.Message, "实测时魔") || !strings.Contains(res.Message, "没变") {
+		t.Fatalf("结果说明应指出数据源没刷新，得到 %q", res.Message)
+	}
+	status := svc.MPSourceStatus()
+	if status.LastDataAt != dataAt || !status.Stale || status.DataAgeHours < mpStaleHours {
+		t.Fatalf("状态应体现数据陈旧: %+v", status)
+	}
+	if status.UnchangedSyncs != 1 {
+		t.Fatalf("连续零写入计数应为 1，得到 %d", status.UnchangedSyncs)
+	}
 }

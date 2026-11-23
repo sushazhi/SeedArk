@@ -584,6 +584,16 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		msg += "；去「保种台 → 站点数据 → 数据源」看原因与手动同步"
 		o.Warnings = append(o.Warnings, msg)
 	}
+	// 同步成功、但数据源侧那条读数早就不动了：这是「接了 MP，时魔永远是 —/0」的第二种成因，
+	// 与上面「一条都没写」不同——快照在写，只是写进去的数一个都没变。
+	// 只在数据源自己给了采集时间时才判断：没有那个字段就不知道，不能凭空断言 MP 没刷新。
+	if cfg := s.store.Get().MoviePilot; cfg.Enabled && cfg.LastDataAt > 0 {
+		if age := now.Unix() - cfg.LastDataAt; age >= mpStaleHours*3600 {
+			o.Warnings = append(o.Warnings, "MoviePilot 侧的站点数据已 "+mpAgeText(age)+
+				"没有变化（最近采集 "+time.Unix(cfg.LastDataAt, 0).Format("01-02 15:04")+
+				"）；实测时魔要等读数真的增长，去 MP 的站点页刷新后再同步")
+		}
+	}
 	// v3 磁盘余量：取活动下载器里种子最集中的那个保存路径。
 	// 查不到就留零值（界面不显示），不能因为「查不到」就当成「空间充足」。
 	o.Disk = s.diskStat(ctx, refs)
