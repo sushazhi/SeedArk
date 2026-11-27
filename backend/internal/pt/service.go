@@ -197,7 +197,7 @@ func (s *Service) bonusActualOf(p state.SiteProfile, cc *calcCtx) (perHour, capP
 		if !has || !bc.hasParams {
 			return 0, 0, engine, false
 		}
-		perHour = bonusTotalFrom(p, bc.sumA, bc.perCount)
+		perHour = bonusTotalFrom(p, bc.sumAForB(), bc.perCount)
 		if c, _, cok := bonusCap(p); cok {
 			capPerHour = c
 		}
@@ -214,6 +214,7 @@ func (s *Service) bonusActualOf(p state.SiteProfile, cc *calcCtx) (perHour, capP
 
 func bonusCtxBySite(torrents []*models.Torrent, profiles []state.SiteProfile, cc *calcCtx, now time.Time) map[string]bonusCtx {
 	out := map[string]bonusCtx{}
+	byName := map[string]state.SiteProfile{}
 	for _, p := range profiles {
 		if !p.Enabled {
 			continue
@@ -223,6 +224,7 @@ func bonusCtxBySite(torrents []*models.Torrent, profiles []state.SiteProfile, cc
 		// 并在 bonusCtx 上留标记——静默按 0 颗算会让用户以为站点改了规则。
 		re, bad := compileOfficialPattern(p.BonusOfficialPattern)
 		out[p.Name] = bonusCtx{hasParams: ok, officialRe: re, officialBad: bad}
+		byName[p.Name] = p
 	}
 	for _, t := range torrents {
 		if t == nil || t.TotalSize <= 0 {
@@ -250,6 +252,17 @@ func bonusCtxBySite(torrents []*models.Torrent, profiles []state.SiteProfile, cc
 			bc.siteSeedBytes += t.TotalSize
 		}
 		out[name] = bc
+	}
+	// log 形态的校准：ΣA 算完才知道比例，所以放在遍历之后。
+	for name, bc := range out {
+		p, ok := byName[name]
+		if !ok {
+			continue
+		}
+		if k := calibrationScale(p, bc.sumA); k > 0 {
+			bc.scale = k
+			out[name] = bc
+		}
 	}
 	return out
 }
@@ -327,7 +340,11 @@ func bonusTotalsOf(cards []BonusSiteCard) (total float64, counted, excluded, mea
 // 假设算出的 A 会偏大一个数量级（docs 1.6.2 的对账表），B 也跟着偏大好几倍；
 // manual 抄录值与实测值都不受影响，照常计入。
 func bonusCardExcluded(p state.SiteProfile, engine string) bool {
-	return engine == state.BonusEngineNexusPHP && state.BonusAModelOf(p) == state.BonusAModelLog
+	// 抄了页面 A 的 log 站会被校准（calibrationScale → bonusCtx.scale），
+	// 绝对值已经锚回站点页，这时它该照常计入合计；没抄 A 才只列明细。
+	return engine == state.BonusEngineNexusPHP &&
+		state.BonusAModelOf(p) == state.BonusAModelLog &&
+		p.BonusASumObserved <= 0
 }
 
 // bonusCapsOf 把各站上限汇成概览卡片要的那几个量：最高的那条上限 + 站名 + 引擎，
@@ -500,6 +517,7 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		if bc, ok := cc.bonus[p.Name]; ok {
 			sc.Count = bc.count
 			sc.LocalSumA = bc.sumA
+			sc.AScale = bc.scale
 		}
 		v := s.bonusForSite(p, cc, measuredIdx, p.Name)
 		if !v.OK {
@@ -539,6 +557,9 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 			st.BonusCapPerHour = v.CapPerHour
 			st.BonusEngine = v.Engine
 			st.BonusAModel = state.BonusAModelOf(p)
+			if bc, ok := cc.bonus[p.Name]; ok {
+				st.BonusAScale = bc.scale
+			}
 			if v.Engine == EngineMeasured {
 				st.BonusMeasuredHours = v.Hours
 				st.BonusMeasuredBySource = v.BySource

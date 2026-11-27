@@ -689,11 +689,20 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                 {isLatest && d && (d.bonusPerHourFormula ?? 0) > 0 && (
                   <span
                     className="shrink-0 tabular-nums text-caption2 text-gray-500 dark:text-gray-400"
-                    title={t('pt.site.bonusFormulaHint', {
-                      sumA: (d.bonusSumA ?? 0).toFixed(1),
-                      observed: (d.bonusASumObserved ?? 0).toFixed(1),
-                      delta: sumAGap(d),
-                    })}
+                    title={
+                      (d.bonusAScale ?? 0) > 0
+                        ? t('pt.site.bonusFormulaHintScaled', {
+                            sumA: (d.bonusSumA ?? 0).toFixed(1),
+                            k: (d.bonusAScale ?? 0).toFixed(3),
+                            scaled: ((d.bonusSumA ?? 0) * (d.bonusAScale ?? 0)).toFixed(1),
+                            observed: (d.bonusASumObserved ?? 0).toFixed(1),
+                          })
+                        : t('pt.site.bonusFormulaHint', {
+                            sumA: (d.bonusSumA ?? 0).toFixed(1),
+                            observed: (d.bonusASumObserved ?? 0).toFixed(1),
+                            delta: sumAGap(d),
+                          })
+                    }
                   >
                     {d.bonusPerHourFormula!.toFixed(1)}/h
                   </span>

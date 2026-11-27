@@ -215,12 +215,19 @@ function bonusCapHint(bc: PTBonusCap, totalSites: number, t: (key: string, opts?
       cap > 0
         ? t('pt.card.bonusSiteLine', { site: s.site, est: bonusNum(s.perHour), cap: bonusNum(cap) })
         : s.engine === 'nexusphp'
-          ? // 估算档但曲线无上限（log）：不能写「抄录」，也不能编一个封顶值；
-            // A 值走 log 形态的站 f(S) 不公开，绝对值偏大，单独一句提醒别拿去对账
-            t(s.aModel === 'log' ? 'pt.card.bonusSiteLineNoCapEstLog' : 'pt.card.bonusSiteLineNoCapEst', {
-              site: s.site,
-              est: bonusNum(s.perHour),
-            })
+          ? // 估算档但曲线无上限（log）：不能写「抄录」，也不能编一个封顶值。
+            // A 值走 log 形态的站 f(S) 不公开：抄了页面 A 的已按比例校准（绝对值可用），
+            // 没抄的只能提醒「别拿去对账」。
+            (s.aModel === 'log' && (s.aScale ?? 0) > 0
+              ? t('pt.card.bonusSiteLineCalibrated', {
+                  site: s.site,
+                  est: bonusNum(s.perHour),
+                  k: (s.aScale ?? 0).toFixed(3),
+                })
+              : t(s.aModel === 'log' ? 'pt.card.bonusSiteLineNoCapEstLog' : 'pt.card.bonusSiteLineNoCapEst', {
+                  site: s.site,
+                  est: bonusNum(s.perHour),
+                }))
           : t('pt.card.bonusSiteLineNoCap', { site: s.site, est: bonusNum(s.perHour) })
     if (obs > 0) {
       line += ' · ' + t('pt.card.bonusSiteRecon', { obs: bonusNum(obs), local: bonusNum(local) })
@@ -264,7 +271,11 @@ function bonusCellTitle(s: PTSiteStat, t: (key: string, opts?: Record<string, un
     return t('pt.sites.colBonusNexus', { cap: bonusNum(s.bonusCapPerHour ?? 0) })
   }
   // log 曲线没有上限：只说明口径，不写「上限 0/h」
-  if (s.bonusAModel === 'log') return t('pt.sites.colBonusNexusNoCapLog')
+  if (s.bonusAModel === 'log') {
+    return (s.bonusAScale ?? 0) > 0
+      ? t('pt.sites.colBonusNexusCalibrated', { k: (s.bonusAScale ?? 0).toFixed(3) })
+      : t('pt.sites.colBonusNexusNoCapLog')
+  }
   return t('pt.sites.colBonusNexusNoCap')
 }
 

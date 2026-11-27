@@ -747,3 +747,71 @@ func TestBonusTotalsOf(t *testing.T) {
 		t.Fatal("空列表不该产生合计")
 	}
 }
+
+// ---------- log 形态的页面 A 校准 ----------
+
+// Springsunday 的 f(S) 不公开，本地按体积假设算出的 ΣA 会大一个数量级。但页面上的
+// `(A = xx.x)` 是一个可抄的锚点：用它反推一个比例，ΣA 与单颗 A 同乘，B 就落回页面值。
+// 校准只在 log 形态生效——classic 形态的 A 本该复刻得准，乘系数会把公式错误藏起来。
+func TestLogSiteCalibration(t *testing.T) {
+	p := state.SiteProfile{
+		Name: "springsunday", BonusEngine: state.BonusEngineNexusPHP,
+		BonusB0: 51.5, BonusL: 435, BonusN0: 12, BonusPerSeeding: 0.4, BonusMaxSeeding: 50,
+		BonusCurve: state.BonusCurveLog, BonusAModel: state.BonusAModelLog,
+		BonusASumObserved: 46.962,
+	}
+	// 本地按体积假设算出来的 ΣA（站点页同一份数据只有 46.962）
+	const localSumA = 470.0
+
+	if k := calibrationScale(p, localSumA); floatDiff(k, 46.962/localSumA) > 1e-12 {
+		t.Fatalf("校准系数应为 页面A/本地ΣA，得到 %v", k)
+	}
+	// classic 形态不吃校准；没抄 A、或还没有做种集合时也不校准
+	classic := p
+	classic.BonusAModel = state.BonusAModelClassic
+	if k := calibrationScale(classic, localSumA); k != 0 {
+		t.Errorf("classic 形态不该被页面 A 缩放，得到 %v", k)
+	}
+	noObs := p
+	noObs.BonusASumObserved = 0
+	if k := calibrationScale(noObs, localSumA); k != 0 {
+		t.Errorf("没抄页面 A 时不该校准，得到 %v", k)
+	}
+	if k := calibrationScale(p, 0); k != 0 {
+		t.Errorf("ΣA=0 时不该校准，得到 %v", k)
+	}
+
+	bc := bonusCtx{hasParams: true, sumA: localSumA, count: 24, perCount: 22, scale: calibrationScale(p, localSumA)}
+	// 曲线项：校准后应落在页面 5.280 附近（校准就是把 ΣA 缩到页面那个量级）
+	if got := curveTerm(p, bc.sumAForB()); floatDiff(got, 5.28) > 0.02 {
+		t.Errorf("校准后曲线项应≈5.28，得到 %v", got)
+	}
+	// 合计 = (0.4×22 + 5.28) ≈ 14.08（该站没有额外加成百分比）
+	if got := bonusTotalFrom(p, bc.sumAForB(), bc.perCount); floatDiff(got, 14.08) > 0.05 {
+		t.Errorf("校准后合计应≈14.08，得到 %v", got)
+	}
+
+	// 单颗边际：ΣA 与 a 必须同一个系数，否则差值会算出量级错乱的数
+	tr := seedTr(10 << 30)
+	aScaled := bc.aForB(aValueOf(tr, p, 30, 5))
+	wantLoss := bonusLossOf(p, bc.sumAForB(), bc.perCount, aScaled, true)
+	gotLoss, _, _, key := bonusOf(tr, p, 30, 5, bc)
+	if key != MethodNPHP || floatDiff(gotLoss, wantLoss) > 1e-9 {
+		t.Fatalf("单颗损失应与 ΣA 同尺：got=%v want=%v key=%s", gotLoss, wantLoss, key)
+	}
+	// 未校准口径下同一颗种子的「删掉损失」也偏大。注意倍数远小于总量差：log 曲线把
+	// ΣA 的差压得很扁（这也是为什么总量才是那个「偏大数倍」的数）。
+	raw := bonusCtx{hasParams: true, sumA: localSumA, count: 24, perCount: 22}
+	rawLoss, _, _, _ := bonusOf(tr, p, 30, 5, raw)
+	if !(rawLoss > gotLoss*1.3) {
+		t.Errorf("校准前应更大：raw=%v scaled=%v", rawLoss, gotLoss)
+	}
+
+	// 校准过的站绝对值可用了，应当回到合计；没抄 A 的仍只列明细
+	if bonusCardExcluded(p, state.BonusEngineNexusPHP) {
+		t.Error("抄了页面 A 的 log 站已校准，应计入合计")
+	}
+	if !bonusCardExcluded(noObs, state.BonusEngineNexusPHP) {
+		t.Error("没抄页面 A 的 log 站应只列明细")
+	}
+}

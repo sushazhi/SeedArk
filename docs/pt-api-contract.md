@@ -504,7 +504,7 @@ type ReleaseReason = 'min_days' | 'hr' | 'ratio' | 'unknown'
 - **log 形态 A 值的站不计入 `totalPerHour`**：这类站的 `f(S)` 不公开，本地只能按体积 GB 假设，复刻出的 B 会比站点页大好几倍（`docs/pt-site-rules-research.md` 1.6.2 有对账表）。它们仍出现在 `sites[]` 里并带 `"excluded": true`，只是不参与合计——否则头条会被一个站拽着虚高，而用户拿合计去对站点页永远对不上。`totalCount` 是真正计入合计的站数，`excludedCount` 是被剔除的站数；`totalCount=0` 且 `excludedCount>0` 时界面显示「—」而不是 `0/h`（算得出但不可比 ≠ 没有）。
 - `sites[]` 每站明细：`perHour`（实际）、`capPerHour`（上限）、`localSumA`/`count`
   （本地复刻的 ΣA 与做种颗数）、`observedA`（用户从站点页抄的 `(A = xx.x)`）、
-  `measuredHours`（仅 `engine=measured`：差分跨度，小时）、`measuredBySource`（分母取自数据源采集时间 `sourceAt` 而不是登记时间）、`aModel`（`classic`/`log`）、`excluded`（见上）。
+  `measuredHours`（仅 `engine=measured`：差分跨度，小时）、`measuredBySource`（分母取自数据源采集时间 `sourceAt` 而不是登记时间）、`aModel`（`classic`/`log`）、`aScale`（log 形态的页面 A 校准系数 = 页面 A ÷ 本地 ΣA，0 = 未校准）、`excluded`（见上，抄了页面 A 的站校准后不再被剔除）。
   `localSumA` 与 `observedA` 是**对账锚点**：两者一致 → 公式参数与做种集合都对；
   差得远 → 站点改过公式、或有种子在别的客户端/已停止（站点只给 `seeder='yes'` 的 peer 计时魔）。
 - `configured=false` 表示**一个站都没配口径、也没有实测值**（不是「时魔为 0」）；
@@ -512,7 +512,7 @@ type ReleaseReason = 'min_days' | 'hr' | 'ratio' | 'unknown'
   实测不是用户配的，混进覆盖率会让人以为规则卡填过了）。
 - **`sites[]`（站点分布表）的每站时魔列**与 `bonusCap.sites` 共用同一个实现（`bonusForSite`），
   两处数字不同就是 bug。`SiteStat` 的 `bonusSet` / `bonusPerHour` / `bonusCapPerHour` /
-  `bonusEngine`：`bonusSet=false` 界面显示「—」，`bonusSet=true` 且 `bonusPerHour=0`
+  `bonusEngine`、`bonusAModel`、`bonusAScale`（log 形态的页面 A 校准系数）：`bonusSet=false` 界面显示「—」，`bonusSet=true` 且 `bonusPerHour=0`
   显示 `0/h`——「不知道」不能冒充「没有」。注意集合量以**规则名**为键，站点分布的站点名
   可能被规则名覆盖（站点 m-team ↔ 规则名 mt），两边的键必须都走 `profileFor` 归一。
 

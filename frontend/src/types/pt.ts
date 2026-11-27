@@ -126,6 +126,8 @@ export interface PTSiteStat {
   bonusMeasuredBySource?: boolean
   /** 该站 A 值形态：log 形态下 f(S) 不公开，绝对值偏大，只宜站内比较 */
   bonusAModel?: string
+  /** log 形态的页面 A 校准系数；>0 时绝对值已锚回站点页 */
+  bonusAScale?: number
   /**
    * 接了数据源但还没算出实测值的原因码：
    * no-bonus（快照里没有魔力读数）/ one-point（只有一条读数）/
@@ -521,6 +523,8 @@ export interface PTBonusSiteCard {
   capPerHour?: number
   /** 算得出但绝对值不可比（log 形态 A 值）：只列明细、未计入概览合计 */
   excluded?: boolean
+  /** log 形态的校准系数（页面 A ÷ 本地 ΣA）；0/缺省 = 未校准，绝对值只宜站内比较 */
+  aScale?: number
   /**
    * A 值形态：classic（原版 NPHP）/ log（魔改，f(S) 不公开）。
    * log 站本地按体积 GB 假设 f，绝对值会偏大，只宜站内相对比较。
@@ -672,6 +676,8 @@ export interface PTSnapshotDiff {
   bonusMeasuredHours?: number
   /** 分母是数据源采集时间而不是登记时间：同步比 MP 刷新快时只有这条口径成立 */
   bonusMeasuredBySource?: boolean
+  /** log 形态的校准系数（页面 A ÷ 本地 ΣA）；>0 表示公式值已按页面 A 校准 */
+  bonusAScale?: number
   /** 差分是否可信（跨度 ≥1h 且魔力未下降）；false 时显示「不可比」而不是 0 */
   bonusMeasuredOk?: boolean
   /** nexusphp 档本地复刻的 B（点/小时）；0 = 该站不可复刻 */

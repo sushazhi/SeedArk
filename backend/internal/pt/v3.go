@@ -300,8 +300,51 @@ type bonusCtx struct {
 	officialBad bool
 	// hasParams nexusphp 档：该站公式参数是否齐全（不齐时无法复刻 B）
 	hasParams bool
+	// scale log 形态的**校准系数**（1 附近；0 = 没有校准）。
+	//
+	// 为什么要它：log 形态站的 f(S) 不公开，本地只能按体积 GB 假设，算出的 ΣA 会比
+	// 页面大一个数量级。但用户能从页面抄到 `(A = xx.x)`——这一个数就足以反推出
+	// 「本地 ΣA 该乘多少才与站点一致」。乘上之后 B 落在页面值附近，绝对值才可用；
+	// 代价是它会随做种集合变动漂移（校准那一时刻的集合才严格成立），所以界面必须写
+	// 「按页面 A 校准」而不是假装精确。
+	//
+	// classic 形态**永远不给 scale**：那里的 A 本来就该复刻得准，乘一个系数只会把
+	// 公式错误（常数填错、站点改过公式）藏起来，让对账永远显示「一致」。
+	scale float64
 	// siteSeedBytes manual 档：本站正在做种的总体积（字节，0 = 拿不到）
 	siteSeedBytes int64
+}
+
+// sumAForB 复刻 B（或算边际损失）时用的 ΣA：log 形态校准过就整体乘系数。
+func (bc bonusCtx) sumAForB() float64 {
+	if bc.scale > 0 {
+		return bc.sumA * bc.scale
+	}
+	return bc.sumA
+}
+
+// aForB 单颗 A 的同一把比例尺：边际差值必须与 ΣA 用同一个系数，
+// 否则 B(ΣA) − B(ΣA−a) 会算出负的或量级错乱的「删掉损失」。
+func (bc bonusCtx) aForB(a float64) float64 {
+	if bc.scale > 0 {
+		return a * bc.scale
+	}
+	return a
+}
+
+// calibrationScale log 形态的校准系数 = 页面 A ÷ 本地 ΣA。
+//
+// 只在「A 值走 log 形态」且**用户抄了页面 A** 时给值：classic 形态的 A 本就该复刻得准
+// （见 docs 1.6.2 的对账表），拿页面 A 去缩它等于把公式错误藏起来。
+// 站点没抄 A、或本地还没有做种集合（ΣA=0）时返回 0 = 不校准。
+func calibrationScale(p state.SiteProfile, sumA float64) float64 {
+	if p.BonusASumObserved <= 0 || sumA <= 0 {
+		return 0
+	}
+	if state.BonusAModelOf(p) != state.BonusAModelLog {
+		return 0
+	}
+	return p.BonusASumObserved / sumA
 }
 
 // bonusOf 按引擎分派这颗种子的时魔与「时魔·GB」，并返回**人话口径**
@@ -346,11 +389,13 @@ func bonusOf(t *models.Torrent, p state.SiteProfile, ageDays float64, seeders in
 		return 0, 0, "未在做种（暂停或未完成）：站点只给 seeder 计时魔", MethodNone
 	}
 	if _, ok := bonusParamsOf(p); ok && bc.hasParams {
-		a := aValueOf(t, p, ageDays, seeders)
+		// 单颗 A 与 ΣA 必须用同一把比例尺（log 形态校准过的站两者同乘系数），
+		// 否则 B(ΣA) − B(ΣA−a) 的差值会与 ΣA 的量级错开。
+		a := bc.aForB(aValueOf(t, p, ageDays, seeders))
 		// counted：这个种子是否在数量项里（站点可能只数官种/限体积）。删掉非官种不该
 		// 让「每种加成」掉一档，否则用户会看到「删掉损失 0」并以为面板算错了。
 		counted := countedForPerSeeding(t, p, bc.officialRe)
-		perHour = bonusLossOf(p, bc.sumA, bc.perCount, a, counted)
+		perHour = bonusLossOf(p, bc.sumAForB(), bc.perCount, a, counted)
 		sizeGB := float64(t.TotalSize) / float64(1<<30)
 		if sizeGB > 0 {
 			perGb = perHour / sizeGB
@@ -361,7 +406,11 @@ func bonusOf(t *models.Torrent, p state.SiteProfile, ageDays float64, seeders in
 		if state.BonusCurveOf(p) == state.BonusCurveLog {
 			curve = "log 曲线"
 		}
-		if state.BonusAModelOf(p) == state.BonusAModelLog {
+		switch {
+		case bc.scale > 0:
+			// 校准过的站：绝对值已经能对得上页面，但比例来自抄录那一刻的做种集合
+			curve += "·对数周龄 A · 按页面 A 校准 ×" + f3(bc.scale)
+		case state.BonusAModelOf(p) == state.BonusAModelLog:
 			// f(S) 未公开：写明「按体积假设」，否则用户会拿这个数去和页面 A 对账
 			curve += "·对数周龄 A，f 按体积假设"
 		}

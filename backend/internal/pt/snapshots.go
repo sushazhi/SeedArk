@@ -206,7 +206,8 @@ func (s *Service) Snapshots(ctx context.Context) *SnapshotsResponse {
 		if bc, ok := bonusBySite[site]; ok && bc.hasParams && bc.count > 0 {
 			if p := s.profileFor(site, profiles); state.BonusEngineOf(p) == state.BonusEngineNexusPHP {
 				d.BonusSumA = bc.sumA
-				d.BonusPerHourFormula = bonusTotalFrom(p, bc.sumA, bc.perCount)
+				d.BonusAScale = bc.scale
+				d.BonusPerHourFormula = bonusTotalFrom(p, bc.sumAForB(), bc.perCount)
 				d.BonusASumObserved = p.BonusASumObserved
 			}
 		}

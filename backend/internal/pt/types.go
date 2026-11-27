@@ -111,6 +111,10 @@ type BonusSiteCard struct {
 	// 本地按体积 GB 假设算出的 A 会偏大一个数量级，B 也跟着偏大——界面必须提醒
 	// 「绝对值只宜站内比较」，否则用户拿它去对站点页会以为面板算错了。
 	AModel string `json:"aModel,omitempty"`
+	// AScale log 形态的校准系数（页面 A ÷ 本地 ΣA）；0 = 未校准。
+	// 抄过页面 A 的站乘上它之后 B 落在页面值附近，绝对值可用了；界面要写明
+	// 「按页面 A 校准」而不是假装精确（它会随做种集合变动漂移）。
+	AScale float64 `json:"aScale,omitempty"`
 	// LocalSumA / Count 本地复刻的 ΣA 与「正在做种」颗数——与站点的 (A = xx.x) 对账
 	LocalSumA float64 `json:"localSumA,omitempty"`
 	Count     int     `json:"count,omitempty"`
@@ -292,6 +296,9 @@ type SiteStat struct {
 	// BonusAModel 该站 A 值形态（classic / log）。log 形态下 f(S) 不公开、本地按体积假设，
 	// 绝对值偏大；同一列在两种形态下的可信度不同，界面要能说清。
 	BonusAModel string `json:"bonusAModel,omitempty"`
+	// BonusAScale log 形态的校准系数（页面 A ÷ 本地 ΣA）；0 = 未校准，
+	// 此时该列的绝对值只宜站内比较，界面须说明。
+	BonusAScale float64 `json:"bonusAScale,omitempty"`
 	// BonusPendingReason 接了数据源但还算不出实测值的原因码（见 bonus_measured.go）：
 	// no-bonus / one-point / short-window / bonus-drop。空 = 没接数据源，或已经算出来了。
 	// 界面据此说「还在积累、还差一条读数」，而不是只给一个看起来像「这功能没做」的「—」。

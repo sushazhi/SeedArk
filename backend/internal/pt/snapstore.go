@@ -109,6 +109,10 @@ type SnapshotDiff struct {
 	BonusSumA float64 `json:"bonusSumA,omitempty"`
 	// BonusASumObserved 用户从页面抄的 `(A = xx.x)`；0 = 未抄，无从对账
 	BonusASumObserved float64 `json:"bonusASumObserved,omitempty"`
+	// BonusAScale log 形态的校准系数（页面 A ÷ 本地 ΣA）；0 = 未校准。
+	// 它不进 BonusSumA：对账要看「原始复刻值 vs 页面」，乘过系数就让这条对账恒等，
+	// 等于把公式错误藏起来。
+	BonusAScale float64 `json:"bonusAScale,omitempty"`
 }
 
 // SnapshotsResponse GET /pt/snapshots
