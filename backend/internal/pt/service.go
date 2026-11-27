@@ -300,13 +300,6 @@ type siteBonus struct {
 	engine  string
 }
 
-// bonusCapsOf 把各站上限汇成概览卡片要的那几个量：最高的那条上限 + 站名 + 引擎，
-// 以及「有几个站配了口径」。
-//
-// 「配了口径」与「有上限」必须分开判：log 曲线的站没有上限（perHour=0），
-// 若拿 0 去参与「取最大值」的比较，Configured 会永远停在 false —— 界面就会在
-// 已经算出 TotalPerHour 的情况下说「还没有站点配时魔口径」，而同一屏的站点分布表
-// 又是正常数字。Configured 的语义只是「有没有配」，与上限是否存在无关。
 // bonusTotalsOf 合计与「几个站能给出时魔」的唯一算法（卡片与站点分布必须同源）。
 //
 // 为什么合计要剔除一部分站：各站的时魔口径不等价。log 形态的 A 值把不公开的 f(S)
@@ -337,6 +330,13 @@ func bonusCardExcluded(p state.SiteProfile, engine string) bool {
 	return engine == state.BonusEngineNexusPHP && state.BonusAModelOf(p) == state.BonusAModelLog
 }
 
+// bonusCapsOf 把各站上限汇成概览卡片要的那几个量：最高的那条上限 + 站名 + 引擎，
+// 以及「有几个站配了口径」。
+//
+// 「配了口径」与「有上限」必须分开判：log 曲线的站没有上限（perHour=0），
+// 若拿 0 去参与「取最大值」的比较，Configured 会永远停在 false —— 界面就会在
+// 已经算出 TotalPerHour 的情况下说「还没有站点配时魔口径」，而同一屏的站点分布表
+// 又是正常数字。Configured 的语义只是「有没有配」，与上限是否存在无关。
 func bonusCapsOf(sites map[string]siteBonus) (perHour float64, configured bool, bestSite, engine string, count int) {
 	for site, b := range sites {
 		count++
