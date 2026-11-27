@@ -501,9 +501,10 @@ type ReleaseReason = 'min_days' | 'hr' | 'ratio' | 'unknown'
   nexusphp 站 = 本地复刻的 `B(ΣA, 颗数)`（`bonusTotalFrom`，颗数只计正在做种的），
   manual 站 = 用户抄录的站点时魔，**没配口径但接了数据源的站** = 快照差分实测值
   （`engine=measured`，见下）。未配口径且没有实测值的站不计入、也不补 0——「不知道」不能冒充「没有」。
+- **log 形态 A 值的站不计入 `totalPerHour`**：这类站的 `f(S)` 不公开，本地只能按体积 GB 假设，复刻出的 B 会比站点页大好几倍（`docs/pt-site-rules-research.md` 1.6.2 有对账表）。它们仍出现在 `sites[]` 里并带 `"excluded": true`，只是不参与合计——否则头条会被一个站拽着虚高，而用户拿合计去对站点页永远对不上。`totalCount` 是真正计入合计的站数，`excludedCount` 是被剔除的站数；`totalCount=0` 且 `excludedCount>0` 时界面显示「—」而不是 `0/h`（算得出但不可比 ≠ 没有）。
 - `sites[]` 每站明细：`perHour`（实际）、`capPerHour`（上限）、`localSumA`/`count`
   （本地复刻的 ΣA 与做种颗数）、`observedA`（用户从站点页抄的 `(A = xx.x)`）、
-  `measuredHours`（仅 `engine=measured`：差分跨度，小时）。
+  `measuredHours`（仅 `engine=measured`：差分跨度，小时）、`measuredBySource`（分母取自数据源采集时间 `sourceAt` 而不是登记时间）、`aModel`（`classic`/`log`）、`excluded`（见上）。
   `localSumA` 与 `observedA` 是**对账锚点**：两者一致 → 公式参数与做种集合都对；
   差得远 → 站点改过公式、或有种子在别的客户端/已停止（站点只给 `seeder='yes'` 的 peer 计时魔）。
 - `configured=false` 表示**一个站都没配口径、也没有实测值**（不是「时魔为 0」）；

@@ -226,6 +226,8 @@ function bonusCapHint(bc: PTBonusCap, totalSites: number, t: (key: string, opts?
       line += ' · ' + t('pt.card.bonusSiteRecon', { obs: bonusNum(obs), local: bonusNum(local) })
     }
     if (!s.verified) line += '（' + t('pt.card.bonusUnverified') + '）'
+    // 算得出来但绝对值站不住（log 形态 A 值）：明细留着，合计里不收
+    if (s.excluded) line += ' · ' + t('pt.card.bonusExcluded')
     lines.push(line)
   }
   // 0 个站配口径时「0/3 个站配了口径」读起来像故障；直接说清这些数是从哪来的
@@ -235,6 +237,8 @@ function bonusCapHint(bc: PTBonusCap, totalSites: number, t: (key: string, opts?
       : t('pt.card.bonusCoverageNone', { total: totalSites }),
   )
   if ((bc.measuredCount ?? 0) > 0) lines.push(t('pt.card.bonusMeasuredCount', { n: bc.measuredCount ?? 0 }))
+  // 有站被剔除合计时必须单独说一句：否则「明细里每个数都在、加起来却不是头条」会被当成算错
+  if ((bc.excludedCount ?? 0) > 0) lines.push(t('pt.card.bonusExcludedNote', { n: bc.excludedCount ?? 0 }))
   // 估算档额外交代「差多少算正常」：0.2%~1% 是本地取数的固有限度，不是 bug，
   // 但不说清用户就会拿 47.66 去和站点 47.767 对，然后以为面板算错了。
   if ((bc.sites ?? []).some((s) => s.engine === 'nexusphp')) lines.push(t('pt.card.bonusEstCaveat'))
@@ -375,7 +379,14 @@ function OverviewTab() {
       // 之前这里放的是最高**上限**（如 tjupt 的 150），用户拿站点页实际给的
       // 108.345 一对就以为面板算错了——上限不是实际，两个数都得出现但不能混。
       label: t('pt.card.bonusHour'),
-      value: o.bonusCap?.configured ? `${bonusNum(o.bonusCap.totalPerHour)}/h` : '—',
+      // 全部站都被剔除（只剩 log 形态 A 值）时合计没有可选口径：显示「—」而不是 0/h。
+      // 0 会被读成「真的一点时魔都没有」，而实际情况是「算得出来但绝对值不可信」。
+      value:
+        (o.bonusCap?.totalCount ?? 0) === 0 && (o.bonusCap?.excludedCount ?? 0) > 0
+          ? '—'
+          : o.bonusCap?.configured
+            ? `${bonusNum(o.bonusCap.totalPerHour)}/h`
+            : '—',
       hint: o.bonusCap?.configured ? bonusCapHint(o.bonusCap, o.sites?.length ?? 0, t) : t('pt.card.bonusNoneSet'),
     },
     { label: t('pt.card.groups'), value: String(o.groupCount) },

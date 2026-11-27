@@ -80,7 +80,15 @@ type BonusCap struct {
 	// TotalPerHour 各配置站**实际每小时**的合计：nexusphp 站 = 本地复刻的
 	// B(ΣA, 颗数)（bonusTotalFrom），manual 站 = 用户抄录值。未配口径的站不计入，
 	// 也不补 0——「不知道」不能冒充「没有」。
+	//
+	// **log 形态的站也不计入**（见 BonusSiteCard.Excluded）：它们的 f(S) 站点不公开、
+	// 本地按体积假设会偏大一个数量级，混进合计会让头条跟着虚高；明细里照样逐站列出。
 	TotalPerHour float64 `json:"totalPerHour"`
+	// TotalCount 真正计入合计的站数。配合 ExcludedCount 说明「合计覆盖了谁」：
+	// 两个都为 0 却 Configured=true 时，界面显示「—」而不是 0/h。
+	TotalCount int `json:"totalCount,omitempty"`
+	// ExcludedCount 算得出、但因口径不可比（log 形态 A 值）而未计入合计的站数
+	ExcludedCount int `json:"excludedCount,omitempty"`
 	// Sites 每站明细：界面提示行逐站列「估 X / 上限 Y / ΣA 对账」。
 	Sites []BonusSiteCard `json:"sites,omitempty"`
 }
@@ -108,6 +116,11 @@ type BonusSiteCard struct {
 	Count     int     `json:"count,omitempty"`
 	// ObservedA 用户从站点页抄的 (A = xx.x)；0 = 没抄，无从对账
 	ObservedA float64 `json:"observedA,omitempty"`
+	// Excluded 该站算得出值，但绝对值站不住，因此**只列明细、不进合计**。
+	// 目前只有一种成因：A 值走 log 形态（f(S) 站点不公开，本地按体积 GB 假设），
+	// 算出的 A 会偏大一个数量级、B 也跟着偏大（docs/pt-site-rules-research.md 1.6.2）。
+	// 站内相对排序仍然有效，跨站合计没有意义。
+	Excluded bool `json:"excluded,omitempty"`
 	// Verified 规则在 90 天内核对过（RuleCheckedAt）。没核对过的站，数字只当参考
 	Verified bool `json:"verified"`
 }

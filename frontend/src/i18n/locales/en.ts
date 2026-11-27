@@ -963,6 +963,8 @@ export default {
       bonusSiteMeasured: '{{site}} measured {{est}}/h (Δbonus/Δ{{hours}}h)',
       bonusSiteMeasuredSource: '{{site}} measured {{est}}/h (Δbonus/Δ{{hours}}h, denominator = source collection time)',
       bonusMeasuredCount: 'plus {{n}} site(s) measured from the data source (Δbonus/Δh, formula-free)',
+      bonusExcluded: 'not in total',
+      bonusExcludedNote: '{{n}} site(s) use a log-form A value (f(S) is not public; we assume size in GB), so their absolute numbers run high — listed for reference and excluded from the total',
       bonusSiteLineNoCap: '{{site}} entered {{est}}/h',
       bonusSiteLineNoCapEst: '{{site}} est. {{est}}/h (this site has no ceiling)',
       bonusSiteLineNoCapEstLog: '{{site}} est. {{est}}/h (log curve, no ceiling; f(S) is not public, we assume size in GB — the absolute value may run high, use it only for ranking inside this site)',

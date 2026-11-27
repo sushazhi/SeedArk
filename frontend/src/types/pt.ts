@@ -493,6 +493,10 @@ export interface PTBonusCap {
   configCount: number
   /** 没配口径、但有数据源实测值的站数（与 configCount 分开：实测不是用户配的） */
   measuredCount?: number
+  /** 真正计入合计的站数（log 形态 A 值的站被剔除，见 excludedCount） */
+  totalCount?: number
+  /** 算得出但因口径不可比而未计入合计的站数（log 形态 A 值，f(S) 站点不公开） */
+  excludedCount?: number
   /**
    * 各配置站**实际每小时**的合计（nexusphp=本地复刻 B(ΣA,颗数)，manual=抄录值）。
    * 头条应该用它——上限（perHour）是「打满」的数，跟站点页显示的当前值对不上，
@@ -515,6 +519,8 @@ export interface PTBonusSiteCard {
   measuredBySource?: boolean
   /** nexusphp 理论上限 */
   capPerHour?: number
+  /** 算得出但绝对值不可比（log 形态 A 值）：只列明细、未计入概览合计 */
+  excluded?: boolean
   /**
    * A 值形态：classic（原版 NPHP）/ log（魔改，f(S) 不公开）。
    * log 站本地按体积 GB 假设 f，绝对值会偏大，只宜站内相对比较。

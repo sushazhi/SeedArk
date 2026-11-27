@@ -702,3 +702,48 @@ func TestHumanBytes(t *testing.T) {
 		}
 	}
 }
+
+// ---------- 合计口径：log 形态 A 值的站只列明细 ----------
+
+func TestBonusCardExcluded(t *testing.T) {
+	logSite := state.SiteProfile{Name: "springsunday", BonusEngine: state.BonusEngineNexusPHP, BonusAModel: state.BonusAModelLog}
+	if !bonusCardExcluded(logSite, state.BonusEngineNexusPHP) {
+		t.Fatal("公式档 + log 形态 A 值应只列明细")
+	}
+	classic := state.SiteProfile{Name: "mt", BonusEngine: state.BonusEngineNexusPHP, BonusT0Weeks: 4}
+	if bonusCardExcluded(classic, state.BonusEngineNexusPHP) {
+		t.Fatal("原版形态的公式站必须计入合计")
+	}
+	manual := state.SiteProfile{Name: "x", BonusEngine: state.BonusEngineManual, BonusManualPerHour: 16.341, BonusAModel: state.BonusAModelLog}
+	if bonusCardExcluded(manual, state.BonusEngineManual) {
+		t.Fatal("抄录值是真读数，A 值形态与它无关")
+	}
+	if bonusCardExcluded(logSite, EngineMeasured) {
+		t.Fatal("实测值不来自公式，不该被剔除")
+	}
+}
+
+// 合计只收「绝对值站得住」的站：一个 log 站就能把头条拽高好几倍（springsunday 页面 16.3/h、
+// 本地估 38~76/h）。明细照列、合计剔除，界面靠 totalCount/excludedCount 说明覆盖了谁。
+func TestBonusTotalsOf(t *testing.T) {
+	cards := []BonusSiteCard{
+		{Site: "mt", Engine: state.BonusEngineNexusPHP, PerHour: 47.7},
+		{Site: "springsunday", Engine: state.BonusEngineNexusPHP, PerHour: 57.3, AModel: state.BonusAModelLog, Excluded: true},
+		{Site: "实测站", Engine: EngineMeasured, PerHour: 12.5},
+	}
+	total, counted, excluded, measured := bonusTotalsOf(cards)
+	if floatDiff(total, 60.2) > 1e-9 {
+		t.Fatalf("合计不该含 log 站，得到 %v（含则 117.5）", total)
+	}
+	if counted != 2 || excluded != 1 || measured != 1 {
+		t.Fatalf("计数不对：counted=%d excluded=%d measured=%d", counted, excluded, measured)
+	}
+	// 全部被剔除：合计 0 且 counted=0，界面据此显示「—」而不是 0/h
+	total, counted, excluded, _ = bonusTotalsOf([]BonusSiteCard{{Site: "s", PerHour: 30, Excluded: true}})
+	if total != 0 || counted != 0 || excluded != 1 {
+		t.Fatalf("全剔除时应 total=0 counted=0 excluded=1，得到 %v/%d/%d", total, counted, excluded)
+	}
+	if total, counted, _, _ := bonusTotalsOf(nil); total != 0 || counted != 0 {
+		t.Fatal("空列表不该产生合计")
+	}
+}

@@ -965,6 +965,8 @@ export default {
       bonusSiteMeasured: '{{site}} 实测 {{est}}/h（Δ魔力/Δ{{hours}}h）',
       bonusSiteMeasuredSource: '{{site}} 实测 {{est}}/h（Δ魔力/Δ{{hours}}h，分母是数据源采集时间）',
       bonusMeasuredCount: '另有 {{n}} 个站用数据源实测（Δ魔力/Δ小时，不依赖公式）',
+      bonusExcluded: '未计入合计',
+      bonusExcludedNote: '{{n}} 个站的 A 值走 log 形态（f(S) 站点不公开、本地按体积假设），绝对值会偏大，只列明细、未计入合计',
       bonusSiteLineNoCap: '{{site}} 抄录 {{est}}/h',
       bonusSiteLineNoCapEst: '{{site}} 估 {{est}}/h（该站曲线无上限）',
       bonusSiteLineNoCapEstLog: '{{site}} 估 {{est}}/h（log 曲线无上限；f(S) 站点不公开，本地按体积假设，绝对值可能偏大——只宜站内比较）',

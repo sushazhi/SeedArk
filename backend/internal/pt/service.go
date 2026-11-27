@@ -307,6 +307,36 @@ type siteBonus struct {
 // 若拿 0 去参与「取最大值」的比较，Configured 会永远停在 false —— 界面就会在
 // 已经算出 TotalPerHour 的情况下说「还没有站点配时魔口径」，而同一屏的站点分布表
 // 又是正常数字。Configured 的语义只是「有没有配」，与上限是否存在无关。
+// bonusTotalsOf 合计与「几个站能给出时魔」的唯一算法（卡片与站点分布必须同源）。
+//
+// 为什么合计要剔除一部分站：各站的时魔口径不等价。log 形态的 A 值把不公开的 f(S)
+// 按体积 GB 假设，本地复刻出的 B 会比站点页大好几倍（docs 1.6.2 有对账表）；
+// 把它们加进头条，用户拿合计去对「站点页那几个数相加」永远对不上，还会以为
+// 每一站都算错了。明细里照样逐站显示并标注，只是不参与合计。
+func bonusTotalsOf(cards []BonusSiteCard) (total float64, counted, excluded, measured int) {
+	for _, c := range cards {
+		if c.Engine == EngineMeasured {
+			measured++
+		}
+		if c.Excluded {
+			excluded++
+			continue
+		}
+		total += c.PerHour
+		counted++
+	}
+	return
+}
+
+// bonusCardExcluded 该站的时魔值是否「只列明细、不进合计」。
+//
+// 判据只有一条：公式档 + log 形态的 A 值。这类的 f(S) 站点不公开，本地按体积 GB
+// 假设算出的 A 会偏大一个数量级（docs 1.6.2 的对账表），B 也跟着偏大好几倍；
+// manual 抄录值与实测值都不受影响，照常计入。
+func bonusCardExcluded(p state.SiteProfile, engine string) bool {
+	return engine == state.BonusEngineNexusPHP && state.BonusAModelOf(p) == state.BonusAModelLog
+}
+
 func bonusCapsOf(sites map[string]siteBonus) (perHour float64, configured bool, bestSite, engine string, count int) {
 	for site, b := range sites {
 		count++
@@ -478,6 +508,9 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		sc.Engine = v.Engine
 		sc.PerHour = v.PerHour
 		sc.CapPerHour = v.CapPerHour
+		// log 形态 A 值：算得出，但绝对值不可比（f(S) 不公开、本地按体积假设），
+		// 明细保留、合计剔除。见 bonusTotalsOf。
+		sc.Excluded = bonusCardExcluded(p, v.Engine)
 		if v.Engine == EngineMeasured {
 			// 实测值不来自规则卡，所以「参数是否核对过」没有意义：它本来就是站点给的读数
 			sc.MeasuredHours = v.Hours
@@ -549,12 +582,8 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 	sort.SliceStable(measuredOnly, func(i, j int) bool { return measuredOnly[i].Site < measuredOnly[j].Site })
 	o.BonusCap.Sites = append(o.BonusCap.Sites, measuredOnly...)
 	// 合计与「几个站能给出时魔」统一在最后算：站点分布表与卡片必须同源。
-	for _, sc := range o.BonusCap.Sites {
-		o.BonusCap.TotalPerHour += sc.PerHour
-		if sc.Engine == EngineMeasured {
-			o.BonusCap.MeasuredCount++
-		}
-	}
+	o.BonusCap.TotalPerHour, o.BonusCap.TotalCount, o.BonusCap.ExcludedCount, o.BonusCap.MeasuredCount =
+		bonusTotalsOf(o.BonusCap.Sites)
 	if o.BonusCap.MeasuredCount > 0 {
 		// 有实测值也算「能给出时魔」，否则卡片会说「还没有站点配时魔口径」，
 		// 而同一屏的站点分布表正显示着数字。
