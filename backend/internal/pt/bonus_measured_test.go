@@ -225,3 +225,83 @@ func TestMeasuredBonusChainFromSnapshots(t *testing.T) {
 		t.Errorf("窗口 = %v, want 6h", v.Hours)
 	}
 }
+
+// ---------- 实测时魔的分母：采集时间 vs 登记时间 ----------
+
+// 同步比数据源刷新快，是接了 MoviePilot 之后最常见的情况：我们每 30 分钟同步一次，
+// 而 MP 一天才刷一次站点数据。刷新那一刻 Δ魔力 是一整天的，可两次登记只隔半小时。
+// 拿登记时间当分母，实测值会被放大成 24 倍；必须用数据源自己的采集时间。
+func TestMeasuredBonusUsesSourceTime(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).Unix()
+	history := []SiteSnapshot{
+		{Site: "M-Team", At: now, SourceAt: now - 3600, Bonus: 1300},
+		{Site: "M-Team", At: now - 5400, SourceAt: now - 25*3600, Bonus: 1000},
+	}
+	m := measuredBonusOfSite(history, "M-Team")
+	if !m.BySource {
+		t.Fatal("两条都带采集时间时应按采集时间做分母")
+	}
+	if floatDiff(m.Hours, 24) > 1e-9 {
+		t.Fatalf("跨度应按采集时间算成 24h，得到 %v（按登记时间会算成 1.5h）", m.Hours)
+	}
+	if want := 300.0 / 24; floatDiff(m.PerHour, want) > 1e-9 {
+		t.Fatalf("实测值 = %v，want %v（按登记时间会算成 200/h）", m.PerHour, want)
+	}
+}
+
+// 心跳写出来的点与上一条的采集时间完全相同：不能拿它当「上一秒」，
+// 否则 Δ魔力 恒为 0，实测永远显示 0/h。
+func TestMeasuredBonusSourceSkipsHeartbeatDuplicates(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).Unix()
+	history := []SiteSnapshot{
+		{Site: "A", At: now, SourceAt: now - 3600, Bonus: 1300},        // 心跳：数据没刷新
+		{Site: "A", At: now - 3600, SourceAt: now - 3600, Bonus: 1300}, // 刷新那一刻
+		{Site: "A", At: now - 2*3600, SourceAt: now - 25*3600, Bonus: 1000},
+	}
+	m := measuredBonusOfSite(history, "A")
+	if m.Reason != "" {
+		t.Fatalf("应算出值，得到 reason=%q", m.Reason)
+	}
+	if floatDiff(m.Hours, 24) > 1e-9 || floatDiff(m.PerHour, 300.0/24) > 1e-9 {
+		t.Fatalf("应跳过同采集时间的心跳点，得到 hours=%v perHour=%v", m.Hours, m.PerHour)
+	}
+}
+
+// 历史数据（或手工登记）没有采集时间：退回登记时间，口径标成非 source。
+func TestMeasuredBonusFallsBackToRegisteredTime(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).Unix()
+	history := []SiteSnapshot{
+		{Site: "A", At: now, SourceAt: now - 3600, Bonus: 1320},
+		{Site: "A", At: now - 2*3600, Bonus: 1200}, // 手工登记，没有 SourceAt
+	}
+	m := measuredBonusOfSite(history, "A")
+	if m.BySource {
+		t.Fatal("只有一条带采集时间时不能按采集时间做分母")
+	}
+	if floatDiff(m.Hours, 2) > 1e-9 || floatDiff(m.PerHour, 60) > 1e-9 {
+		t.Fatalf("应退回登记时间，得到 hours=%v perHour=%v", m.Hours, m.PerHour)
+	}
+}
+
+// 数据源刷新很密（每 10 分钟一次）时，若只取相邻两点，窗口只有几分钟，差分噪声大到
+// 只能判「不可比」——实测值反而永远出不来。取点时往前够 1 小时，口径不变、噪声变小。
+func TestMeasuredBonusWidensShortWindows(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).Unix()
+	// 收益按 60/h 线性累积：4 小时前 1000、1.5 小时前 1150、20 分钟前 1220
+	history := []SiteSnapshot{
+		{Site: "A", At: now, SourceAt: now - 1200, Bonus: 1220},
+		{Site: "A", At: now - 600, SourceAt: now - 5400, Bonus: 1150},
+		{Site: "A", At: now - 1200, SourceAt: now - 4*3600, Bonus: 1000},
+	}
+	m := measuredBonusOfSite(history, "A")
+	if m.Reason != "" {
+		t.Fatalf("应能算出值（往前够 1 小时取点），得到 reason=%q hours=%v", m.Reason, m.Hours)
+	}
+	// 最新点 20 分钟前，往前够 1 小时取到 1.5 小时前那条：窗口 1.167h，70 点 → 60/h
+	if floatDiff(m.Hours, 7.0/6) > 1e-9 {
+		t.Fatalf("窗口应放宽到 1.167 小时，得到 %v", m.Hours)
+	}
+	if floatDiff(m.PerHour, 60) > 1e-9 {
+		t.Fatalf("实测值 = %v，want 60", m.PerHour)
+	}
+}

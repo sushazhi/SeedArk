@@ -676,7 +676,7 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                   <span
                     className="shrink-0 tabular-nums text-caption2"
                     style={{ color: 'var(--color-status-seeding)' }}
-                    title={t('pt.site.bonusMeasuredHint', { hours: (d.bonusMeasuredHours ?? 0).toFixed(0) })}
+                    title={t(d.bonusMeasuredBySource ? 'pt.site.bonusMeasuredHintSource' : 'pt.site.bonusMeasuredHint', { hours: (d.bonusMeasuredHours ?? 0).toFixed(1) })}
                   >
                     {d.bonusPerHourMeasured!.toFixed(1)}/h
                   </span>

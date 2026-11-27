@@ -200,7 +200,7 @@ function bonusCapHint(bc: PTBonusCap, totalSites: number, t: (key: string, opts?
     // 必须单独一行说明窗口有多长，否则「估 47.7 / 实测 47.7」会被当成同一口径。
     if (s.engine === 'measured') {
       lines.push(
-        t('pt.card.bonusSiteMeasured', {
+        t(s.measuredBySource ? 'pt.card.bonusSiteMeasuredSource' : 'pt.card.bonusSiteMeasured', {
           site: s.site,
           est: bonusNum(s.perHour),
           hours: (s.measuredHours ?? 0).toFixed(1),
@@ -215,8 +215,12 @@ function bonusCapHint(bc: PTBonusCap, totalSites: number, t: (key: string, opts?
       cap > 0
         ? t('pt.card.bonusSiteLine', { site: s.site, est: bonusNum(s.perHour), cap: bonusNum(cap) })
         : s.engine === 'nexusphp'
-          ? // 估算档但曲线无上限（log）：不能写「抄录」，也不能编一个封顶值
-            t('pt.card.bonusSiteLineNoCapEst', { site: s.site, est: bonusNum(s.perHour) })
+          ? // 估算档但曲线无上限（log）：不能写「抄录」，也不能编一个封顶值；
+            // A 值走 log 形态的站 f(S) 不公开，绝对值偏大，单独一句提醒别拿去对账
+            t(s.aModel === 'log' ? 'pt.card.bonusSiteLineNoCapEstLog' : 'pt.card.bonusSiteLineNoCapEst', {
+              site: s.site,
+              est: bonusNum(s.perHour),
+            })
           : t('pt.card.bonusSiteLineNoCap', { site: s.site, est: bonusNum(s.perHour) })
     if (obs > 0) {
       line += ' · ' + t('pt.card.bonusSiteRecon', { obs: bonusNum(obs), local: bonusNum(local) })
@@ -247,13 +251,16 @@ function bonusNum(v: number): string {
 // 不说清，用户就会拿估算值去和站点页对账，然后以为面板算错了。
 function bonusCellTitle(s: PTSiteStat, t: (key: string, opts?: Record<string, unknown>) => string): string {
   if (s.bonusEngine === 'measured') {
-    return t('pt.sites.colBonusMeasured', { hours: (s.bonusMeasuredHours ?? 0).toFixed(1) })
+    return t(s.bonusMeasuredBySource ? 'pt.sites.colBonusMeasuredSource' : 'pt.sites.colBonusMeasured', {
+      hours: (s.bonusMeasuredHours ?? 0).toFixed(1),
+    })
   }
   if (s.bonusEngine === 'manual') return t('pt.sites.colBonusManual')
   if ((s.bonusCapPerHour ?? 0) > 0) {
     return t('pt.sites.colBonusNexus', { cap: bonusNum(s.bonusCapPerHour ?? 0) })
   }
   // log 曲线没有上限：只说明口径，不写「上限 0/h」
+  if (s.bonusAModel === 'log') return t('pt.sites.colBonusNexusNoCapLog')
   return t('pt.sites.colBonusNexusNoCap')
 }
 

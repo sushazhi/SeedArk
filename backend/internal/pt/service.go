@@ -466,7 +466,7 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		if !p.Enabled {
 			continue
 		}
-		sc := BonusSiteCard{Site: p.Name, Verified: p.RuleCheckedAt > 0}
+		sc := BonusSiteCard{Site: p.Name, Verified: p.RuleCheckedAt > 0, AModel: state.BonusAModelOf(p)}
 		if bc, ok := cc.bonus[p.Name]; ok {
 			sc.Count = bc.count
 			sc.LocalSumA = bc.sumA
@@ -481,6 +481,7 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		if v.Engine == EngineMeasured {
 			// 实测值不来自规则卡，所以「参数是否核对过」没有意义：它本来就是站点给的读数
 			sc.MeasuredHours = v.Hours
+			sc.MeasuredBySource = v.BySource
 			sc.Verified = true
 		}
 		if p.BonusASumObserved > 0 {
@@ -504,8 +505,10 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 			st.BonusPerHour = v.PerHour
 			st.BonusCapPerHour = v.CapPerHour
 			st.BonusEngine = v.Engine
+			st.BonusAModel = state.BonusAModelOf(p)
 			if v.Engine == EngineMeasured {
 				st.BonusMeasuredHours = v.Hours
+				st.BonusMeasuredBySource = v.BySource
 			}
 		} else if v.Reason != "" {
 			// 有数据源数据、但还差一步（只有一条读数/相隔太短/魔力下降）：

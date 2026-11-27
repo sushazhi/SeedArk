@@ -99,6 +99,10 @@ type SnapshotDiff struct {
 	BonusMeasuredHours float64 `json:"bonusMeasuredHours,omitempty"`
 	// BonusMeasuredOk 差分是否可信；false 时界面必须显示「不可比 + 原因」而不是 0
 	BonusMeasuredOk bool `json:"bonusMeasuredOk,omitempty"`
+	// BonusMeasuredBySource 差分分母用的是数据源采集时间（SourceAt）而不是登记时间（At）。
+	// 同步比数据源刷新快时，用登记时间当分母会把同一次刷新的一整天收益摊到半小时上，
+	// 实测值因此虚高数倍；界面靠这个标记说明「分母是哪条时间轴」。
+	BonusMeasuredBySource bool `json:"bonusMeasuredBySource,omitempty"`
 	// BonusPerHourFormula nexusphp 档本地复刻的 B（×捐赠倍数）；0 = 该站不可复刻
 	BonusPerHourFormula float64 `json:"bonusPerHourFormula,omitempty"`
 	// BonusSumA 本地复刻的 ΣA（做种中集合）；对账锚点

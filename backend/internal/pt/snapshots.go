@@ -215,6 +215,7 @@ func (s *Service) Snapshots(ctx context.Context) *SnapshotsResponse {
 		// 跨度不足 1 小时 / 魔力下降都判不可比，原因码交给同一个差分实现。
 		if m, ok := measured[site]; ok {
 			d.BonusMeasuredHours = m.Hours
+			d.BonusMeasuredBySource = m.BySource
 			if m.Reason == "" {
 				d.BonusPerHourMeasured = m.PerHour
 				d.BonusMeasuredOk = true

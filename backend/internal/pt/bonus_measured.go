@@ -44,12 +44,19 @@ const measuredMinHours = 1.0
 // measuredBonus 单站实测时魔的结论。Reason 为空串才表示有值。
 type measuredBonus struct {
 	PerHour float64
-	// Hours 最近两条带魔力读数的快照相隔的小时数（Reason=short-window/bonus-drop 时也有值，
-	// 界面要能说清「两条读数只隔了 0.4 小时」）
+	// Hours 差分跨度（小时）。Reason=short-window/bonus-drop 时也有值，
+	// 界面要能说清「两条读数只隔了 0.4 小时」
 	Hours float64
 	// Points 该站带魔力读数的快照条数（0/1/≥2），用来解释「还差几条」
 	Points int
 	Reason string
+	// BySource 分母用的是**数据源自己的采集时间**（SourceAt），不是我们登记的时间（At）。
+	//
+	// 为什么必须分开记：我们每 30 分钟同步一次，而 MoviePilot 可能一天才刷一次站点数据。
+	// 刷新的那一刻，Δ魔力 是**一整天**的，可我们两次登记只隔了 30 分钟——拿登记时间当分母，
+	// 实测值会被放大成 24 倍（24h 的收益 ÷ 1h）。按采集时间算，分母才是收益真正累积的时长。
+	// 界面据此在提示里写清「分母是采集时间差」，这是两条口径里唯一站得住的那条。
+	BySource bool
 }
 
 // measuredBonusOfSite 从该站的快照历史里取最近两条带魔力读数的快照做差分。
@@ -57,34 +64,59 @@ type measuredBonus struct {
 // 只认 Bonus>0：手工登记时没填魔力的那条不参与，避免把「没填」当成读数 0。
 // 与 Snapshots() 的 diff 用同一把尺子（同一个函数），不允许两处各写一份。
 //
+// x 轴（分母）按优先级选：
+//  1. 至少有两条快照带数据源采集时间（SourceAt）→ 用 SourceAt。它是「这份读数什么时候
+//     采的」，与我们的同步节奏无关；同一个 Δ魔力 只有除以它才是真实的每小时收益。
+//  2. 否则退回登记时间（At）——手工登记的条目只有这个时间可用，历史数据也没有 SourceAt。
+//
 // 刻意**不依赖历史数组的顺序**：内存里的快照由 add() 追加后按时间倒序裁剪，
 // 但刚加载自磁盘的文件、导入的文件都可能是任意顺序。按出现顺序取「前两条」，
 // 反序的文件会算出一个负的 Δh 和一个假的「魔力下降」。
 func measuredBonusOfSite(history []SiteSnapshot, site string) measuredBonus {
-	var cur, prev SiteSnapshot
-	var points int
+	var withSource, withAt []SiteSnapshot
 	for _, h := range history {
 		if h.Site != site || h.Bonus <= 0 {
 			continue
 		}
-		points++
-		switch {
-		case cur.At == 0 || h.At > cur.At:
-			prev, cur = cur, h
-		case prev.At == 0 || h.At > prev.At:
-			prev = h
+		withAt = append(withAt, h)
+		if h.SourceAt > 0 {
+			withSource = append(withSource, h)
 		}
 	}
-	m := measuredBonus{Points: points}
+	m := measuredBonus{Points: len(withAt)}
 	switch {
-	case points == 0:
+	case m.Points == 0:
 		m.Reason = MeasuredReasonNoBonus
 		return m
-	case points == 1:
+	case len(withSource) >= 2:
+		m.BySource = true
+		return measuredFinish(m, withSource, func(h SiteSnapshot) int64 { return h.SourceAt })
+	case m.Points == 1:
 		m.Reason = MeasuredReasonOnePoint
 		return m
 	}
-	m.Hours = float64(cur.At-prev.At) / 3600
+	return measuredFinish(m, withAt, func(h SiteSnapshot) int64 { return h.At })
+}
+
+// measuredFinish 在给定时间轴上取一对点做差分。
+//
+// 取点的两条规则：
+//  1. 最新点必须是时间轴上最新的那条；
+//  2. 另一个点优先取「至少 measuredMinHours 小时之前」的最新那条——数据源刷新很密
+//     （比如每 10 分钟一次）时，如果只取相邻两条，窗口只有 10 分钟，差分噪声大到
+//     只能判「不可比」，实测值反而永远出不来。往前够 1 小时再取，既压噪声又不改变口径：
+//     魔力是单调累积量，跨 3 小时的两点相减就是这 3 小时的平均速率。
+//     只有整段历史都不到 1 小时时，才退回「次新点」并如实报 short-window。
+//
+// 同一时刻上的重复读数（心跳写出来的、数据源没刷新的那些）一律跳过：把它们当成
+// 相邻两点，Δ魔力 恒为 0，实测值就永远是 0/h。
+func measuredFinish(m measuredBonus, list []SiteSnapshot, key func(SiteSnapshot) int64) measuredBonus {
+	cur, prev, ok := pickDiffPair(list, key)
+	if !ok {
+		m.Reason = MeasuredReasonOnePoint
+		return m
+	}
+	m.Hours = float64(key(cur)-key(prev)) / 3600
 	switch {
 	case cur.Bonus < prev.Bonus:
 		m.Reason = MeasuredReasonBonusDrop
@@ -94,6 +126,39 @@ func measuredBonusOfSite(history []SiteSnapshot, site string) measuredBonus {
 		m.PerHour = (cur.Bonus - prev.Bonus) / m.Hours
 	}
 	return m
+}
+
+// pickDiffPair 取「最新点 + 足够早的次新点」；列表顺序任意。
+func pickDiffPair(list []SiteSnapshot, key func(SiteSnapshot) int64) (cur, prev SiteSnapshot, ok bool) {
+	if len(list) == 0 {
+		return cur, prev, false
+	}
+	cur = list[0]
+	for _, h := range list[1:] {
+		if key(h) > key(cur) {
+			cur = h
+		}
+	}
+	cutoff := key(cur) - int64(measuredMinHours*3600)
+	var prevFar SiteSnapshot
+	var havePrev, haveFar bool
+	for _, h := range list {
+		t := key(h)
+		if t >= key(cur) {
+			// 与最新点同一时刻（或更晚，只可能是脏数据）：不能当「上一秒」
+			continue
+		}
+		if !havePrev || t > key(prev) {
+			prev, havePrev = h, true
+		}
+		if t <= cutoff && (!haveFar || t > key(prevFar)) {
+			prevFar, haveFar = h, true
+		}
+	}
+	if haveFar {
+		return cur, prevFar, true
+	}
+	return cur, prev, havePrev
 }
 
 // measuredBonusBySite 按站点算出实测时魔，并把同一份结论挂到它的各种写法上。
@@ -254,6 +319,8 @@ type siteBonusValue struct {
 	Reason string
 	Hours  float64
 	Points int
+	// BySource 差分分母用的是数据源采集时间而不是登记时间（见 measuredBonus.BySource）
+	BySource bool
 }
 
 // bonusForSite 单站时魔的展示值：先按站点规则的口径算，算不出再退回数据源实测。
@@ -275,7 +342,7 @@ func (s *Service) bonusForSite(p state.SiteProfile, cc *calcCtx, ix *measuredInd
 	if !has {
 		return siteBonusValue{}
 	}
-	v := siteBonusValue{Reason: m.Reason, Hours: m.Hours, Points: m.Points}
+	v := siteBonusValue{Reason: m.Reason, Hours: m.Hours, Points: m.Points, BySource: m.BySource}
 	if m.Reason == "" {
 		v.PerHour = m.PerHour
 		v.Engine = EngineMeasured

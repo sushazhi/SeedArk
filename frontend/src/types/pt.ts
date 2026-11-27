@@ -122,6 +122,10 @@ export interface PTSiteStat {
   bonusEngine?: string
   /** measured 口径的差分跨度（小时） */
   bonusMeasuredHours?: number
+  /** 这份实测值的分母取自数据源采集时间（而不是我们的登记时间） */
+  bonusMeasuredBySource?: boolean
+  /** 该站 A 值形态：log 形态下 f(S) 不公开，绝对值偏大，只宜站内比较 */
+  bonusAModel?: string
   /**
    * 接了数据源但还没算出实测值的原因码：
    * no-bonus（快照里没有魔力读数）/ one-point（只有一条读数）/
@@ -507,8 +511,15 @@ export interface PTBonusSiteCard {
   perHour: number
   /** measured 口径的差分跨度（小时） */
   measuredHours?: number
+  /** 该跨度的分母取自数据源采集时间 */
+  measuredBySource?: boolean
   /** nexusphp 理论上限 */
   capPerHour?: number
+  /**
+   * A 值形态：classic（原版 NPHP）/ log（魔改，f(S) 不公开）。
+   * log 站本地按体积 GB 假设 f，绝对值会偏大，只宜站内相对比较。
+   */
+  aModel?: string
   /** 本地复刻 ΣA（与站点的 (A = xx.x) 对账） */
   localSumA?: number
   /** 本地在做种颗数 */
@@ -653,6 +664,8 @@ export interface PTSnapshotDiff {
   bonusPerHourMeasured?: number
   /** 差分跨度（小时） */
   bonusMeasuredHours?: number
+  /** 分母是数据源采集时间而不是登记时间：同步比 MP 刷新快时只有这条口径成立 */
+  bonusMeasuredBySource?: boolean
   /** 差分是否可信（跨度 ≥1h 且魔力未下降）；false 时显示「不可比」而不是 0 */
   bonusMeasuredOk?: boolean
   /** nexusphp 档本地复刻的 B（点/小时）；0 = 该站不可复刻 */

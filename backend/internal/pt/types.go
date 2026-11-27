@@ -94,9 +94,15 @@ type BonusSiteCard struct {
 	PerHour float64 `json:"perHour"`
 	// MeasuredHours 实测口径的差分跨度（小时）；只有 Engine=measured 时有意义
 	MeasuredHours float64 `json:"measuredHours,omitempty"`
+	// MeasuredBySource 该跨度的分母取自数据源采集时间（而不是我们的登记时间）
+	MeasuredBySource bool `json:"measuredBySource,omitempty"`
 	// CapPerHour nexusphp 的理论上限（B0 + perseeding×maxseeding）；manual 与 log 曲线
 	// 都没有上限语义（log 的 B 跟着 A 一直涨），此时为 0，界面只写「估 X/h」
 	CapPerHour float64 `json:"capPerHour,omitempty"`
+	// AModel 该站 A 值的形态（classic / log）；log 形态的 f(S) 站点不公开，
+	// 本地按体积 GB 假设算出的 A 会偏大一个数量级，B 也跟着偏大——界面必须提醒
+	// 「绝对值只宜站内比较」，否则用户拿它去对站点页会以为面板算错了。
+	AModel string `json:"aModel,omitempty"`
 	// LocalSumA / Count 本地复刻的 ΣA 与「正在做种」颗数——与站点的 (A = xx.x) 对账
 	LocalSumA float64 `json:"localSumA,omitempty"`
 	Count     int     `json:"count,omitempty"`
@@ -266,6 +272,13 @@ type SiteStat struct {
 	// BonusMeasuredHours 实测口径（BonusEngine=measured）的差分跨度（小时）。
 	// 同一列在「本地复刻」与「数据源实测」两种口径下含义不同，界面必须标出来。
 	BonusMeasuredHours float64 `json:"bonusMeasuredHours,omitempty"`
+	// BonusMeasuredBySource 这份实测值的分母是数据源采集时间（而不是我们的登记时间）。
+	// 同步比 MP 刷新快时，拿登记时间当分母会把同一批收益除以一个短得多的小时数，
+	// 实测值虚高数倍——界面要在悬停里说清分母取自哪条时间轴。
+	BonusMeasuredBySource bool `json:"bonusMeasuredBySource,omitempty"`
+	// BonusAModel 该站 A 值形态（classic / log）。log 形态下 f(S) 不公开、本地按体积假设，
+	// 绝对值偏大；同一列在两种形态下的可信度不同，界面要能说清。
+	BonusAModel string `json:"bonusAModel,omitempty"`
 	// BonusPendingReason 接了数据源但还算不出实测值的原因码（见 bonus_measured.go）：
 	// no-bonus / one-point / short-window / bonus-drop。空 = 没接数据源，或已经算出来了。
 	// 界面据此说「还在积累、还差一条读数」，而不是只给一个看起来像「这功能没做」的「—」。
