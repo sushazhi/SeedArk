@@ -41,6 +41,11 @@ const (
 // 两条读数挨得太近时，读数取整带来的误差会被放大成离谱的速率。
 const measuredMinHours = 1.0
 
+// measuredLongHours 登记时间轴上愿意平均的最长历史。MP 的站点数据一轮刷新才动一次，
+// 窗口越长，刷新相位带来的偏差越小（偏差 ≈ 刷新周期 ÷ 窗口）；72 小时是这个折中：
+// 再长就该怀疑站点规则变了，而不是继续把老历史平均进去。
+const measuredLongHours = 72.0
+
 // measuredBonus 单站实测时魔的结论。Reason 为空串才表示有值。
 type measuredBonus struct {
 	PerHour float64
@@ -100,65 +105,88 @@ func measuredBonusOfSite(history []SiteSnapshot, site string) measuredBonus {
 
 // measuredFinish 在给定时间轴上取一对点做差分。
 //
-// 取点的两条规则：
-//  1. 最新点必须是时间轴上最新的那条；
-//  2. 另一个点优先取「至少 measuredMinHours 小时之前」的最新那条——数据源刷新很密
-//     （比如每 10 分钟一次）时，如果只取相邻两条，窗口只有 10 分钟，差分噪声大到
-//     只能判「不可比」，实测值反而永远出不来。往前够 1 小时再取，既压噪声又不改变口径：
-//     魔力是单调累积量，跨 3 小时的两点相减就是这 3 小时的平均速率。
-//     只有整段历史都不到 1 小时时，才退回「次新点」并如实报 short-window。
+// 两条时间轴的取点策略不同，因为误差来源不同：
 //
-// 同一时刻上的重复读数（心跳写出来的、数据源没刷新的那些）一律跳过：把它们当成
-// 相邻两点，Δ魔力 恒为 0，实测值就永远是 0/h。
+//	采集时间（SourceAt）：它精确对应「这份读数是什么时候采的」。取最新一条 ≥1 小时的，
+//	  窗口尽量短，反应快且没有系统偏差。
+//	登记时间（At，历史数据/或对方没给采集时间）：只能看到「我们什么时候记的」。
+//	  MP 的缓存往往一轮刷新才动一次，短窗口会把一整天收益除以一小时（实测出过
+//	  2500/h 这种数）。魔力是单调累积量，于是拿**整段不回退的历史**平均（封顶 72 小时），
+//	  把刷新相位造成的偏差压到「刷新周期 ÷ 窗口」的量级。
+//
+// 两种情况都遵守：同一时刻的重复读数（心跳写的）只算一个点；最新一条比上一条低
+// = 期间花过（兑换/赠送），直接报 bonus-drop，不硬算。
 func measuredFinish(m measuredBonus, list []SiteSnapshot, key func(SiteSnapshot) int64) measuredBonus {
-	cur, prev, ok := pickDiffPair(list, key)
-	if !ok {
+	uniq := uniqByTime(list, key)
+	if len(uniq) < 2 {
 		m.Reason = MeasuredReasonOnePoint
 		return m
 	}
-	m.Hours = float64(key(cur)-key(prev)) / 3600
-	switch {
-	case cur.Bonus < prev.Bonus:
+	cur := uniq[len(uniq)-1]
+	prev := uniq[len(uniq)-2]
+	if cur.Bonus < prev.Bonus {
+		m.Hours = gapHours(cur, prev, key)
 		m.Reason = MeasuredReasonBonusDrop
-	case m.Hours < measuredMinHours:
-		m.Reason = MeasuredReasonShortWindow
-	default:
-		m.PerHour = (cur.Bonus - prev.Bonus) / m.Hours
+		return m
 	}
+	base := prev
+	if m.BySource {
+		for i := len(uniq) - 2; i >= 0; i-- {
+			if gapHours(cur, uniq[i], key) >= measuredMinHours {
+				base = uniq[i]
+				break
+			}
+		}
+	} else {
+		base = monotoneBase(uniq, key)
+	}
+	m.Hours = gapHours(cur, base, key)
+	if m.Hours < measuredMinHours {
+		m.Reason = MeasuredReasonShortWindow
+		return m
+	}
+	m.PerHour = (cur.Bonus - base.Bonus) / m.Hours
 	return m
 }
 
-// pickDiffPair 取「最新点 + 足够早的次新点」；列表顺序任意。
-func pickDiffPair(list []SiteSnapshot, key func(SiteSnapshot) int64) (cur, prev SiteSnapshot, ok bool) {
-	if len(list) == 0 {
-		return cur, prev, false
-	}
-	cur = list[0]
-	for _, h := range list[1:] {
-		if key(h) > key(cur) {
-			cur = h
-		}
-	}
-	cutoff := key(cur) - int64(measuredMinHours*3600)
-	var prevFar SiteSnapshot
-	var havePrev, haveFar bool
-	for _, h := range list {
-		t := key(h)
-		if t >= key(cur) {
-			// 与最新点同一时刻（或更晚，只可能是脏数据）：不能当「上一秒」
+// uniqByTime 按时间轴排序并合并同一时刻的重复读数（保留该时刻最后一条）。
+// 列表顺序任意：刚加载自磁盘或导入的文件可能不是倒序的。
+func uniqByTime(list []SiteSnapshot, key func(SiteSnapshot) int64) []SiteSnapshot {
+	sorted := make([]SiteSnapshot, len(list))
+	copy(sorted, list)
+	sort.SliceStable(sorted, func(i, j int) bool { return key(sorted[i]) < key(sorted[j]) })
+	out := make([]SiteSnapshot, 0, len(sorted))
+	for _, h := range sorted {
+		if n := len(out); n > 0 && key(out[n-1]) == key(h) {
+			out[n-1] = h
 			continue
 		}
-		if !havePrev || t > key(prev) {
-			prev, havePrev = h, true
-		}
-		if t <= cutoff && (!haveFar || t > key(prevFar)) {
-			prevFar, haveFar = h, true
-		}
+		out = append(out, h)
 	}
-	if haveFar {
-		return cur, prevFar, true
+	return out
+}
+
+// gapHours 两点在时间轴上的间隔（小时）。
+func gapHours(cur, prev SiteSnapshot, key func(SiteSnapshot) int64) float64 {
+	return float64(key(cur)-key(prev)) / 3600
+}
+
+// monotoneBase 登记时间轴上「不回退」段里最早的那一点（封顶 measuredLongHours）。
+// 遇到一次下降就停：那之前的收益已经被花掉一部分，再往前算会低估速率。
+func monotoneBase(uniq []SiteSnapshot, key func(SiteSnapshot) int64) SiteSnapshot {
+	cur := uniq[len(uniq)-1]
+	maxBack := int64(measuredLongHours * 3600)
+	base := uniq[len(uniq)-2]
+	for i := len(uniq) - 2; i >= 0; i-- {
+		if uniq[i].Bonus > uniq[i+1].Bonus {
+			break
+		}
+		if key(cur)-key(uniq[i]) > maxBack {
+			break
+		}
+		base = uniq[i]
 	}
-	return cur, prev, havePrev
+	return base
 }
 
 // measuredBonusBySite 按站点算出实测时魔，并把同一份结论挂到它的各种写法上。

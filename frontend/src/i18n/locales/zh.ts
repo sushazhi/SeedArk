@@ -1236,7 +1236,7 @@ export default {
       bonusDonorHint: '站点页面打印「Donors always get N times of bonus」时照抄 N（通常是 2）；非捐赠者留空',
       bonusASum: '页面 A 值（ΣA 对账）',
       bonusASumHint: '魔力页时魔旁边那个 `(A = xx.x)`；填了才能在站点数据页核对本地复刻的 ΣA —— 比用 B 对账灵敏：曲线项会把 A 的差压小',
-      bonusMeasuredHint: '快照差分实测：最近两次登记的魔力差 ÷ {{hours}} 小时，与公式无关的纯实测',
+      bonusMeasuredHint: '快照差分实测：近 {{hours}} 小时的魔力增量 ÷ 该跨度（与公式无关的纯实测；数据源刷新慢时按整段不回退的历史平均）',
       bonusFormulaHintScaled: '按页面 A 校准后的复刻值：本地 ΣA {{sumA}} × {{k}} = {{scaled}}，站点页 A = {{observed}}；比例取自抄录那一刻，做种集合变动会漂移',
       bonusMeasuredHintSource: '快照差分实测：分母取数据源自己的采集时间（两次采集相隔 {{hours}} 小时）——同步比 MP 刷新快时，用登记时间当分母会把一次刷新的收益摊到几十分钟上，实测值虚高数倍',
       bonusMeasuredBad: '两次登记间隔太短、或期间魔力下降（兑换/赠送过），差分不可比',
@@ -1420,7 +1420,7 @@ export default {
       colBonus: '时魔/h',
       colBonusHint: '配置了口径的站显示本地复刻的实际每小时（nexusphp=复刻 B(ΣA, 种数)×加成；manual=抄录值）；没配口径但接了 MoviePilot 数据源的站，退回两条带魔力读数的快照差分（标「测」，需相隔 ≥1 小时）；「—」= 两样都没有，不代表没有时魔',
       bonusMeasuredTag: '测',
-      colBonusMeasured: '数据源实测：最近两条带魔力读数的快照相隔 {{hours}} 小时，Δ魔力 ÷ Δ小时（不依赖公式，魔改站也成立）',
+      colBonusMeasured: '数据源实测：覆盖 {{hours}} 小时的魔力增量 ÷ 小时数（不依赖公式，魔改站也成立；期间花过就只算之后那段）',
       colBonusMeasuredSource: '数据源实测：分母是数据源采集时间（两次采集相隔 {{hours}} 小时）——MP 一天才刷一次时，用我们自己的登记时间当分母会把实测值放大数倍',
       // 接了数据源却还没出数时，说明「卡在哪一步」——否则「—」会被读成「这功能没做」
       bonusPendingNoBonus: '数据源已有快照，但没有任何一条带魔力读数（站点页面不显示魔力，或 MoviePilot 没采到）',

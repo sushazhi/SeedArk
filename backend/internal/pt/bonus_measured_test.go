@@ -305,3 +305,57 @@ func TestMeasuredBonusWidensShortWindows(t *testing.T) {
 		t.Fatalf("实测值 = %v，want 60", m.PerHour)
 	}
 }
+
+// MP 的站点数据一轮刷新才动一次：数值平一整天，然后一次跳上去。取「相邻两条」会把
+// 一整天的收益除以一小时（表格里那种 2500/h 就是这么来的）。登记时间轴上必须拿整段
+// 不回退的历史平均，偏差才被压到「刷新周期 ÷ 窗口」。
+func TestMeasuredBonusLongWindowOnRegisteredAxis(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).Unix()
+	history := []SiteSnapshot{
+		{Site: "A", At: now, Bonus: 1240},
+		{Site: "A", At: now - 3600, Bonus: 1000},
+		{Site: "A", At: now - 12*3600, Bonus: 1000},
+		{Site: "A", At: now - 30*3600, Bonus: 1000},
+	}
+	m := measuredBonusOfSite(history, "A")
+	if m.BySource {
+		t.Fatal("没有采集时间时应走登记时间轴")
+	}
+	if floatDiff(m.Hours, 30) > 1e-9 {
+		t.Fatalf("应拿整段历史平均（30 小时），得到 %v（旧口径 1 小时会算成 240/h）", m.Hours)
+	}
+	if floatDiff(m.PerHour, 8) > 1e-9 {
+		t.Fatalf("实测值 = %v，want 8（240 点 ÷ 30 小时）", m.PerHour)
+	}
+}
+
+// 期间花过一次（魔力下降）：只平均那之后的段，不把被花掉的收益算进去，
+// 也不把这次下降判成「不可比」——之后的增长仍是真实的做种收益。
+func TestMeasuredBonusResetsAfterSpend(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).Unix()
+	history := []SiteSnapshot{
+		{Site: "A", At: now, Bonus: 600},
+		{Site: "A", At: now - 10*3600, Bonus: 500}, // 兑换后回落的点
+		{Site: "A", At: now - 20*3600, Bonus: 1200},
+	}
+	m := measuredBonusOfSite(history, "A")
+	if m.Reason != "" {
+		t.Fatalf("回落之后仍有增长，应能算出值，得到 reason=%q", m.Reason)
+	}
+	if floatDiff(m.Hours, 10) > 1e-9 || floatDiff(m.PerHour, 10) > 1e-9 {
+		t.Fatalf("应只平均回落之后那段：hours=%v perHour=%v（want 10 / 10）", m.Hours, m.PerHour)
+	}
+}
+
+// 最新一条就是下降本身：差值不再是做种收益，如实报 bonus-drop。
+func TestMeasuredBonusLatestDrop(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).Unix()
+	history := []SiteSnapshot{
+		{Site: "A", At: now, Bonus: 400},
+		{Site: "A", At: now - 2*3600, Bonus: 1000},
+	}
+	m := measuredBonusOfSite(history, "A")
+	if m.Reason != MeasuredReasonBonusDrop {
+		t.Fatalf("最新一条下降应报 bonus-drop，得到 %q", m.Reason)
+	}
+}
