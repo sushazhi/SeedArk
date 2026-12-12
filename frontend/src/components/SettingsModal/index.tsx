@@ -17,6 +17,12 @@ import { AutoMoveManager } from '@/components/AutoMoveManager'
 import { McpManager } from '@/components/McpManager'
 import { SeedPolicyManager } from '@/components/SeedPolicyManager'
 import { UpdateLineInfo } from '@/components/UpdateLineInfo'
+import {
+  clearIgnoredVersion,
+  ignoreVersion,
+  ignoredVersion,
+  writeCachedCheck,
+} from '@/updatePrompt'
 import { QBFields, QBSaveBar, useQBDraft } from './QBSettings'
 import { NumInput, PaneNav, Row, ScrollArea, Section, SmallSelect } from './controls'
 import { usePlatform } from '@/platform'
@@ -220,6 +226,9 @@ function AboutSection({ transmissionVersion, framed = true }: { transmissionVers
   const [info, setInfo] = useState<UpdateCheckResult | null>(null)
   const [checking, setChecking] = useState(false)
   const [updStatus, setUpdStatus] = useState<UpdateStatus | null>(null)
+  // 忽略版本记在 updatePrompt 里（与启动弹窗共用）：被忽略的版本不再显示「发现新版本」，
+  // 但用户点「检查更新」仍能看到版本对比，并可从同一处「取消忽略」。
+  const [ignored, setIgnored] = useState(() => ignoredVersion())
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const stopPoll = () => {
@@ -234,12 +243,27 @@ function AboutSection({ transmissionVersion, framed = true }: { transmissionVers
     setChecking(true)
     setUpdStatus(null)
     try {
-      setInfo(await updateApi.check())
+      const res = await updateApi.check()
+      setInfo(res)
+      // 手动检查拿到的是最新结果，顺手刷新启动弹窗用的 24h 缓存，
+      // 免得刚在关于里点过检查、刷新页面又走一遍网络或反过来提示旧版本
+      writeCachedCheck(res)
     } catch {
       // 拦截器已提示
     } finally {
       setChecking(false)
     }
+  }
+
+  const ignoreThisVersion = () => {
+    if (!info) return
+    ignoreVersion(info.latestVersion)
+    setIgnored(info.latestVersion)
+  }
+
+  const unignore = () => {
+    clearIgnoredVersion()
+    setIgnored('')
   }
 
   const startPolling = () => {
@@ -279,6 +303,9 @@ function AboutSection({ transmissionVersion, framed = true }: { transmissionVers
   const failed = !!updStatus && !updStatus.updating && updStatus.failed
   // 本次检查前服务端已下载好更新包：无需再点一键更新，直接下载
   const readyWithoutInstall = !!info?.downloadReady && !updStatus
+  // 有新版本但用户已经「忽略」：徽标改为已忽略，不再催更新，只留一个恢复入口
+  const thisVersionIgnored = !!info?.hasUpdate && ignored !== '' && ignored === info.latestVersion
+  const showUpdate = !!info?.hasUpdate && !thisVersionIgnored
 
   const body = (
     <>
@@ -302,17 +329,27 @@ function AboutSection({ transmissionVersion, framed = true }: { transmissionVers
       {info && (
         <div className="rounded-lg glass-section p-3 space-y-2">
           <div className="flex items-center gap-2 flex-wrap">
-            {info.hasUpdate ? (
+            {showUpdate ? (
               <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">{t('session.newVersionFound')}</Badge>
+            ) : thisVersionIgnored ? (
+              <Badge className="bg-gray-100 text-gray-600 dark:bg-gray-800/60 dark:text-gray-300">{t('session.versionIgnored')}</Badge>
             ) : (
               <Badge className="bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">{t('session.alreadyLatest')}</Badge>
             )}
             <span className="text-footnote">v{info.currentVersion} → v{info.latestVersion} ({info.arch})</span>
           </div>
-          {info.hasUpdate && info.changelog && (
+          {showUpdate && info.changelog && (
             <div className="max-h-28 overflow-y-auto whitespace-pre-line text-caption1 text-gray-600 dark:text-gray-400">{info.changelog}</div>
           )}
-          {info.hasUpdate && (
+          {thisVersionIgnored && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-caption1 text-gray-400">{t('session.versionIgnoredHint')}</span>
+              <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={unignore}>
+                {t('session.unignoreVersion')}
+              </Button>
+            </div>
+          )}
+          {showUpdate && (
             <div className="space-y-2">
               {downloading && (
                 <div>
@@ -347,6 +384,10 @@ function AboutSection({ transmissionVersion, framed = true }: { transmissionVers
                       <a href={info.releaseUrl} target="_blank" rel="noreferrer">{t('session.viewRelease')}</a>
                     </Button>
                   )}
+                  {/* 与启动弹窗同一个「忽略此版本」：记下后启动时不再弹窗提醒 */}
+                  <Button size="sm" variant="ghost" className="h-8 text-footnote" onClick={ignoreThisVersion}>
+                    {t('session.ignoreVersion')}
+                  </Button>
                 </div>
               ) : null}
             </div>

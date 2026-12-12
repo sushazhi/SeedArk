@@ -13,48 +13,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DAY_MS,
+  ignoreVersion as persistIgnoredVersion,
+  isIgnoredVersion,
+  isSnoozed,
+  readCachedCheck,
+  snoozePrompt,
+  writeCachedCheck,
+} from '@/updatePrompt'
 
 // 打开 UI 自动检查应用更新并弹窗提醒。仅宿主提供 app.update 能力（fnOS）时生效。
 // 行为对齐参考实现：页面加载稍后自动查一次；结果 24h 缓存；「忽略此版本」持久化；
 // 关闭（稍后 / 右上 × / Esc / 遮罩）后 24h 内不再弹。
-const DAY_MS = 24 * 60 * 60 * 1000
+// 记忆读写统一走 @/updatePrompt，与设置 → 关于面板共享，避免两处结论打架。
 const CHECK_DELAY_MS = 1500
-const CACHE_KEY = 'tm_update_cache'
-const IGNORED_KEY = 'tm_update_ignored'
-const CLOSED_KEY = 'tm_update_closed_at'
-
-function lsGet(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-function lsSet(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value)
-  } catch {
-    // 无痕模式等场景下存不下，仅影响防打扰记忆，不阻断提醒
-  }
-}
-
-interface CachedCheck {
-  timestamp: number
-  data: UpdateCheckResult
-}
-
-function readCache(): CachedCheck | null {
-  const raw = lsGet(CACHE_KEY)
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw) as CachedCheck
-    if (parsed && typeof parsed.timestamp === 'number' && parsed.data) return parsed
-    return null
-  } catch {
-    return null
-  }
-}
 
 // 后台静默检查：直接走 client 而非 request()，失败不弹错误 toast（自动检查不该打扰用户）。
 async function silentCheck(): Promise<UpdateCheckResult | null> {
@@ -88,19 +61,18 @@ export function AppUpdatePrompt() {
     let cancelled = false
 
     const run = async () => {
-      const closedAt = Number(lsGet(CLOSED_KEY) || 0)
-      if (closedAt && Date.now() - closedAt < DAY_MS) return
+      if (isSnoozed()) return
 
       let result: UpdateCheckResult | null = null
-      const cached = readCache()
+      const cached = readCachedCheck<UpdateCheckResult>()
       if (cached && Date.now() - cached.timestamp < DAY_MS) {
         result = cached.data
       } else {
         result = await silentCheck()
-        if (result) lsSet(CACHE_KEY, JSON.stringify({ timestamp: Date.now(), data: result } satisfies CachedCheck))
+        if (result) writeCachedCheck(result)
       }
       if (cancelled || !result || !result.hasUpdate) return
-      if (result.latestVersion === lsGet(IGNORED_KEY)) return
+      if (isIgnoredVersion(result.latestVersion)) return
       setInfo(result)
       setOpen(true)
     }
@@ -148,13 +120,13 @@ export function AppUpdatePrompt() {
 
   // 「稍后」/右上 ×/Esc/遮罩：记录关闭时间，24h 内不再弹
   const snooze = () => {
-    lsSet(CLOSED_KEY, String(Date.now()))
+    snoozePrompt()
     stopPoll()
     setOpen(false)
   }
 
-  const ignoreVersion = () => {
-    if (info) lsSet(IGNORED_KEY, info.latestVersion)
+  const ignoreThisVersion = () => {
+    if (info) persistIgnoredVersion(info.latestVersion)
     stopPoll()
     setOpen(false)
   }
@@ -216,7 +188,7 @@ export function AppUpdatePrompt() {
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button variant="ghost" size="sm" className="h-8 text-footnote" onClick={ignoreVersion}>
+            <Button variant="ghost" size="sm" className="h-8 text-footnote" onClick={ignoreThisVersion}>
               {t('session.ignoreVersion')}
             </Button>
             <Button variant="outline" size="sm" className="h-8 text-footnote" onClick={snooze}>
