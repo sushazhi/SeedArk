@@ -111,27 +111,112 @@ func currentAppVersion() string {
 	return defaultAppVersion
 }
 
-// compareAppVersion 语义化版本比较：latest 更新返回 1，相同 0，更旧 -1
-func compareAppVersion(current, latest string) int {
-	parse := func(v string) []int {
-		parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
-		out := make([]int, len(parts))
-		for i, p := range parts {
-			n, _ := strconv.Atoi(p)
-			out[i] = n
+// appVersionParts 把 fnOS 上的版本字符串拆成可比较的结构。
+//
+// 项目历史上用过三种写法，fnOS 对它们的比较规则并不相同（README「版本号规则」有真机实测）：
+//
+//	4.1.4-1      三段 + "-N" 修订号   —— 当前形态，fnpack 1.3.x 原生支持
+//	4.1.4.0      四段点分             —— 早期发布过的形态，仍存在于已安装设备上
+//	4.1.4.1.9    五段点分             —— 更早的历史形态
+//
+// 关键：fnOS 把 "-N" 当成三段之后的独立修订位，而四段/五段写法的第 4 段属于
+// 点分版本段本身。实测「已装 4.1.4.1.9 -> 候选 4.1.4-2」判定为不可升级，
+// 证明两者的第 4 段不在同一比较轴上。
+//
+// 因此这里保留两条信息：三段点分版本段 segs，以及可选的 -N 修订号 rev。
+type appVersionParts struct {
+	segs    []int // 点分版本段，至少 3 段
+	rev     int   // "-N" 修订号
+	hasRev  bool  // 是否显式带 -N
+	dotted4 bool  // 是否是 4 段及以上的点分写法
+}
+
+func parseAppVersion(v string) appVersionParts {
+	s := strings.TrimSpace(v)
+	s = strings.TrimPrefix(s, "v")
+	s = strings.TrimPrefix(s, "V")
+
+	var p appVersionParts
+	if i := strings.Index(s, "-"); i >= 0 {
+		tail := strings.TrimSpace(s[i+1:])
+		s = s[:i]
+		if j := strings.Index(tail, "."); j >= 0 {
+			tail = tail[:j]
 		}
-		return out
+		if n, err := strconv.Atoi(tail); err == nil {
+			p.rev, p.hasRev = n, true
+		}
 	}
-	a, b := parse(current), parse(latest)
-	for i := 0; i < len(a) || i < len(b); i++ {
+	for _, seg := range strings.Split(s, ".") {
+		seg = strings.TrimSpace(seg)
+		if seg == "" {
+			continue
+		}
+		n, err := strconv.Atoi(seg)
+		if err != nil {
+			break
+		}
+		p.segs = append(p.segs, n)
+	}
+	for len(p.segs) < 3 {
+		p.segs = append(p.segs, 0)
+	}
+	p.dotted4 = len(p.segs) >= 4
+	return p
+}
+
+// compareAppVersion 比较两个应用版本：latest 更新返回 1，相同 0，更旧 -1。
+//
+// 规则对齐 fnOS 应用中心实测行为（fnos-transmission README「版本号规则」）：
+//
+//  1. 先比前三段点分版本，不同即定胜负（与 -N 无关）。
+//  2. 前三段相同：
+//     a. 双方都是「三段 + -N」形态 -> 比修订号（缺失按 0）。
+//     b. 含四段及以上点分写法 -> 从第 4 段起按点分散段逐段比。
+//
+// 历史四段写法与三段 + -N 混比时落到规则 b：4.1.4.0 的第 4 段是 0，与三段写法缺省
+// 的第 4 段 0 相等，因此判为「同版本」而非更新。这条路径不做任何归一化——存量
+// 4.1.4.0 设备能检测到的更新是前三段更高的 4.1.5-N（见 fnos-transmission README
+// 「发版策略」）；归一化「4.1.4.0 视作 4.1.4-0」只作用于携带该代码的新构建，
+// 对停在 4.1.4.0 的存量设备既不可能生效，也不再保留。
+func compareAppVersion(current, latest string) int {
+	a, b := parseAppVersion(current), parseAppVersion(latest)
+
+	// 1) 前三段
+	for i := 0; i < 3; i++ {
+		if b.segs[i] != a.segs[i] {
+			if b.segs[i] > a.segs[i] {
+				return 1
+			}
+			return -1
+		}
+	}
+
+	// 双方都是纯 -N 形态：比修订号
+	if !a.dotted4 && !b.dotted4 {
+		switch {
+		case b.rev > a.rev:
+			return 1
+		case b.rev < a.rev:
+			return -1
+		}
+		return 0
+	}
+
+	// 含四段/五段：按点分散段逐段比较
+	maxLen := len(a.segs)
+	if len(b.segs) > maxLen {
+		maxLen = len(b.segs)
+	}
+	for i := 3; i < maxLen; i++ {
 		var x, y int
-		if i < len(a) {
-			x = a[i]
+		if i < len(a.segs) {
+			x = a.segs[i]
 		}
-		if i < len(b) {
-			y = b[i]
+		if i < len(b.segs) {
+			y = b.segs[i]
 		}
-		if x != y {
+		if y != x {
 			if y > x {
 				return 1
 			}
