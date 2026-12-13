@@ -56,6 +56,8 @@ export function useWebSocket() {
     let retries = 0
     let closed = false
     let everConnected = false
+    let fallbackInFlight = false
+    let dataRevision = 0
     // 首次成功连接前用较小上限（快速判定环境是否支持 ws），之后放宽以便后端重启后自动恢复
     const retryLimit = () => (everConnected ? MAX_WS_RETRIES_AFTER_SUCCESS : MAX_WS_RETRIES)
 
@@ -63,24 +65,40 @@ export function useWebSocket() {
 
     // REST 兜底拉取全量种子
     const fetchFallback = async () => {
+      if (closed || document.hidden || fallbackInFlight) return
+      fallbackInFlight = true
+      const revisionAtStart = dataRevision
       try {
         const list = await torrentApi.list()
-        useAppStore.getState().setTorrents(list)
+        // 请求期间只要收到过 WS 数据，REST 响应就可能已经过期，不能反向覆盖新状态。
+        if (!closed && !document.hidden && revisionAtStart === dataRevision) {
+          useAppStore.getState().setTorrents(list)
+        }
       } catch {
         // 忽略：等待下一次兜底或 ws 恢复
+      } finally {
+        fallbackInFlight = false
       }
     }
 
     const stopPolling = () => {
-      if (pollTimer) {
-        window.clearInterval(pollTimer)
+      if (pollTimer !== null) {
+        window.clearTimeout(pollTimer)
         pollTimer = null
       }
     }
+    // 使用递归 setTimeout：下一次请求在本次完成后才排队，避免慢接口导致请求重叠。
+    const schedulePolling = () => {
+      if (closed || document.hidden || pollTimer !== null) return
+      pollTimer = window.setTimeout(() => {
+        pollTimer = null
+        void fetchFallback().finally(schedulePolling)
+      }, fallbackPollMs())
+    }
     const startPolling = () => {
       stopPolling()
-      void fetchFallback()
-      pollTimer = window.setInterval(() => void fetchFallback(), fallbackPollMs())
+      if (closed || document.hidden) return
+      void fetchFallback().finally(schedulePolling)
     }
 
     // connectSeq 递增序号：connect 改为异步（先换票）后，
@@ -142,9 +160,11 @@ export function useWebSocket() {
           // data 必须是数组：异常负载缺 data 时直接写入会把 torrents 置为
           // undefined，下游 .length 访问导致整站白屏
           if ((msg.type === 'full' || msg.type === 'update') && Array.isArray(msg.data)) {
+            dataRevision++
             useAppStore.getState().setTorrents(msg.data)
           } else if (msg.type === 'diff') {
             // 增量推送：仅合并变化的种子；断线重连后服务端会补发全量快照，无需在此兜底
+            dataRevision++
             useAppStore.getState().applyTorrentDiff({
               added: Array.isArray(msg.added) ? msg.added : [],
               updated: Array.isArray(msg.updated) ? msg.updated : [],
@@ -159,8 +179,10 @@ export function useWebSocket() {
         if (closed) return
         setStatus('disconnected')
         store.setWsStatus('disconnected')
-        startPolling() // ws 断开，REST 轮询兜底
         retries = Math.min(retries + 1, retryLimit())
+        // 页面隐藏期间不启动定时轮询或重连；恢复可见时由 visibilitychange 统一续接。
+        if (document.hidden) return
+        startPolling() // ws 断开，REST 轮询兜底
         retryTimer = window.setTimeout(() => void connect(), Math.min(1000 * retries, 30000))
       }
       // 不在 onerror 中手动 close（避免在连接未打开时抛 "WebSocket closed without opened"），
@@ -172,6 +194,10 @@ export function useWebSocket() {
     const handleVisibilityChange = () => {
       if (document.hidden) {
         stopPolling()
+        if (retryTimer !== null) {
+          window.clearTimeout(retryTimer)
+          retryTimer = null
+        }
         return
       }
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return

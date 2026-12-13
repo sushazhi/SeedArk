@@ -630,7 +630,7 @@ func TestMPSnapshotFromSourceTime(t *testing.T) {
 		{"毫秒级数字", map[string]any{"site": "A", "upload": 1, "update_at": float64((now - 7200) * 1000)}, now - 7200},
 		{"字符串秒级", map[string]any{"site": "A", "upload": 1, "updatedAt": strconv.FormatInt(now-60, 10)}, now - 60},
 		{"页面式日期串", map[string]any{"site": "A", "upload": 1, "last_update": "2026-11-22 08:30:00"}, local("2026-11-22 08:30:00")},
-		{"RFC3339", map[string]any{"site": "A", "upload": 1, "data_time": "2026-11-22T08:30:00+08:00"}, local("2026-11-22 08:30:00")},
+		{"RFC3339", map[string]any{"site": "A", "upload": 1, "data_time": "2026-11-22T08:30:00+08:00"}, func() int64 { parsed, _ := time.Parse(time.RFC3339, "2026-11-22T08:30:00+08:00"); return parsed.Unix() }()},
 		// 未来时间会被「数据年龄」算成负数，必须当成未知而不是采信
 		{"未来时间不采信", map[string]any{"site": "A", "upload": 1, "updated_at": float64(now + 86400)}, 0},
 		{"对方没给这个字段", map[string]any{"site": "A", "upload": 1}, 0},

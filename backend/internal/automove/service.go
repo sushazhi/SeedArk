@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
-	"time"
+		"time"
 
 	"github.com/sushazhi/seedark/backend/internal/rpc"
 	"github.com/sushazhi/seedark/backend/internal/state"
@@ -15,11 +15,14 @@ import (
 type Service struct {
 	manager *rpc.Manager
 	store   *state.Store
+
+	// tickSem 防止并发 Tick，并允许等待者响应 Context 取消。
+	tickSem chan struct{}
 }
 
 // New 创建自动文件管理服务
 func New(manager *rpc.Manager, store *state.Store) *Service {
-	return &Service{manager: manager, store: store}
+	return &Service{manager: manager, store: store, tickSem: make(chan struct{}, 1)}
 }
 
 // Run 后台循环
@@ -37,8 +40,34 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+
+// acquireTick waits for the single Tick slot or returns when the caller is cancelled.
+func (s *Service) acquireTick(ctx context.Context) error {
+	select {
+	case s.tickSem <- struct{}{}:
+		// Prefer cancellation if it raced with acquiring the slot.
+		if err := ctx.Err(); err != nil {
+			<-s.tickSem
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// releaseTick releases the Tick slot acquired by acquireTick.
+func (s *Service) releaseTick() {
+	<-s.tickSem
+}
+
 // Tick 执行一轮规则匹配
 func (s *Service) Tick(ctx context.Context) error {
+	if err := s.acquireTick(ctx); err != nil {
+		return err
+	}
+	defer s.releaseTick()
+
 	st := s.store.Get()
 	rules := st.AutoMoveRules
 	hasEnabled := false

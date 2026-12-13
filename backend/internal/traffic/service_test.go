@@ -104,7 +104,7 @@ func TestHistoryIsContinuous(t *testing.T) {
 	svc.local.record(now, []*models.Torrent{torrent("a", 0, 0)})
 	svc.local.record(now.Add(time.Minute), []*models.Torrent{torrent("a", 1234, 4321)})
 
-	snap, err := svc.History("24h")
+	snap, err := svc.local.history("24h", now.Add(2*time.Minute))
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestPersistRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新打开: %v", err)
 	}
-	snap, err := again.History("24h")
+	snap, err := again.local.history("24h", now.Add(2*time.Minute))
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}

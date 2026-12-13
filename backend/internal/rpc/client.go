@@ -31,11 +31,23 @@ type Client struct {
 	listMu     sync.Mutex // 保护列表缓存
 	listCache  []*Torrent // 列表缓存（共享只读，调用方不得修改元素）
 	listCached time.Time
+	listFlight *torrentListFlight
 
 	// 版本兼容层缓存（用法见 RPCVersionAtLeast）：
 	// rpc-version 在服务器运行期间不变，首次查询后缓存，供新版本字段/方法做版本门卫
 	compatMu   sync.Mutex
 	rpcVersion int64
+}
+
+// torrentListFlight 合并同一客户端上重叠的列表刷新请求。
+type torrentListFlight struct {
+	done  chan struct{}
+	list  []*Torrent
+	err   error
+	fetch func(context.Context) ([]*Torrent, error)
+	force   bool
+	waiters int // 由 listMu 保护，记录正在等待该 flight 的调用数
+	next    *torrentListFlight // 当前刷新完成后需要执行的合并强制刷新
 }
 
 // listCacheTTL 列表缓存有效期。590+ 种子时 Transmission 全量响应约 5s，
@@ -164,35 +176,120 @@ func (c *Client) GetTorrentsFresh(ctx context.Context) ([]*Torrent, error) {
 }
 
 func (c *Client) getTorrents(ctx context.Context, force bool) ([]*Torrent, error) {
+	return c.getTorrentsWithFetch(ctx, force, c.fetchTorrentList)
+}
+
+// getTorrentsWithFetch 把并发协调与实际 RPC 分开，便于测试取消和强制刷新时序。
+func (c *Client) getTorrentsWithFetch(
+	ctx context.Context,
+	force bool,
+	fetch func(context.Context) ([]*Torrent, error),
+) ([]*Torrent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	c.listMu.Lock()
 	if !force && c.listCache != nil && time.Since(c.listCached) < listCacheTTL {
 		out := c.listCache
 		c.listMu.Unlock()
 		return out, nil
 	}
+
+	if flight := c.listFlight; flight != nil {
+		target := flight
+		if force && !flight.force {
+			// 普通刷新可能早于写操作；Fresh 必须排在它之后执行。
+			// 多个调用共享同一个 next，避免旧刷新结束后逐个补发 RPC。
+			if flight.next == nil {
+				flight.next = &torrentListFlight{
+					done:  make(chan struct{}),
+					fetch: fetch,
+					force: true,
+				}
+			}
+			target = flight.next
+		}
+		target.waiters++
+		c.listMu.Unlock()
+
+		select {
+		case <-ctx.Done():
+			c.listMu.Lock()
+			target.waiters--
+			c.listMu.Unlock()
+			return nil, ctx.Err()
+		case <-target.done:
+			c.listMu.Lock()
+			target.waiters--
+			c.listMu.Unlock()
+			return target.list, target.err
+		}
+	}
+
+	flight := &torrentListFlight{
+		done:  make(chan struct{}),
+		fetch: fetch,
+		force: force,
+	}
+	c.listFlight = flight
 	c.listMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
+	c.runTorrentListFlight(flight)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-flight.done:
+		return flight.list, flight.err
+	}
+}
+
+// runTorrentListFlight 执行共享刷新，并在完成后启动已合并排队的 Fresh 请求。
+func (c *Client) runTorrentListFlight(flight *torrentListFlight) {
+	go func() {
+		// 刷新属于 Client 的共享工作，不绑定 leader 的 HTTP/WS 请求生命周期。
+		// 所有调用者均可独立取消等待；实际 RPC 仍有硬性 10 秒上限。
+		requestCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		list, err := flight.fetch(requestCtx)
+		cancel()
+
+		c.listMu.Lock()
+		flight.list = list
+		flight.err = err
+		if err == nil {
+			c.listCache = list
+			c.listCached = time.Now()
+		}
+		next := flight.next
+		if c.listFlight == flight {
+			c.listFlight = next
+		}
+		close(flight.done)
+		c.listMu.Unlock()
+
+		if next != nil {
+			c.runTorrentListFlight(next)
+		}
+	}()
+}
+
+// fetchTorrentList 执行一次 Transmission 列表 RPC 及增强字段合并。
+func (c *Client) fetchTorrentList(ctx context.Context) ([]*Torrent, error) {
 	torrents, err := c.tr.TorrentGet(ctx, listTorrentFields, nil)
 	if err != nil {
 		return nil, err
 	}
 	mapped := mapTorrents(torrents)
 	// 合并库未实现的字段（groups 带宽组）。失败不阻塞列表：字段属于增强信息
-	if raw, err := c.GetTorrentRawFields(ctx, nil); err == nil {
+	if raw, rawErr := c.GetTorrentRawFields(ctx, nil); rawErr == nil {
 		for _, t := range mapped {
 			if m, ok := raw[t.ID]; ok {
 				applyRawTorrent(t, m)
 			}
 		}
 	} else {
-		slog.Debug("合并带宽组字段失败", "err", err)
+		slog.Debug("合并带宽组字段失败", "err", rawErr)
 	}
-	c.listMu.Lock()
-	c.listCache = mapped
-	c.listCached = time.Now()
-	c.listMu.Unlock()
 	return mapped, nil
 }
 

@@ -54,6 +54,7 @@ type Hub struct {
 	broadcast   chan []byte
 	// bump 唤醒拉取协程（容量 1，多次 Bump 合并为一次补拉）
 	bump chan struct{}
+	ctx  context.Context
 }
 
 // NewHub 创建 Hub（plat 提供 WebSocket 握手的同源判定策略）
@@ -66,6 +67,7 @@ func NewHub(manager *rpc.Manager, interval time.Duration, plat platform.Platform
 		unregister: make(chan *wsClient),
 		broadcast:  make(chan []byte, 16),
 		bump:       make(chan struct{}, 1),
+		ctx:        context.Background(),
 	}
 	h.pollInterval.Store(interval.Nanoseconds())
 	return h
@@ -87,13 +89,22 @@ func (h *Hub) SetPollInterval(interval time.Duration) {
 
 // Start 启动广播与唯一的拉取协程（串行拉取，避免并发请求互相覆盖）
 func (h *Hub) Start(ctx context.Context) {
-	go h.run()
+	h.ctx = ctx
+	go h.run(ctx)
 	go h.pollLoop(ctx)
 }
 
-func (h *Hub) run() {
+func (h *Hub) run(ctx context.Context) {
 	for {
 		select {
+		case <-ctx.Done():
+			for client := range h.clients {
+				delete(h.clients, client)
+				close(client.send)
+				_ = client.conn.Close()
+				h.clientCount.Add(-1)
+			}
+			return
 		case client := <-h.register:
 			h.clients[client] = struct{}{}
 			// 首个客户端接入时刷新一次数据（无客户端期间未轮询，缓存可能过期）
@@ -142,9 +153,9 @@ func (h *Hub) pollLoop(ctx context.Context) {
 		// 无客户端时跳过拉取，避免对 Transmission 无意义的高频请求；
 		// 首个客户端接入时 Bump 会唤醒这里补一次
 		if h.clientCount.Load() > 0 {
-			h.pollLocked()
+			h.pollLocked(ctx)
 		} else if !h.hasLastData() {
-			h.pollLocked() // 启动预热，保证静态首屏有数据
+			h.pollLocked(ctx) // 启动预热，保证静态首屏有数据
 		}
 		if !h.wait(ctx) {
 			return
@@ -194,8 +205,8 @@ func (h *Hub) Bump() { h.Signal() }
 //
 // 大多数轮询周期里只有极少数种子在动（做种中的列表几乎全部静止），
 // 增量报文通常只有全量的几十分之一，显著降低广播序列化与带宽开销。
-func (h *Hub) pollLocked() {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (h *Hub) pollLocked(parent context.Context) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	torrents, err := h.rpc.GetTorrentsFresh(ctx)
 	if err != nil {
@@ -285,7 +296,10 @@ func (h *Hub) pollLocked() {
 	h.curTorrents = torrents
 	h.prevByID = byID
 	h.mu.Unlock()
-	h.broadcast <- data
+	select {
+	case h.broadcast <- data:
+	case <-parent.Done():
+	}
 }
 
 // joinBodies 将各种子的 JSON 字节拼装为 JSON 数组体（含方括号）
@@ -347,14 +361,22 @@ func (h *Hub) HandleWS(c *gin.Context) {
 		return
 	}
 	client := &wsClient{conn: conn, send: make(chan []byte, maxSendBuffer)}
-	h.register <- client
+	select {
+	case h.register <- client:
+	case <-h.ctx.Done():
+		_ = conn.Close()
+		return
+	}
 	go h.writePump(client)
 	h.readPump(client)
 }
 
 func (h *Hub) readPump(client *wsClient) {
 	defer func() {
-		h.unregister <- client
+		select {
+		case h.unregister <- client:
+		case <-h.ctx.Done():
+		}
 		client.conn.Close()
 	}()
 	client.conn.SetReadLimit(4096)

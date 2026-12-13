@@ -688,7 +688,9 @@ func Load(path string) (*Store, error) {
 		ProcessedMoves:   map[string]string{},
 		ProcessedPolicy:  map[string]string{},
 	}
-	_ = s.save()
+	if err := s.save(s.data); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -738,11 +740,15 @@ func (s *Store) Get() State {
 func (st *State) clone() *State {
 	data, err := json.Marshal(st)
 	if err != nil {
-		return st
+		// State 只包含 JSON 可编码字段；编码失败意味着模型发生了不兼容变更。
+		// 绝不能返回原指针，否则调用方会绕过 Store 的锁直接修改内部状态。
+		slog.Error("复制状态失败", "err", err)
+		panic(err)
 	}
 	var cp State
 	if err := json.Unmarshal(data, &cp); err != nil {
-		return st
+		slog.Error("反序列化状态副本失败", "err", err)
+		panic(err)
 	}
 	cp.normalize()
 	return &cp
@@ -752,8 +758,16 @@ func (st *State) clone() *State {
 func (s *Store) Update(fn func(*State)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fn(s.data)
-	return s.save()
+	// 先在副本上修改并完成持久化，成功后再发布到内存。
+	// 磁盘写入失败时，内存状态保持不变，避免运行态与重启后的状态分叉。
+	next := s.data.clone()
+	fn(next)
+	next.normalize()
+	if err := s.save(next); err != nil {
+		return err
+	}
+	s.data = next
+	return nil
 }
 
 // PersistUpdate 与 Update 相同，但把落盘失败记入日志并返回 false。
@@ -767,21 +781,55 @@ func (s *Store) PersistUpdate(fn func(*State), what string) bool {
 	return true
 }
 
-func (s *Store) save() error {
-	data, err := json.MarshalIndent(s.data, "", "  ")
+func (s *Store) save(st *State) error {
+	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	if dir := filepath.Dir(s.path); dir != "" && dir != "." {
-		_ = os.MkdirAll(dir, 0o755)
-	}
-	// 原子写入：先写临时文件再改名，避免进程中断导致损坏
-	// 状态文件含服务器明文密码，权限收紧为仅属主可读写
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+
+	// 临时文件与目标文件位于同一目录，确保 Rename 在同一文件系统内原子完成。
+	// 状态文件含服务器明文密码，文件权限固定为仅属主可读写。
+	tmp, err := os.CreateTemp(dir, ".sa-state-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, s.path); err != nil {
+		return err
+	}
+
+	// Rename 后同步目录项。部分 NAS/文件系统不支持目录 Sync；
+	// 此时文件内容已原子替换，记录告警但不让内存回滚到旧版本。
+	if d, err := os.Open(dir); err == nil {
+		if err := d.Sync(); err != nil {
+			slog.Warn("同步状态目录失败，文件已替换", "dir", dir, "err", err)
+		}
+		_ = d.Close()
+	} else {
+		slog.Warn("打开状态目录以同步失败，文件已替换", "dir", dir, "err", err)
+	}
+	return nil
 }
 
 // DefaultStatePath 返回默认状态文件路径
