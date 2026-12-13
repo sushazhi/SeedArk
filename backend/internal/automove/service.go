@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sushazhi/seedark/backend/internal/rpc"
@@ -15,6 +16,9 @@ import (
 type Service struct {
 	manager *rpc.Manager
 	store   *state.Store
+
+	// tickMu 防止后台定时轮与手动触发同时移动同一颗种子。
+	tickMu sync.Mutex
 }
 
 // New 创建自动文件管理服务
@@ -39,6 +43,9 @@ func (s *Service) Run(ctx context.Context) {
 
 // Tick 执行一轮规则匹配
 func (s *Service) Tick(ctx context.Context) error {
+	s.tickMu.Lock()
+	defer s.tickMu.Unlock()
+
 	st := s.store.Get()
 	rules := st.AutoMoveRules
 	hasEnabled := false
