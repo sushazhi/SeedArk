@@ -33,6 +33,11 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+      - name: Prepare Go embed directory
+        run: |
+          mkdir -p backend/web
+          rm -rf backend/web/dist
+          cp -a frontend/dist backend/web/dist
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
