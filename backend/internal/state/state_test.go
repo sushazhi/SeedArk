@@ -53,3 +53,49 @@ func TestLoadCorruptFileKeepsPreviousBackup(t *testing.T) {
 		t.Fatalf("应另存一份带时间戳的留档: matches=%v err=%v", matches, err)
 	}
 }
+
+func TestUpdateKeepsMemoryUnchangedWhenSaveFails(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	store, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 用目录占据目标文件名，使临时文件无法 Rename 到目标路径。
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	err = store.Update(func(st *State) {
+		st.Servers = append(st.Servers, Server{Name: "should-not-commit"})
+	})
+	if err == nil {
+		t.Fatal("期望持久化失败")
+	}
+	if got := store.Get(); len(got.Servers) != 0 {
+		t.Fatalf("落盘失败后内存状态不应改变，实际 servers=%d", len(got.Servers))
+	}
+}
+
+func TestUpdatePersistsBeforePublishingMemory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(st *State) {
+		st.Servers = append(st.Servers, Server{Name: "persisted"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Get(); len(got.Servers) != 1 || got.Servers[0].Name != "persisted" {
+		t.Fatalf("重载状态不符合预期: %+v", got.Servers)
+	}
+}
