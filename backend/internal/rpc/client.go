@@ -31,11 +31,19 @@ type Client struct {
 	listMu     sync.Mutex // 保护列表缓存
 	listCache  []*Torrent // 列表缓存（共享只读，调用方不得修改元素）
 	listCached time.Time
+	listFlight *torrentListFlight
 
 	// 版本兼容层缓存（用法见 RPCVersionAtLeast）：
 	// rpc-version 在服务器运行期间不变，首次查询后缓存，供新版本字段/方法做版本门卫
 	compatMu   sync.Mutex
 	rpcVersion int64
+}
+
+// torrentListFlight 合并同一客户端上重叠的列表刷新请求。
+type torrentListFlight struct {
+	done chan struct{}
+	list []*Torrent
+	err  error
 }
 
 // listCacheTTL 列表缓存有效期。590+ 种子时 Transmission 全量响应约 5s，
@@ -170,30 +178,49 @@ func (c *Client) getTorrents(ctx context.Context, force bool) ([]*Torrent, error
 		c.listMu.Unlock()
 		return out, nil
 	}
+	// 刷新进行中时复用同一结果，避免 WebSocket、REST 兜底和后台任务
+	// 在缓存过期边界同时触发多次全量 RPC。
+	if flight := c.listFlight; flight != nil {
+		c.listMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-flight.done:
+			return flight.list, flight.err
+		}
+	}
+	flight := &torrentListFlight{done: make(chan struct{})}
+	c.listFlight = flight
 	c.listMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	torrents, err := c.tr.TorrentGet(ctx, listTorrentFields, nil)
-	if err != nil {
-		return nil, err
-	}
-	mapped := mapTorrents(torrents)
-	// 合并库未实现的字段（groups 带宽组）。失败不阻塞列表：字段属于增强信息
-	if raw, err := c.GetTorrentRawFields(ctx, nil); err == nil {
-		for _, t := range mapped {
-			if m, ok := raw[t.ID]; ok {
-				applyRawTorrent(t, m)
+	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	torrents, err := c.tr.TorrentGet(requestCtx, listTorrentFields, nil)
+	if err == nil {
+		mapped := mapTorrents(torrents)
+		// 合并库未实现的字段（groups 带宽组）。失败不阻塞列表：字段属于增强信息
+		if raw, rawErr := c.GetTorrentRawFields(requestCtx, nil); rawErr == nil {
+			for _, t := range mapped {
+				if m, ok := raw[t.ID]; ok {
+					applyRawTorrent(t, m)
+				}
 			}
+		} else {
+			slog.Debug("合并带宽组字段失败", "err", rawErr)
 		}
-	} else {
-		slog.Debug("合并带宽组字段失败", "err", err)
+		flight.list = mapped
 	}
+	cancel()
+
 	c.listMu.Lock()
-	c.listCache = mapped
-	c.listCached = time.Now()
+	flight.err = err
+	if err == nil {
+		c.listCache = flight.list
+		c.listCached = time.Now()
+	}
+	c.listFlight = nil
+	close(flight.done)
 	c.listMu.Unlock()
-	return mapped, nil
+	return flight.list, flight.err
 }
 
 // applyRawTorrent 将 raw RPC 取回的库外字段合并进 Torrent
