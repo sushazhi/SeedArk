@@ -981,7 +981,7 @@ interface MobileDrawerProps {
 
 export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, onOpenSettings }) => {
   const { t } = useTranslation()
-  const { can } = usePlatform()
+  const { id } = usePlatform()
   const sem = useSemanticPath()
   const filters = useAppStore((s) => s.filters)
   const setFilters = useAppStore((s) => s.setFilters)
@@ -1189,7 +1189,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
               <span className="text-white font-bold text-footnote">SA</span>
             </span>
             <span className="text-primary">SeedArk</span>
-            {can('app.update') && <span className="text-gray-400 dark:text-gray-500 font-medium text-footnote"> for fnOS</span>}
+            {id === 'fnos' && <span className="text-gray-400 dark:text-gray-500 font-medium text-footnote"> for fnOS</span>}
           </SheetTitle>
         </SheetHeader>
 

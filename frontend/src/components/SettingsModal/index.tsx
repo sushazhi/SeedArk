@@ -12,17 +12,10 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { client, request } from '@/api/client'
-import { serverApi, sessionApi, torrentApi, updateApi, type UpdateCheckResult, type UpdateStatus } from '@/api/torrent'
+import { serverApi, sessionApi, torrentApi } from '@/api/torrent'
 import { AutoMoveManager } from '@/components/AutoMoveManager'
 import { McpManager } from '@/components/McpManager'
 import { SeedPolicyManager } from '@/components/SeedPolicyManager'
-import { UpdateLineInfo } from '@/components/UpdateLineInfo'
-import {
-  clearIgnoredVersion,
-  ignoreVersion,
-  ignoredVersion,
-  writeCachedCheck,
-} from '@/updatePrompt'
 import { QBFields, QBSaveBar, useQBDraft } from './QBSettings'
 import { NumInput, PaneNav, Row, ScrollArea, Section, SmallSelect } from './controls'
 import { usePlatform } from '@/platform'
@@ -209,11 +202,10 @@ function DirInput({ field, session, onCommit, 'aria-label': ariaLabel }: {
   )
 }
 
-// ========== 关于与检查更新 ==========
-// 检查更新依赖宿主的 app.update 能力（后端也只在对应平台注册 /api/update 路由）
+// ========== 关于 ==========
+// 应用更新统一由 fnOS 应用中心分发：界面不再内置检查更新 / 一键更新 / fpk 下载。
 // 问题反馈渠道：界面（本仓库，已由 Transmission-WebUI-for-fnOS 更名为 SeedArk）
-// 与飞牛应用分发（fpk 下载）分属两个 GitHub 仓库，
-// 与后端 fnos 平台的 updateRepo（sushazhi/fnos-transmission）保持一致
+// 与飞牛应用分发（fpk 下载）分属两个 GitHub 仓库。
 const UI_REPO_ISSUES = 'https://github.com/sushazhi/seedark/issues'
 const FPK_REPO_ISSUES = 'https://github.com/sushazhi/fnos-transmission/issues'
 
@@ -221,179 +213,23 @@ const FPK_REPO_ISSUES = 'https://github.com/sushazhi/fnos-transmission/issues'
 // 再套一层同名可折叠卡片就是"点进去又套了一层"
 function AboutSection({ transmissionVersion, framed = true }: { transmissionVersion?: string; framed?: boolean }) {
   const { t } = useTranslation()
-  const { can } = usePlatform()
-  const canUpdate = can('app.update')
-  const [info, setInfo] = useState<UpdateCheckResult | null>(null)
-  const [checking, setChecking] = useState(false)
-  const [updStatus, setUpdStatus] = useState<UpdateStatus | null>(null)
-  // 忽略版本记在 updatePrompt 里（与启动弹窗共用）：被忽略的版本不再显示「发现新版本」，
-  // 但用户点「检查更新」仍能看到版本对比，并可从同一处「取消忽略」。
-  const [ignored, setIgnored] = useState(() => ignoredVersion())
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  const stopPoll = () => {
-    if (timer.current) {
-      clearInterval(timer.current)
-      timer.current = null
-    }
-  }
-  useEffect(() => stopPoll, [])
-
-  const check = async () => {
-    setChecking(true)
-    setUpdStatus(null)
-    try {
-      const res = await updateApi.check()
-      setInfo(res)
-      // 手动检查拿到的是最新结果，顺手刷新启动弹窗用的 24h 缓存，
-      // 免得刚在关于里点过检查、刷新页面又走一遍网络或反过来提示旧版本
-      writeCachedCheck(res)
-    } catch {
-      // 拦截器已提示
-    } finally {
-      setChecking(false)
-    }
-  }
-
-  const ignoreThisVersion = () => {
-    if (!info) return
-    ignoreVersion(info.latestVersion)
-    setIgnored(info.latestVersion)
-  }
-
-  const unignore = () => {
-    clearIgnoredVersion()
-    setIgnored('')
-  }
-
-  const startPolling = () => {
-    stopPoll()
-    timer.current = setInterval(async () => {
-      try {
-        const s = await updateApi.status()
-        setUpdStatus(s)
-        if (!s.updating) stopPoll()
-      } catch {
-        // 单次轮询失败不中断整体进度跟踪
-      }
-    }, 2000)
-  }
-
-  const install = async () => {
-    try {
-      await updateApi.install()
-      setUpdStatus({ updating: true, failed: false, progress: 0, message: '', latestVersion: info?.latestVersion ?? '', fpkFilename: '' })
-      startPolling()
-    } catch {
-      // 拦截器已提示
-    }
-  }
-
-  // 下载 fpk 给应用中心手动安装：走 updateApi 以便带上鉴权头
-  const downloadFpk = async () => {
-    try {
-      await updateApi.download(updStatus?.fpkFilename)
-    } catch {
-      // 拦截器已提示
-    }
-  }
-
-  const downloading = !!updStatus?.updating
-  const done = !!updStatus && !updStatus.updating && updStatus.progress >= 100
-  const failed = !!updStatus && !updStatus.updating && updStatus.failed
-  // 本次检查前服务端已下载好更新包：无需再点一键更新，直接下载
-  const readyWithoutInstall = !!info?.downloadReady && !updStatus
-  // 有新版本但用户已经「忽略」：徽标改为已忽略，不再催更新，只留一个恢复入口
-  const thisVersionIgnored = !!info?.hasUpdate && ignored !== '' && ignored === info.latestVersion
-  const showUpdate = !!info?.hasUpdate && !thisVersionIgnored
+  const { id } = usePlatform()
+  // 平台标识只用于展示：跑在飞牛壳内才挂「for fnOS」与 fpk 分发渠道
+  const hosted = id === 'fnos'
 
   const body = (
     <>
-      {/* 产品与版本：标题行右侧放检查更新，版本号与说明作为次要信息收进 hint */}
+      {/* 产品与版本：更新交给 fnOS 应用中心，这里只留版本信息 */}
       <div className="flex items-center justify-between gap-3 py-1.5">
         <div className="min-w-0">
           <span className="text-body text-gray-600 dark:text-gray-300">
-            SeedArk{canUpdate ? ' for fnOS' : ''}
+            SeedArk{hosted ? ' for fnOS' : ''}
           </span>
-          <p className="text-caption1 text-gray-400 mt-0.5">
-            {transmissionVersion ? `Transmission ${transmissionVersion}` : t('session.checkUpdateHint')}
-          </p>
+          {transmissionVersion && (
+            <p className="text-caption1 text-gray-400 mt-0.5">{`Transmission ${transmissionVersion}`}</p>
+          )}
         </div>
-        {canUpdate && (
-          <Button size="sm" variant="outline" className="h-8 text-footnote shrink-0" disabled={checking || downloading} onClick={() => void check()}>
-            {checking ? t('common.loading') : t('session.checkUpdate')}
-          </Button>
-        )}
       </div>
-      {canUpdate && transmissionVersion && <p className="text-caption1 text-gray-400">{t('session.checkUpdateHint')}</p>}
-      {info && (
-        <div className="rounded-lg glass-section p-3 space-y-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            {showUpdate ? (
-              <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">{t('session.newVersionFound')}</Badge>
-            ) : thisVersionIgnored ? (
-              <Badge className="bg-gray-100 text-gray-600 dark:bg-gray-800/60 dark:text-gray-300">{t('session.versionIgnored')}</Badge>
-            ) : (
-              <Badge className="bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">{t('session.alreadyLatest')}</Badge>
-            )}
-            <span className="text-footnote">v{info.currentVersion} → v{info.latestVersion} ({info.arch})</span>
-          </div>
-          {showUpdate && info.changelog && (
-            <div className="max-h-28 overflow-y-auto whitespace-pre-line text-caption1 text-gray-600 dark:text-gray-400">{info.changelog}</div>
-          )}
-          {thisVersionIgnored && (
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-caption1 text-gray-400">{t('session.versionIgnoredHint')}</span>
-              <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={unignore}>
-                {t('session.unignoreVersion')}
-              </Button>
-            </div>
-          )}
-          {showUpdate && (
-            <div className="space-y-2">
-              {downloading && (
-                <div>
-                  <div className="h-1.5 rounded-full bg-gray-200/80 dark:bg-gray-700/60 overflow-hidden">
-                    <div className="h-full bg-primary transition-all" style={{ width: `${updStatus?.progress ?? 0}%` }} />
-                  </div>
-                  <p className="mt-1 text-footnote">{updStatus?.progress ?? 0}% · {updStatus?.message}</p>
-                  {/* 线路：直连 GitHub 还是加速源 N/M（host），完成后另附各线路体积 */}
-                  <div className="mt-1">
-                    <UpdateLineInfo status={updStatus} />
-                  </div>
-                </div>
-              )}
-              {failed && <p className="text-red-500 text-footnote">{updStatus?.message || t('session.updateFailed')}</p>}
-              {failed && <UpdateLineInfo status={updStatus} />}
-              {done || readyWithoutInstall ? (
-                <div className="space-y-1">
-                  {/* 完成后仍要能看到本次线路，否则线路信息只在下载过程中可见 */}
-                  <UpdateLineInfo status={updStatus} />
-                  <Button size="sm" className="h-8 text-footnote" onClick={() => void downloadFpk()}>
-                    {t('session.downloadFpk')}
-                  </Button>
-                  <p className="text-caption1 text-gray-400">{t('session.fpkInstallHint')}</p>
-                </div>
-              ) : info.fpkUrl ? (
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button size="sm" className="h-8 text-footnote" disabled={downloading || checking} onClick={() => void install()}>
-                    {downloading ? t('session.updating') : t('session.updateNow')}
-                  </Button>
-                  {info.releaseUrl && (
-                    <Button asChild size="sm" variant="outline" className="h-8 text-footnote">
-                      <a href={info.releaseUrl} target="_blank" rel="noreferrer">{t('session.viewRelease')}</a>
-                    </Button>
-                  )}
-                  {/* 与启动弹窗同一个「忽略此版本」：记下后启动时不再弹窗提醒 */}
-                  <Button size="sm" variant="ghost" className="h-8 text-footnote" onClick={ignoreThisVersion}>
-                    {t('session.ignoreVersion')}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* 问题反馈：界面与飞牛应用分属两处仓库，按问题类型引导到对应的 Issue 区 */}
       <div className="rounded-lg glass-section p-3 space-y-2">
@@ -401,11 +237,11 @@ function AboutSection({ transmissionVersion, framed = true }: { transmissionVers
           <Bug className="w-3.5 h-3.5 text-primary" />
           {t('session.feedback')}
         </div>
-        <p className="text-caption1 text-gray-400">{t(canUpdate ? 'session.feedbackHint' : 'session.feedbackHintUi')}</p>
+        <p className="text-caption1 text-gray-400">{t(hosted ? 'session.feedbackHint' : 'session.feedbackHintUi')}</p>
         <div className="space-y-1.5">
           <FeedbackLink href={UI_REPO_ISSUES} label={t('session.feedbackUi')} />
-          {/* fpk 安装/更新仅在飞牛环境存在，渠道行随之显隐 */}
-          {canUpdate && <FeedbackLink href={FPK_REPO_ISSUES} label={t('session.feedbackFpk')} />}
+          {/* fpk 安装渠道仅在飞牛环境存在，渠道行随之显隐 */}
+          {hosted && <FeedbackLink href={FPK_REPO_ISSUES} label={t('session.feedbackFpk')} />}
         </div>
       </div>
     </>

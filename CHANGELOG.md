@@ -79,6 +79,7 @@
 ### 移除
 
 - **保种台移除「发种」页签**：发种资料包整条链路下线——前端填表页签、`POST /pt/publish/preview`（BBCode 预览）与 `POST /pt/publish/kit`（`bbcode.txt` / `mediainfo.txt` / `checklist.txt` 的 zip）两个接口、对应类型与演示数据一并删除；台账 / 日历 / 档案库 / 多站辅种 / 空间清理 / 站点数据 / 站点规则均不受影响
+- **应用内自更新下线**：删除 fnOS 平台的 `/api/update/check|install|status|download` 四条接口与 fpk 下载链路（`internal/platform/fnos/update.go`、`update_download.go` 及测试），前端移除启动更新弹窗、更新线路组件与「设置 → 关于」里的检查更新 / 一键更新 / 忽略此版本，宿主能力 `app.update` 一并取消；版本更新统一由 fnOS 应用中心分发，关于面板只保留版本号与问题反馈
 
 ### 修复
 
@@ -87,7 +88,6 @@
 - **演示模式一打开就白屏**：`DemoSocket` 只实现最小接口（没有 `addEventListener`），而修 WebSocket 假报错那版用到了它，演示模式下连接中卸载即抛 TypeError 打挂 `<App>`；改为只用 `onopen`
 - **保种台页签条不再被削掉上下边**：页签条加 `shrink-0`，不再被弹窗那一列 flex 压到内容高度以下（它是横向滚动容器，被压就裁自己：390×640 视口下页签只剩 77% 可见），高度缺口由下方的可滚动内容区吸收
 - **中文文案修正**：释放日历的「无法定期」改为「无法推算释放时间」、站点规则的「H&R 小时」补全为「H&R 时长（小时）」、保种契约的「再保种天数」改为「继续保种天数」、概览卡片「无效做种」与台账统一为「站点已删种」（概览告警文案同步）
-- **「忽略此版本」现在两处都算数**：启动弹窗里点过忽略后，设置 → 关于的「检查更新」不再显示「发现新版本」，改为「已忽略此版本」并给出「取消忽略」；关于面板也补上了「忽略此版本」按钮。两处记忆统一走 `frontend/src/updatePrompt.ts`（`tm_update_ignored` / `tm_update_closed_at` / `tm_update_cache`）
 
 ## [v0.1.4] - 2026-10-26
 

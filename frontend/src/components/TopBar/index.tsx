@@ -121,7 +121,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
   const language = useAppStore((s) => s.language)
   const setLanguage = useAppStore((s) => s.setLanguage)
   const actions = useTorrentActions()
-  const { can, pickFolder } = usePlatform()
+  const { can, id, pickFolder } = usePlatform()
   const revealPath = useRevealPath()
   const sem = useSemanticPath()
   const [avatarOpen, setAvatarOpen] = useState(false)
@@ -233,7 +233,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           <div className="leading-tight hidden sm:flex items-center gap-2">
             <span className="font-semibold text-subhead text-gray-800 dark:text-gray-100">
               <span className="text-primary">SeedArk</span>
-              {can('app.update') && <span className="text-gray-400 dark:text-gray-500 font-medium text-body"> for fnOS</span>}
+              {id === 'fnos' && <span className="text-gray-400 dark:text-gray-500 font-medium text-body"> for fnOS</span>}
             </span>
             {DEMO_MODE && (
               <span

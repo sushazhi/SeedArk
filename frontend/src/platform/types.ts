@@ -16,8 +16,6 @@ export type Capability =
   | 'fs.revealPath'
   /** 由宿主统一认证，无需本机登录 */
   | 'auth.passwordless'
-  /** 宿主应用更新（如 fnOS 的 fpk 更新包） */
-  | 'app.update'
   /** 把内部路径（/vol1/...）批量转成宿主语义展示路径 */
   | 'paths.semantic'
 

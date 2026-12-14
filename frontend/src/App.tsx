@@ -3,7 +3,6 @@ import { Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { torrentApi, sessionApi, settingsApi } from '@/api/torrent'
 import { AddTorrent } from '@/components/AddTorrent'
-import { AppUpdatePrompt } from '@/components/AppUpdatePrompt'
 import { AuthTokenDialog } from '@/components/AuthTokenDialog'
 import { CreateTorrentDialog } from '@/components/CreateTorrentDialog'
 import { PTDialog } from '@/components/PT/PTDialog'
@@ -442,7 +441,6 @@ export default function App() {
       {/* 组内总限速：设置页与侧边栏分组右键共用同一实例 */}
       <SpeedPolicyManager open={speedOpen} onClose={closeSpeedPolicy} preset={speedPreset} />
       <PwaUpdatePrompt />
-      <AppUpdatePrompt />
       <AuthTokenDialog />
       <ConfirmHost />
       {/* 系统 chrome 颜色跟随品牌预设，否则 PWA 下顶栏色带断层会破坏玻璃延伸感 */}

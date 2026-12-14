@@ -356,17 +356,5 @@ export const demoAdapter: AxiosAdapter = async (config) => {
       : fail(config, '站点规则不存在')
   }
 
-  // —— 检查更新 ——
-  if (url === '/update/check' && method === 'get') {
-    return respond(config, {
-      currentVersion: APP_VERSION, latestVersion: APP_VERSION, hasUpdate: false, changelog: '',
-      publishedAt: '', releaseUrl: '', fpkUrl: '', fpkSize: 0, arch: 'demo', downloadReady: false,
-    })
-  }
-  if (url === '/update/status' && method === 'get') {
-    return respond(config, { updating: false, failed: false, progress: 0, message: '', latestVersion: APP_VERSION, fpkFilename: '' })
-  }
-  if (url === '/update/install' && method === 'post') return fail(config, '演示模式不支持在线更新')
-
   return fail(config, `演示模式未提供该接口: ${method.toUpperCase()} ${url}`)
 }

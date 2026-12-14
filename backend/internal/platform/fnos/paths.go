@@ -2,9 +2,11 @@ package fnos
 
 import (
 	"log/slog"
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/sushazhi/seedark/backend/internal/models"
 )
 
 // 语义路径展示：把 Transmission 报上来的内部路径转成宿主展示路径。
@@ -57,4 +59,9 @@ func (h *pathHandler) convert(c *gin.Context) {
 		return
 	}
 	respond(c, gin.H{"available": true, "map": m})
+}
+
+// respond 统一成功响应格式（平台包不依赖 api 包，避免循环引用）
+func respond(c *gin.Context, data interface{}) {
+	c.JSON(http.StatusOK, models.OK(data))
 }

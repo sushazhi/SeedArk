@@ -6,7 +6,6 @@ const CAPABILITIES: readonly Capability[] = [
   'fs.pickFolder',
   'fs.revealPath',
   'auth.passwordless',
-  'app.update',
   'paths.semantic',
 ]
 

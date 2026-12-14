@@ -1,4 +1,4 @@
-// Package fnos 飞牛 fnOS 宿主适配：统一网关集成、文件选择器路径、fpk 应用更新。
+// Package fnos 飞牛 fnOS 宿主适配：统一网关集成、文件选择器路径、语义路径转换。
 //
 // 本包只在 init 中向 platform 注册自身，业务代码不直接依赖它。
 // 主程序通过空导入（_ "…/internal/platform/fnos"）把该宿主接入，
@@ -21,7 +21,6 @@ func init() {
 type Platform struct {
 	prefix     string
 	fileAccess platform.FileAccess
-	update     *updateHandler
 	paths      *pathHandler
 }
 
@@ -32,7 +31,6 @@ func New(cfg platform.Config) platform.Platform {
 		// fnOS 文件选择器返回宿主语义路径，默认允许读取；
 		// 配置 FILE_ALLOWED_PREFIXES 后可把范围收紧到指定目录，不影响其它能力。
 		fileAccess: platform.NewFileAccess(true, cfg.FileAllowedPrefixes),
-		update:     newUpdateHandler(cfg.DataDir),
 		paths:      &pathHandler{tc: newTrimPathClient()},
 	}
 	return p
@@ -59,8 +57,8 @@ func (p *Platform) SecurityPolicy() platform.SecurityPolicy {
 
 func (p *Platform) FileAccess() platform.FileAccess { return p.fileAccess }
 
-// RegisterRoutes 挂载 fnOS 专属接口：应用更新（GitHub Release + fpk）、语义路径转换
+// RegisterRoutes 挂载 fnOS 专属接口：语义路径转换。
+// 应用更新不走应用内下载，统一由 fnOS 应用中心分发。
 func (p *Platform) RegisterRoutes(g *gin.RouterGroup) {
-	p.update.RegisterRoutes(g)
 	g.POST("/paths/semantic", p.paths.convert)
 }

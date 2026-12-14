@@ -17,7 +17,7 @@ import (
 // 内置平台标识
 const (
 	IDGeneric = "generic" // 通用部署：Docker / 物理机 / 任意 Linux 直连
-	IDFnOS    = "fnos"    // 飞牛 fnOS 应用：统一网关 + 文件选择器 + fpk 更新
+	IDFnOS    = "fnos"    // 飞牛 fnOS 应用：统一网关 + 文件选择器 + 语义路径
 )
 
 // hostRe 仅接受标准主机名/域名（可带端口），避免把请求头内容拼进响应头
@@ -31,9 +31,9 @@ type Config struct {
 	// FileAllowedPrefixes 允许「按路径添加种子」读取的目录前缀（含数据目录）。
 	// 为空表示关闭该能力，避免接口沦为任意文件读取入口。
 	FileAllowedPrefixes []string
-	// DataDir 服务数据目录（默认 ~/.seedark）。平台专属的落盘（如更新包）
-	// 必须放在这里：系统临时目录所有本机用户可写，固定文件名 + 可预置软链
-	// 会让服务以自身权限覆盖任意文件。
+	// DataDir 服务数据目录（默认 ~/.seedark）。平台专属的落盘（如快照、
+	// 缓存）必须放在这里：系统临时目录所有本机用户可写，固定文件名 +
+	// 可预置软链会让服务以自身权限覆盖任意文件。
 	DataDir string
 }
 
@@ -138,6 +138,6 @@ type Platform interface {
 	SecurityPolicy() SecurityPolicy
 	// FileAccess 本地文件读取策略
 	FileAccess() FileAccess
-	// RegisterRoutes 注册平台专属路由（如 fnOS 的应用更新），无专属能力时为空实现
+	// RegisterRoutes 注册平台专属路由（如 fnOS 的语义路径转换），无专属能力时为空实现
 	RegisterRoutes(g *gin.RouterGroup)
 }

@@ -36,5 +36,5 @@ func (g *generic) SecurityPolicy() SecurityPolicy {
 
 func (g *generic) FileAccess() FileAccess { return g.fa }
 
-// RegisterRoutes 通用部署不提供宿主应用更新等专属接口
+// RegisterRoutes 通用部署不提供宿主专属接口
 func (g *generic) RegisterRoutes(*gin.RouterGroup) {}
