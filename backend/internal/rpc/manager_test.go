@@ -1,0 +1,72 @@
+package rpc
+
+import (
+	"sync"
+	"testing"
+)
+
+func TestAggregateSnapshotKeepsIndexesAndMembersConsistent(t *testing.T) {
+	m := &Manager{
+		members:  make(map[int]*member),
+		aggIndex: []int{},
+	}
+
+	const iterations = 5000
+	var wg sync.WaitGroup
+	finished := make(chan struct{})
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer close(finished)
+		for i := 0; i < iterations; i++ {
+			idx := i % 3
+			m.mu.Lock()
+			m.members = map[int]*member{
+				idx: {target: Target{Index: idx}},
+			}
+			m.aggIndex = []int{idx}
+			m.mu.Unlock()
+		}
+	}()
+
+	for reader := 0; reader < 4; reader++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-finished:
+					return
+				default:
+				}
+				indexes, members := m.aggregateSnapshot()
+				for _, idx := range indexes {
+					if members[idx] == nil {
+						t.Errorf("snapshot returned index %d without a matching member", idx)
+						return
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestAggregateSnapshotReturnsIndependentIndexSlice(t *testing.T) {
+	m := &Manager{
+		members: map[int]*member{
+			2: {target: Target{Index: 2}},
+		},
+		aggIndex: []int{2},
+	}
+
+	indexes, members := m.aggregateSnapshot()
+	if len(indexes) != 1 || members[2] == nil {
+		t.Fatalf("unexpected snapshot: indexes=%v members=%v", indexes, members)
+	}
+	indexes[0] = 99
+	if got := m.AggregateIndexes(); len(got) != 1 || got[0] != 2 {
+		t.Fatalf("mutating snapshot indexes changed manager state: %v", got)
+	}
+}
