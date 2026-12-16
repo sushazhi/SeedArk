@@ -56,6 +56,7 @@ type Hub struct {
 	// bump 唤醒拉取协程（容量 1，多次 Bump 合并为一次补拉）
 	bump chan struct{}
 	ctx  context.Context
+	wg   sync.WaitGroup
 }
 
 // NewHub 创建 Hub（plat 提供 WebSocket 握手的同源判定策略）
@@ -74,6 +75,9 @@ func NewHub(manager *rpc.Manager, interval time.Duration, plat platform.Platform
 	return h
 }
 
+// Wait 等待 Hub 的广播与轮询循环退出。应在 Start 后调用。
+func (h *Hub) Wait() { h.wg.Wait() }
+
 // getPollInterval 获取当前轮询间隔
 func (h *Hub) getPollInterval() time.Duration {
 	return time.Duration(h.pollInterval.Load())
@@ -91,8 +95,15 @@ func (h *Hub) SetPollInterval(interval time.Duration) {
 // Start 启动广播与唯一的拉取协程（串行拉取，避免并发请求互相覆盖）
 func (h *Hub) Start(ctx context.Context) {
 	h.ctx = ctx
-	go h.run(ctx)
-	go h.pollLoop(ctx)
+	h.wg.Add(2)
+	go func() {
+		defer h.wg.Done()
+		h.run(ctx)
+	}()
+	go func() {
+		defer h.wg.Done()
+		h.pollLoop(ctx)
+	}()
 }
 
 func (h *Hub) run(ctx context.Context) {
