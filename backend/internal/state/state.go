@@ -3,6 +3,7 @@ package state
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -700,11 +701,9 @@ func Load(path string) (*Store, error) {
 	return s, nil
 }
 
-// archiveCorruptStateFile 以硬链接方式排他留档，再删除原路径。
-// os.Link 在目标已存在时原子失败，不会覆盖旧备份；与先创建占位文件再 Rename
-// 不同，这种方式也兼容 Windows 上 Rename 不允许覆盖目标文件的语义。
-// 留档与原文件位于同一目录/文件系统；若文件系统不支持硬链接则安全失败，
-// 不会继续写默认状态覆盖损坏原件。
+// archiveCorruptStateFile 将损坏文件复制到同目录下通过 O_EXCL 排他创建的备份，
+// 同步并关闭备份后才删除原路径。相比 Stat+Rename，它不会覆盖旧备份；相比硬链接，
+// 也兼容不支持 hard link 的 NAS / Windows 文件系统。复制中断时保留原件。
 func archiveCorruptStateFile(path string) (string, error) {
 	base := path + ".corrupt"
 	for i := 0; i < 1000; i++ {
@@ -712,15 +711,38 @@ func archiveCorruptStateFile(path string) (string, error) {
 		if i > 0 {
 			candidate = base + "." + time.Now().Format("20060102150405.000000000") + "." + strconv.Itoa(i)
 		}
-		err := os.Link(path, candidate)
+		dst, err := os.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			if os.IsExist(err) {
 				continue
 			}
 			return "", err
 		}
+
+		src, err := os.Open(path)
+		if err != nil {
+			_ = dst.Close()
+			_ = os.Remove(candidate)
+			return "", err
+		}
+		_, copyErr := io.Copy(dst, src)
+		srcCloseErr := src.Close()
+		if copyErr == nil {
+			copyErr = dst.Sync()
+		}
+		dstCloseErr := dst.Close()
+		if copyErr == nil {
+			copyErr = srcCloseErr
+		}
+		if copyErr == nil {
+			copyErr = dstCloseErr
+		}
+		if copyErr != nil {
+			_ = os.Remove(candidate)
+			return "", copyErr
+		}
 		if err := os.Remove(path); err != nil {
-			// 原文件仍在，备份也保留；不尝试覆盖或回滚用户数据。
+			// 备份已完整同步；原件仍在时保留两份并安全失败。
 			return candidate, fmt.Errorf("备份已创建但无法移除原文件 %s：%w", path, err)
 		}
 		return candidate, nil
