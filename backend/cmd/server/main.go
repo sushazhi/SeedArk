@@ -252,14 +252,21 @@ func main() {
 	slog.Info("正在关闭服务...")
 	// 通知后台任务停止（WS 轮询 / 自动文件管理 / 做种策略）
 	cancelCtx()
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancelShutdown()
-	_ = srv.Shutdown(shutdownCtx)
-	if mcpSrv != nil {
-		_ = mcpSrv.Shutdown(shutdownCtx)
+	serverShutdownCtx, cancelServerShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := srv.Shutdown(serverShutdownCtx); err != nil {
+		slog.Warn("HTTP 服务关闭未能在时限内完成", "err", err)
 	}
-	// 后台服务和 Hub 的循环都必须在退出前完成；超时后交由进程退出兜底，
-	// 避免下载器或外部数据源不可用时无限卡住关机。
+	if mcpSrv != nil {
+		if err := mcpSrv.Shutdown(serverShutdownCtx); err != nil {
+			slog.Warn("MCP 服务关闭未能在时限内完成", "err", err)
+		}
+	}
+	cancelServerShutdown()
+
+	// 服务监听器关闭与后台任务退出使用独立时限，避免 HTTP Shutdown 消耗完
+	// 共享 deadline 后，后台任务没有任何收尾时间。
+	waitCtx, cancelWait := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelWait()
 	waitDone := make(chan struct{})
 	go func() {
 		backgroundWG.Wait()
@@ -269,8 +276,8 @@ func main() {
 	select {
 	case <-waitDone:
 		slog.Info("后台任务已全部退出")
-	case <-shutdownCtx.Done():
-		slog.Warn("等待后台任务退出超时", "err", shutdownCtx.Err())
+	case <-waitCtx.Done():
+		slog.Warn("等待后台任务退出超时", "err", waitCtx.Err())
 	}
 }
 
