@@ -21,6 +21,7 @@ func (h *Handler) listServers(c *gin.Context) {
 	out := make([]map[string]any, 0, len(st.Servers))
 	for i, s := range st.Servers {
 		out = append(out, map[string]any{
+			"id":        s.ID,
 			"index":     i,
 			"name":      s.Name,
 			"type":      driver.NormalizeKind(s.Type).String(),
@@ -42,6 +43,7 @@ func (h *Handler) listServers(c *gin.Context) {
 // DiskTotal 同样用指针：列表接口虽会回传它，但缓存了旧版前端的客户端回传的列表里
 // 没有这个键，按零值落盘会把用户手填的总容量悄悄抹掉。
 type serverInput struct {
+	ID        string  `json:"id"`
 	Name      string  `json:"name"`
 	Type      string  `json:"type"`
 	URL       string  `json:"url"`
@@ -88,35 +90,36 @@ func (h *Handler) saveServers(c *gin.Context) {
 		// 密码沿用采用两级匹配，兼顾两种编辑方式：
 		//  1) 地址+名称相同 —— 覆盖「仅调整顺序」的场景（纯按索引回填会在重排后串号）
 		//  2) 索引相同 —— 覆盖「改了地址或名称」的场景（此时按地址匹配必然落空）
-		byKey := make(map[string]string, len(st.Servers))
-		diskTotalByKey := make(map[string]int64, len(st.Servers))
+		byID := make(map[string]state.Server, len(st.Servers))
+		byKey := make(map[string]state.Server, len(st.Servers))
 		for _, s := range st.Servers {
-			byKey[s.URL+"\x00"+s.Name] = s.Pass
-			diskTotalByKey[s.URL+"\x00"+s.Name] = s.DiskTotal
+			byID[s.ID] = s
+			byKey[s.URL+"\x00"+s.Name] = s
 		}
 		next := make([]state.Server, 0, len(body.Servers))
 		for i := range body.Servers {
 			in := &body.Servers[i]
 			s := state.Server{Name: in.Name, Type: driver.NormalizeKind(in.Type).String(), URL: in.URL, User: in.User, Enabled: in.Enabled}
-			switch {
-			case in.Pass != nil:
-				s.Pass = *in.Pass
-			default:
-				if pass, ok := byKey[in.URL+"\x00"+in.Name]; ok {
-					s.Pass = pass
-				} else if i < len(st.Servers) {
-					s.Pass = st.Servers[i].Pass
-				}
+			// 新版前端回传稳定 ID；旧版客户端不带 ID 时，按旧的 URL+名称及索引规则迁移。
+			old, matched := byID[in.ID]
+			if !matched {
+				old, matched = byKey[in.URL+"\x00"+in.Name]
 			}
-			switch {
-			case in.DiskTotal != nil:
+			if !matched && i < len(st.Servers) {
+				old, matched = st.Servers[i], true
+			}
+			if matched {
+				s.ID = old.ID
+			}
+			if in.Pass != nil {
+				s.Pass = *in.Pass
+			} else if matched {
+				s.Pass = old.Pass
+			}
+			if in.DiskTotal != nil {
 				s.DiskTotal = *in.DiskTotal
-			default:
-				if total, ok := diskTotalByKey[in.URL+"\x00"+in.Name]; ok {
-					s.DiskTotal = total
-				} else if i < len(st.Servers) {
-					s.DiskTotal = st.Servers[i].DiskTotal
-				}
+			} else if matched {
+				s.DiskTotal = old.DiskTotal
 			}
 			next = append(next, s)
 		}
