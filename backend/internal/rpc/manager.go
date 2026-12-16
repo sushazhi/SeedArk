@@ -145,17 +145,29 @@ func (m *Manager) SetTargets(targets []Target) {
 	next := make(map[int]*member, len(targets))
 	index := make([]int, 0, len(targets))
 	m.mu.Lock()
+	// 先按持久化 ID 建立旧成员索引。服务器重排会改变面板索引，但不应因此
+	// 丢弃已登录的后端实例并重新认证（qBittorrent 可能累计失败登录并封 IP）。
+	oldByServerID := make(map[string]*member, len(m.members))
+	for _, old := range m.members {
+		if old != nil && old.target.ServerID != "" {
+			oldByServerID[old.target.ServerID] = old
+		}
+	}
 	for _, t := range targets {
 		if !t.Enabled || t.URL == "" {
 			continue
 		}
 		idx := t.Index
 		index = append(index, idx)
-		if old, ok := m.members[idx]; ok && sameTarget(old.target, t) {
-			// 只有显示名变了：沿用已登录的后端实例，仅刷新名字（qBittorrent 重建
-			// 要重新登录，频繁重建会打爆它的失败登录计数进而封 IP）
+		old := oldByServerID[t.ServerID]
+		if old == nil {
+			old = m.members[idx]
+		}
+		if old != nil && sameTarget(old.target, t) {
+			// 连接参数未变：沿用已登录实例，只更新索引、身份和展示信息。
 			old.target = t
 			next[idx] = old
+			delete(m.lastErr, idx)
 			continue
 		}
 		b, err := newBackend(Credentials{Type: t.Kind, URL: t.URL, User: t.User, Pass: t.Pass})
@@ -190,10 +202,11 @@ func targetIdentity(t Target) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// sameTarget 两个目标是否复用同一个后端实例（忽略纯展示用的 Name）
+// sameTarget 两个目标是否复用同一个后端实例。
+// 索引、稳定 ID 和展示名都不是连接参数；身份/位置变化不应触发无意义的重新登录。
 func sameTarget(a, b Target) bool {
-	return a.ServerID == b.ServerID && a.Index == b.Index && a.Kind == b.Kind && a.URL == b.URL &&
-		a.User == b.User && a.Pass == b.Pass && a.Enabled == b.Enabled
+	return a.Kind == b.Kind && a.URL == b.URL && a.User == b.User &&
+		a.Pass == b.Pass && a.Enabled == b.Enabled
 }
 
 // AggregateEnabled 是否开启了聚合视图
