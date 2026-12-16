@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,8 +17,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sushazhi/seedark/backend/internal/api"
-	"github.com/sushazhi/seedark/backend/internal/automove"
 	"github.com/sushazhi/seedark/backend/internal/config"
 	"github.com/sushazhi/seedark/backend/internal/driver"
 	"github.com/sushazhi/seedark/backend/internal/mcpserver"
@@ -27,12 +24,7 @@ import (
 	"github.com/sushazhi/seedark/backend/internal/platform"
 	// 空导入即完成 fnOS 平台注册；不导入时服务自动降级为通用部署
 	_ "github.com/sushazhi/seedark/backend/internal/platform/fnos"
-	"github.com/sushazhi/seedark/backend/internal/pt"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
-	"github.com/sushazhi/seedark/backend/internal/seedpolicy"
-	"github.com/sushazhi/seedark/backend/internal/speedpolicy"
-	"github.com/sushazhi/seedark/backend/internal/state"
-	"github.com/sushazhi/seedark/backend/internal/traffic"
 )
 
 func main() {
@@ -102,82 +94,41 @@ func main() {
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	r.Use(gin.Recovery(), middleware.Logger(), middleware.SecurityHeaders(plat), middleware.CORS(plat))
 
-	// GeoIP 服务：优先加载手动放置的 mmdb/GeoLite2-City.mmdb；缺失时后台自动
-	// 下载到数据目录（仅首次，约 60MB），下载完成前归属地显示为 -
-	geo := api.NewGeoService("mmdb/GeoLite2-City.mmdb")
-	startBackground(func() { geo.EnsureAvailable(ctx, filepath.Join(cfg.DataDir, "mmdb", "GeoLite2-City.mmdb")) })
-
-	// 持久化状态（多服务器/自动文件管理/做种策略）
-	store, err := state.Load(state.DefaultStatePath(cfg.DataDir))
+	services, err := newRuntimeServices(ctx, cfg, plat, manager, startBackground)
 	if err != nil {
-		slog.Error("加载状态文件失败", "err", err)
+		slog.Error("初始化应用服务失败", "err", err)
 		os.Exit(1)
 	}
-
-	// 注册 API 与 WebSocket
-	hub := api.NewHub(manager, cfg.PollInterval, plat)
-	moveSvc := automove.New(manager, store)
-	policySvc := seedpolicy.New(manager, store)
-	speedSvc := speedpolicy.New(manager, store)
-	// PT 中心：资产台账/释放日历/档案库/同内容。数据目录不可写等异常时
-	// 降级为 nil（面板其余功能不受影响），相关接口返回 503 而不是整体启动失败。
-	ptSvc, ptErr := pt.New(manager, store, cfg.DataDir)
-	if ptErr != nil {
-		slog.Warn("PT 中心服务初始化失败，相关接口将不可用", "err", ptErr)
-		ptSvc = nil
-	}
-	// 做种策略删种前先留档：批量的自动删种恰恰最需要「后悔药」。
-	// pt 服务不可用时留档能力为 nil，策略照常工作（只是不留档）。
-	if ptSvc != nil {
-		policySvc.SetArchiver(ptSvc)
-	}
-	// 历史流量（统计面板的上下行折线图）：与 PT 中心同样的降级方式，
-	// 数据目录不可写时置 nil、接口回 503，不影响其余功能
-	trafficSvc, trafficErr := traffic.New(manager, cfg.DataDir)
-	if trafficErr != nil {
-		slog.Warn("流量历史服务初始化失败，相关接口将不可用", "err", trafficErr)
-		trafficSvc = nil
-	}
-	// MCP 运行期开关：设置界面修改后即时生效，下次启动的初值来自配置
-	mcpCtl := &api.McpControl{}
-	mcpCtl.Enabled.Store(cfg.MCPEnabled)
-	mcpCtl.AllowDelete.Store(cfg.MCPAllowDelete)
-	mcpCtl.AllowDangerous.Store(cfg.MCPAllowDangerous)
-	if cfg.MCPToken != "" {
-		t := cfg.MCPToken
-		mcpCtl.Token.Store(&t)
-	}
-	handler := api.NewHandler(manager, hub, geo, store, moveSvc, policySvc, speedSvc, cfg, plat, mcpCtl, ptSvc, trafficSvc)
-	handler.Register(r, gatewayPrefix)
+	services.handler.Register(r, gatewayPrefix)
 	// 按持久化的服务器列表建立聚合成员：配置了 2 台以上启用服务器时，
 	// 面板进入聚合视图，Transmission 与 qBittorrent 可同时被管理
-	handler.SyncAggregateTargets()
-	hub.Start(ctx)
-	startBackground(func() { moveSvc.Run(ctx) })
-	startBackground(func() { policySvc.Run(ctx) })
-	startBackground(func() { speedSvc.Run(ctx) })
-	if ptSvc != nil {
-		startBackground(func() { ptSvc.Run(ctx) })
+	services.handler.SyncAggregateTargets()
+	services.hub.Start(ctx)
+	startBackground(func() { services.move.Run(ctx) })
+	startBackground(func() { services.policy.Run(ctx) })
+	startBackground(func() { services.speed.Run(ctx) })
+	if services.pt != nil {
+		startBackground(func() { services.pt.Run(ctx) })
 		// 数据源（MoviePilot）同步循环：未配置或未启用时每轮直接跳过，
 		// 因此常驻启动不会产生任何网络请求
-		startBackground(func() { ptSvc.RunMPSource(ctx) })
+		startBackground(func() { services.pt.RunMPSource(ctx) })
 	}
-	if trafficSvc != nil {
-		startBackground(func() { trafficSvc.Run(ctx) })
+	if services.traffic != nil {
+		startBackground(func() { services.traffic.Run(ctx) })
 	}
 
 	// MCP：把种子管理能力以工具形式暴露给 AI 客户端（streamable HTTP + 令牌鉴权）。
 	// 路由常驻注册，gate 在鉴权之前拦截关闭状态——按 404 处理，不暴露端点存在性；
 	// 接入令牌与 API_TOKEN 相互独立，仅作用于 /mcp，可在设置界面热更新
-	mcpHandler := mcpserver.New(manager, policySvc, store, plat, &mcpCtl.AllowDelete, &mcpCtl.AllowDangerous, hub.Bump, ptSvc).Handler()
+	mcpHandler := mcpserver.New(manager, services.policy, services.store, plat, &services.mcpControl.AllowDelete, &services.mcpControl.AllowDangerous, services.hub.Bump, services.pt).Handler()
 	mcpGuards := []gin.HandlerFunc{func(c *gin.Context) {
-		if !mcpCtl.Enabled.Load() {
+		if !services.mcpControl.Enabled.Load() {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
 		c.Next()
 	}, middleware.SameOriginWriteGuard(plat), middleware.DynamicAuth(func() string {
-		if t := mcpCtl.Token.Load(); t != nil {
+		if t := services.mcpControl.Token.Load(); t != nil {
 			return *t
 		}
 		return ""
@@ -260,7 +211,7 @@ func main() {
 		// 直连端口不经过宿主网关统一认证，其唯一边界就是接入令牌。
 		// 无令牌时不监听该端口（而不是拒绝启动整个服务，避免把面板一起锁死），
 		// 仅记错误日志给出指引，界面仍可用以便用户去补配令牌
-		if mcpCtl.Token.Load() == nil {
+		if services.mcpControl.Token.Load() == nil {
 			slog.Error("MCP 直连端口未开启：该端口必须配合令牌鉴权",
 				"addr", net.JoinHostPort(cfg.Host, cfg.MCPPort),
 				"hint", "请先在「设置 → 自动化 → MCP 服务」配置接入令牌，或清空 MCP_PORT")
@@ -270,7 +221,7 @@ func main() {
 			// 令牌可在设置界面被清空，故每次请求都要求令牌非空（而非仅在启动时检查一次）
 			directGuards := make([]gin.HandlerFunc, 0, len(mcpGuards)+1)
 			directGuards = append(directGuards, func(c *gin.Context) {
-				if t := mcpCtl.Token.Load(); t == nil || strings.TrimSpace(*t) == "" {
+				if t := services.mcpControl.Token.Load(); t == nil || strings.TrimSpace(*t) == "" {
 					c.AbortWithStatus(http.StatusForbidden)
 					return
 				}
@@ -312,7 +263,7 @@ func main() {
 	waitDone := make(chan struct{})
 	go func() {
 		backgroundWG.Wait()
-		hub.Wait()
+		services.hub.Wait()
 		close(waitDone)
 	}()
 	select {
