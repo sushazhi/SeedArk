@@ -158,7 +158,9 @@ func (h *Handler) createTorrent(c *gin.Context) {
 		defer func() { <-createJobSlots }()
 		cancel := make(chan struct{})
 		defer close(cancel)
-		data, name, err := torrentcreate.Build(root, opts, job.progress, cancel)
+		data, name, err := torrentcreate.BuildWithOpener(root, opts, job.progress, cancel, func(path string) (*os.File, error) {
+			return platform.OpenReadFile(fa, path)
+		})
 		if err != nil {
 			job.finish("", nil, rpc.SanitizeClientMsg(err.Error()))
 			slog.Error("后端建种失败", "path", body.Path, "err", err)
