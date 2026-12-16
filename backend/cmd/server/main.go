@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -61,6 +62,14 @@ func main() {
 
 	ctx, cancelCtx := context.WithCancel(context.Background())
 	defer cancelCtx()
+	var backgroundWG sync.WaitGroup
+	startBackground := func(run func()) {
+		backgroundWG.Add(1)
+		go func() {
+			defer backgroundWG.Done()
+			run()
+		}()
+	}
 
 	// 启动时检测连接
 	if version, err := manager.Ping(ctx); err != nil {
@@ -99,7 +108,7 @@ func main() {
 	// GeoIP 服务：优先加载手动放置的 mmdb/GeoLite2-City.mmdb；缺失时后台自动
 	// 下载到数据目录（仅首次，约 60MB），下载完成前归属地显示为 -
 	geo := api.NewGeoService("mmdb/GeoLite2-City.mmdb")
-	go geo.EnsureAvailable(ctx, filepath.Join(cfg.DataDir, "mmdb", "GeoLite2-City.mmdb"))
+	startBackground(func() { geo.EnsureAvailable(ctx, filepath.Join(cfg.DataDir, "mmdb", "GeoLite2-City.mmdb")) })
 
 	// 持久化状态（多服务器/自动文件管理/做种策略）
 	store, err := state.Load(state.DefaultStatePath(cfg.DataDir))
@@ -147,17 +156,17 @@ func main() {
 	// 面板进入聚合视图，Transmission 与 qBittorrent 可同时被管理
 	handler.SyncAggregateTargets()
 	hub.Start(ctx)
-	go moveSvc.Run(ctx)
-	go policySvc.Run(ctx)
-	go speedSvc.Run(ctx)
+	startBackground(func() { moveSvc.Run(ctx) })
+	startBackground(func() { policySvc.Run(ctx) })
+	startBackground(func() { speedSvc.Run(ctx) })
 	if ptSvc != nil {
-		go ptSvc.Run(ctx)
+		startBackground(func() { ptSvc.Run(ctx) })
 		// 数据源（MoviePilot）同步循环：未配置或未启用时每轮直接跳过，
 		// 因此常驻启动不会产生任何网络请求
-		go ptSvc.RunMPSource(ctx)
+		startBackground(func() { ptSvc.RunMPSource(ctx) })
 	}
 	if trafficSvc != nil {
-		go trafficSvc.Run(ctx)
+		startBackground(func() { trafficSvc.Run(ctx) })
 	}
 
 	// MCP：把种子管理能力以工具形式暴露给 AI 客户端（streamable HTTP + 令牌鉴权）。
@@ -300,6 +309,20 @@ func main() {
 	_ = srv.Shutdown(shutdownCtx)
 	if mcpSrv != nil {
 		_ = mcpSrv.Shutdown(shutdownCtx)
+	}
+	// 后台服务和 Hub 的循环都必须在退出前完成；超时后交由进程退出兜底，
+	// 避免下载器或外部数据源不可用时无限卡住关机。
+	waitDone := make(chan struct{})
+	go func() {
+		backgroundWG.Wait()
+		hub.Wait()
+		close(waitDone)
+	}()
+	select {
+	case <-waitDone:
+		slog.Info("后台任务已全部退出")
+	case <-shutdownCtx.Done():
+		slog.Warn("等待后台任务退出超时", "err", shutdownCtx.Err())
 	}
 }
 
