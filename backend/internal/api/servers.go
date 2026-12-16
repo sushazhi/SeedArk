@@ -86,6 +86,15 @@ func (h *Handler) saveServers(c *gin.Context) {
 			return
 		}
 	}
+	// 新版客户端会回传已有服务器 ID；混合 ID 列表中的空 ID 表示新建项，
+	// 不能再按索引继承旧身份，否则在中间插入新服务器会把后续旧服务器的 ID 串走。
+	hasServerIDs := false
+	for i := range body.Servers {
+		if body.Servers[i].ID != "" {
+			hasServerIDs = true
+			break
+		}
+	}
 	err := h.state.Update(func(st *state.State) {
 		// 密码沿用采用两级匹配，兼顾两种编辑方式：
 		//  1) 地址+名称相同 —— 覆盖「仅调整顺序」的场景（纯按索引回填会在重排后串号）
@@ -105,7 +114,8 @@ func (h *Handler) saveServers(c *gin.Context) {
 			if !matched {
 				old, matched = byKey[in.URL+"\x00"+in.Name]
 			}
-			if !matched && i < len(st.Servers) {
+			if !matched && !hasServerIDs && i < len(st.Servers) {
+				// 仅旧版全量不带 ID 的客户端才按索引兼容迁移。
 				old, matched = st.Servers[i], true
 			}
 			if matched {
