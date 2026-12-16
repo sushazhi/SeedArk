@@ -57,22 +57,52 @@ var ErrFileTooLarge = errors.New("文件超过大小上限")
 // 与 REST 上传分支共用同一个值：同一类文件走哪个入口不该有不同上限
 const MaxTorrentFileSize = 10 << 20
 
-// ReadFileCapped 走白名单校验后读取文件，并限制体积。
-// 「按路径添加种子」的 REST 与 MCP 两个入口共用，避免白名单与体积两份口径各自演化；
-// 上限的必要性：路径由宿主文件选择器给出，选错一个大文件会整份读进内存
-// （HTTP 请求体上限管不到从磁盘读的文件）。
-func ReadFileCapped(fa FileAccess, path string, maxSize int64) ([]byte, error) {
-	if maxSize < 0 {
-		return nil, ErrFileTooLarge
-	}
+// OpenReadFile 打开白名单内的普通文件，并在同一文件描述符上固定读取目标。
+// 调用方必须使用返回的文件句柄，不得重新按路径打开，否则会重新引入路径替换竞态。
+func OpenReadFile(fa FileAccess, path string) (*os.File, error) {
 	target, err := fa.AllowRead(path)
 	if err != nil {
 		return nil, err
 	}
-
-	// 先打开一次并固定文件描述符；后续校验和读取都针对这个描述符，
-	// 不再通过路径重新打开，避免 Stat 与 ReadFile 之间被替换目标。
 	file, err := os.Open(target)
+	if err != nil {
+		return nil, err
+	}
+	openedInfo, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if !openedInfo.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, errors.New("种子路径必须是普通文件")
+	}
+
+	// 复核路径仍在白名单内，并确认它仍指向已打开的文件。
+	verifiedPath, err := fa.AllowRead(target)
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	verifiedInfo, err := os.Stat(verifiedPath)
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if !os.SameFile(openedInfo, verifiedInfo) {
+		_ = file.Close()
+		return nil, errors.New("种子文件在校验期间发生变化，请重试")
+	}
+	return file, nil
+}
+
+// ReadFileCapped 走白名单校验后读取文件，并限制体积。
+// 「按路径添加种子」的 REST 与 MCP 两个入口共用，避免白名单与体积两份口径各自演化。
+func ReadFileCapped(fa FileAccess, path string, maxSize int64) ([]byte, error) {
+	if maxSize < 0 {
+		return nil, ErrFileTooLarge
+	}
+	file, err := OpenReadFile(fa, path)
 	if err != nil {
 		return nil, err
 	}
@@ -81,24 +111,6 @@ func ReadFileCapped(fa FileAccess, path string, maxSize int64) ([]byte, error) {
 	openedInfo, err := file.Stat()
 	if err != nil {
 		return nil, err
-	}
-	if !openedInfo.Mode().IsRegular() {
-		return nil, errors.New("种子路径必须是普通文件")
-	}
-
-	// 再次执行白名单解析，并确认路径当前仍指向刚才打开的同一个文件。
-	// 若检查期间路径被换成白名单外的符号链接/文件，或原文件被替换，
-	// SameFile 会失败；即使之后路径再次变化，读取仍只使用已固定的 fd。
-	verifiedPath, err := fa.AllowRead(target)
-	if err != nil {
-		return nil, err
-	}
-	verifiedInfo, err := os.Stat(verifiedPath)
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(openedInfo, verifiedInfo) {
-		return nil, errors.New("种子文件在校验期间发生变化，请重试")
 	}
 	if openedInfo.Size() > maxSize {
 		return nil, ErrFileTooLarge
