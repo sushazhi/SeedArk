@@ -79,7 +79,9 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		_, _ = s.Tick(ctx)
+		if _, err := s.Tick(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("组内总限速：本轮执行失败", "err", err)
+		}
 	}
 }
 
