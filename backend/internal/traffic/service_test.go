@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -207,5 +208,17 @@ func TestSamplePropagatesSourceError(t *testing.T) {
 	src.err = context.DeadlineExceeded
 	if err := svc.Sample(context.Background()); err == nil {
 		t.Fatal("来源报错时应把错误抛给调用方")
+	}
+}
+
+
+// A queued sample must not keep service shutdown waiting after cancellation.
+func TestAcquireSampleHonorsContextCancellation(t *testing.T) {
+	s := &Service{sampleSem: make(chan struct{}, 1)}
+	s.sampleSem <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.acquireSample(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("acquireSample() error = %v, want context.Canceled", err)
 	}
 }
