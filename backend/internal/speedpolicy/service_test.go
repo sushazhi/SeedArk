@@ -62,3 +62,31 @@ func TestReconcileAppliedIdentityDoesNotGuessLegacyOwner(t *testing.T) {
 		t.Fatalf("旧记录不应被错误关联到另一台服务器: %+v", got)
 	}
 }
+
+
+func TestReconcileAppliedIdentitySurvivesServerReordering(t *testing.T) {
+	oldIndex := 2
+	applied := map[int64]state.SpeedApplied{
+		rpc.EncodeID(oldIndex, 99): {
+			Down:        128,
+			ServerIndex: &oldIndex,
+			ServerKey:   "stable-downloader-key",
+			LocalID:     99,
+		},
+	}
+	newIndex := 0
+	newID := int64(99) // after reordering, this server is now the active downloader
+	torrents := []*rpc.Torrent{{
+		ID:          newID,
+		ServerIndex: &newIndex,
+		ServerKey:   "stable-downloader-key",
+	}}
+	got := reconcileAppliedIdentity(applied, torrents)
+	record, ok := got[newID]
+	if !ok {
+		t.Fatalf("服务器重排后未按稳定摘要迁移记录: %+v", got)
+	}
+	if record.Down != 128 || record.ServerIndex == nil || *record.ServerIndex != newIndex {
+		t.Fatalf("重排后的记录归属错误: %+v", record)
+	}
+}
