@@ -396,22 +396,21 @@ func speedAppliedIdentity(t *rpc.Torrent, existing ...state.SpeedApplied) state.
 	if len(existing) > 0 {
 		a = existing[0]
 	}
-	if t == nil || t.ServerIndex == nil {
+	if t == nil {
 		return a
 	}
-	idx := *t.ServerIndex
-	a.ServerIndex = &idx
-	_, localID := rpc.DecodeID(t.ID)
-	if localID == t.ID {
-		localID = t.ID
+	a.ServerKey = t.ServerKey
+	if t.ServerIndex != nil {
+		idx := *t.ServerIndex
+		a.ServerIndex = &idx
 	}
-	a.LocalID = localID
+	a.LocalID = localTorrentID(t.ID)
 	return a
 }
 
 // reconcileAppliedIdentity 把持久化接管记录映射到当前聚合列表的 ID。
-// 活动下载器切换会改变「哪台服务器使用原始 ID」，但服务器索引与本地 ID 不变。
-// 无归属的旧记录只有在原 ID 仍匹配时才补齐；无法安全识别的旧记录保留，不猜测目标。
+// 稳定摘要不依赖服务器列表索引，因此活动切换、服务器重排后仍能找到原下载器。
+// 旧记录优先按原 ID 精确匹配；无法安全识别的记录保留，不猜测目标。
 func reconcileAppliedIdentity(applied map[int64]state.SpeedApplied, torrents []*rpc.Torrent) map[int64]state.SpeedApplied {
 	if len(applied) == 0 {
 		return applied
@@ -420,46 +419,51 @@ func reconcileAppliedIdentity(applied map[int64]state.SpeedApplied, torrents []*
 		server int
 		local  int64
 	}
-	currentByOwner := make(map[ownerKey]int64, len(torrents))
-	currentByID := make(map[int64]struct{}, len(torrents))
+	currentByKey := make(map[string]*rpc.Torrent, len(torrents))
+	currentByIndex := make(map[ownerKey]*rpc.Torrent, len(torrents))
+	currentByID := make(map[int64]*rpc.Torrent, len(torrents))
 	for _, t := range torrents {
 		if t == nil {
 			continue
 		}
-		currentByID[t.ID] = struct{}{}
-		if t.ServerIndex == nil {
-			continue
+		currentByID[t.ID] = t
+		localID := localTorrentID(t.ID)
+		if t.ServerKey != "" {
+			currentByKey[t.ServerKey+"\x00"+strconv.FormatInt(localID, 10)] = t
 		}
-		_, localID := rpc.DecodeID(t.ID)
-		if localID == t.ID {
-			localID = t.ID
+		if t.ServerIndex != nil {
+			currentByIndex[ownerKey{server: *t.ServerIndex, local: localID}] = t
 		}
-		currentByOwner[ownerKey{server: *t.ServerIndex, local: localID}] = t.ID
 	}
 	out := make(map[int64]state.SpeedApplied, len(applied))
 	for id, a := range applied {
-		if a.ServerIndex != nil {
-			if currentID, ok := currentByOwner[ownerKey{server: *a.ServerIndex, local: a.LocalID}]; ok {
-				out[currentID] = a
-			}
-			// 归属服务器仍在列表但种子不存在，或服务器已移除：清除无效接管记录。
+		var current *rpc.Torrent
+		switch {
+		case a.ServerKey != "":
+			current = currentByKey[a.ServerKey+"\x00"+strconv.FormatInt(a.LocalID, 10)]
+		case a.ServerIndex != nil:
+			current = currentByIndex[ownerKey{server: *a.ServerIndex, local: a.LocalID}]
+		default:
+			current = currentByID[id]
+		}
+		if current != nil {
+			out[current.ID] = speedAppliedIdentity(current, a)
 			continue
 		}
-		if _, ok := currentByID[id]; ok {
-			// 旧版记录仍能精确匹配时，安全补齐服务器归属。
-			for _, t := range torrents {
-				if t != nil && t.ID == id {
-					out[id] = speedAppliedIdentity(t, a)
-					break
-				}
-			}
+		if a.ServerKey != "" || a.ServerIndex != nil {
+			// 已知归属的种子/服务器不在当前列表，清除无效记录。
 			continue
 		}
-		// 旧记录无法匹配当前列表：保留为待人工/后续恢复处理的孤立记录，
-		// 绝不把它猜测成另一台服务器上的同号种子。
+		// 无法确认归属的旧版孤立记录保留，绝不猜测到另一台同号种子。
 		out[id] = a
 	}
 	return out
+}
+
+// localTorrentID 还原列表 ID 对应的下载器本地 ID。
+func localTorrentID(id int64) int64 {
+	_, localID := rpc.DecodeID(id)
+	return localID
 }
 
 // clearApplied 清除接管表中某方向的值，两个方向都清空时删除整条记录
@@ -504,11 +508,11 @@ func (s *Service) releaseAll(ctx context.Context, st *state.State) (persisted bo
 	for id, a := range st.SpeedPolicyApplied {
 		t, ok := byID[id]
 		if !ok {
-			if a.ServerIndex == nil {
+			if a.ServerKey == "" && a.ServerIndex == nil {
 				// 无法确认归属的旧版记录保留，不能因切换后 ID 变化而静默丢弃。
 				kept[id] = a
 			}
-			continue // 有稳定归属但当前列表不存在：种子/服务器已移除
+			continue
 		}
 		for dir, cap := range map[string]int64{state.SpeedDirectionDown: a.Down, state.SpeedDirectionUp: a.Up} {
 			if cap <= 0 {
@@ -521,11 +525,10 @@ func (s *Service) releaseAll(ctx context.Context, st *state.State) (persisted bo
 		}
 	}
 	if len(relBucket) == 0 {
-		return s.store.PersistUpdate(func(st2 *state.State) { st2.SpeedPolicyApplied = map[int64]state.SpeedApplied{} },
+		return s.store.PersistUpdate(func(st2 *state.State) { st2.SpeedPolicyApplied = kept },
 			"组内限速：接管记录未能写入状态文件，重启后可能重复下发或漏释放")
 	}
-	// 还原失败的 id 保留接管记录，下轮再试
-	kept := map[int64]state.SpeedApplied{}
+	// 还原失败的 id 保留接管记录，下轮重试
 	for key, ids := range relBucket {
 		dir, honors := parseRelKey(key)
 		if err := s.manager.SetTorrent(ctx, ids, releasePayload(dir, honors)); err != nil {
