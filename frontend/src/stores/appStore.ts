@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ColumnConfig, FilterOptions, Session, SidebarCollapsed, SidebarMenuVisible, Torrent } from '@/types'
-import { defaultColumns, defaultFilters } from './storeDefaults'
+import { defaultColumns, defaultFilters, inGroup, OLD_DEFAULT_WIDTHS } from './storeDefaults'
 export { defaultColumns, defaultFilters, hasFilterConditions } from './storeDefaults'
 
 // pruneSelection 剔除选区中已不存在的种子 id。
