@@ -131,8 +131,9 @@ type SpeedApplied struct {
 	Down        int64 `json:"down"`                  // KB/s，0 表示该方向未接管
 	Up          int64 `json:"up"`                    // KB/s
 	Honors      bool  `json:"honors"`                // 接管前 honorsSessionLimits 的值
-	ServerIndex *int  `json:"serverIndex,omitempty"` // 稳定归属；避免活动服务器切换后 ID 编码变化
-	LocalID     int64 `json:"localId,omitempty"`     // 下载器内的本地种子 ID
+	ServerIndex *int    `json:"serverIndex,omitempty"` // 兼容旧记录
+	ServerKey   string `json:"serverKey,omitempty"`   // 稳定归属摘要；服务器重排后仍可识别
+	LocalID     int64  `json:"localId,omitempty"`     // 下载器内的本地种子 ID
 }
 
 // 时魔引擎（SiteProfile.BonusEngine）。它回答的是「这个站的时魔从哪来、口径是什么」，
