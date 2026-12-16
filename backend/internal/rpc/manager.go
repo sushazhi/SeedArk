@@ -192,17 +192,22 @@ func (m *Manager) AggregateIndexes() []int {
 }
 
 // aggregateSnapshot 一次性读取聚合索引及对应成员，保证两者来自同一版本。
-func (m *Manager) aggregateSnapshot() ([]int, map[int]*member) {
+func (m *Manager) aggregateSnapshot() ([]int, map[int]member, int) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	indexes := append([]int(nil), m.aggIndex...)
-	members := make(map[int]*member, len(indexes))
+	members := make(map[int]member, len(indexes))
+	activeIdx := -1
 	for _, idx := range indexes {
 		if mb, ok := m.members[idx]; ok && mb != nil {
-			members[idx] = mb
+			// 按值复制，避免 SetTargets 更新展示名时修改读者正在使用的成员对象。
+			members[idx] = *mb
+			if activeIdx < 0 && sameBackend(mb.target, m.cred) {
+				activeIdx = idx
+			}
 		}
 	}
-	return indexes, members
+	return indexes, members, activeIdx
 }
 
 // AggregateErrors 各成员最近一次准备失败的原因（供界面提示）
@@ -300,11 +305,10 @@ type IDGroup struct {
 // 每颗种子同时带上归属字段（服务器索引 / 名称 / 下载器类型）。
 // 单台失败只记日志并跳过，不让一台挂掉拖垮整个列表。
 func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, error) {
-	indexes, members := m.aggregateSnapshot()
+	indexes, members, activeIdx := m.aggregateSnapshot()
 	if len(indexes) == 0 {
 		return m.ActiveBackend().GetTorrentsFresh(ctx)
 	}
-	activeIdx := m.activeIndex()
 	type result struct {
 		idx      int
 		torrents []*models.Torrent
@@ -324,7 +328,7 @@ func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, err
 			list, err := b.GetTorrentsFresh(ctx)
 			// 打标返回的是复制后的新切片（驱动那份列表同时是它的 TTL 缓存，不能改）；
 			// 结果切片只归本协程持有，无需加锁
-			results[i] = result{idx: idx, torrents: m.tagTorrents(list, idx, idx == activeIdx), err: err}
+			results[i] = result{idx: idx, torrents: m.tagTorrents(list, idx, idx == activeIdx, mb.target), err: err}
 		}(i, idx, mb.backend)
 	}
 	wg.Wait()
@@ -370,8 +374,7 @@ func sameBackend(t Target, c Credentials) bool {
 // 活动服务器的种子 ID 不编码（保持原始值），其余成员编码；无论哪种情况都必须
 // 写上归属字段，否则合并列表里无法区分哪个是 TR、哪个是 QB（活动服务器恰恰是
 // 唯一「ID 看起来正常」的那台，光看 ID 反而更容易认错）。
-func (m *Manager) tagTorrents(list []*models.Torrent, idx int, active bool) []*models.Torrent {
-	t := m.targetAt(idx)
+func (m *Manager) tagTorrents(list []*models.Torrent, idx int, active bool, t Target) []*models.Torrent {
 	name := t.Name
 	if name == "" {
 		name = fmt.Sprintf("服务器 %d", idx+1)
