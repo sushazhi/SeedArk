@@ -3,6 +3,8 @@ package rpc
 import (
 	"sync"
 	"testing"
+
+	"github.com/sushazhi/seedark/backend/internal/driver"
 )
 
 func TestAggregateSnapshotKeepsIndexesAndMembersConsistent(t *testing.T) {
