@@ -2,6 +2,8 @@ package rpc
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -169,6 +171,13 @@ func (m *Manager) SetTargets(targets []Target) {
 	m.members = next
 	m.aggIndex = index
 	m.mu.Unlock()
+}
+
+// targetIdentity 为服务器配置生成不含明文凭据的稳定摘要。
+// 不包含列表索引，因此服务器重排后仍能识别同一下载器；密码轮换也不改变归属。
+func targetIdentity(t Target) string {
+	sum := sha256.Sum256([]byte(t.Kind.String() + "\x00" + t.URL + "\x00" + t.User))
+	return hex.EncodeToString(sum[:])
 }
 
 // sameTarget 两个目标是否复用同一个后端实例（忽略纯展示用的 Name）
@@ -399,6 +408,7 @@ func (m *Manager) tagTorrentsWithTarget(list []*models.Torrent, idx int, active 
 		// 每颗种子取自己的一份地址：共用 &idx 会让后续改一台的归属串改整批种子
 		owner := idx
 		cp.ServerIndex = &owner
+		cp.ServerKey = targetIdentity(t)
 		cp.ServerName = name
 		cp.Kind = t.Kind.String()
 		out = append(out, &cp)
