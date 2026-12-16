@@ -461,10 +461,11 @@ func TestSaveServersAssignsUniqueIdentityToNewEntries(t *testing.T) {
 	f.engine.PUT("/api/servers", f.handler.saveServers)
 	st := f.handler.state.Get()
 	firstID := st.Servers[0].ID
+	oldSecondID := st.Servers[1].ID
 	payload := map[string]any{"servers": []any{
 		map[string]any{"id": firstID, "name": "本地", "type": "qbittorrent", "url": f.mocks[0].URL, "enabled": true},
-		map[string]any{"id": "", "name": "新增一", "type": "qbittorrent", "url": f.mocks[1].URL, "enabled": true},
-		map[string]any{"id": "", "name": "新增二", "type": "qbittorrent", "url": f.mocks[1].URL + "/other", "enabled": true},
+		map[string]any{"id": "", "name": "插入的新服务器", "type": "qbittorrent", "url": f.mocks[1].URL + "/new", "enabled": true},
+		map[string]any{"id": oldSecondID, "name": "远端", "type": "qbittorrent", "url": f.mocks[1].URL, "enabled": true},
 	}}
 	body, err := json.Marshal(payload)
 	if err != nil { t.Fatal(err) }
@@ -477,4 +478,7 @@ func TestSaveServersAssignsUniqueIdentityToNewEntries(t *testing.T) {
 		seen[server.ID] = true
 	}
 	if len(got) != 3 { t.Fatalf("服务器数量 = %d, want 3", len(got)) }
+	if got[0].ID != firstID || got[2].ID != oldSecondID || got[1].ID == firstID || got[1].ID == oldSecondID {
+		t.Fatalf("中间插入新服务器时旧身份被覆盖: %+v", got)
+	}
 }
