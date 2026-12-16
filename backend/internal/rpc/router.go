@@ -199,39 +199,63 @@ func (m *Manager) ActiveBackend() driver.Backend {
 
 // GetTorrents 种子列表（读缓存）。聚合模式下返回合并列表。
 func (m *Manager) GetTorrents(ctx context.Context) ([]*models.Torrent, error) {
-	if !m.AggregateEnabled() {
-		list, err := m.ActiveBackend().GetTorrents(ctx)
-		return m.tagSingle(list), err
-	}
 	m.mu.RLock()
+	aggregate := len(m.aggIndex) > 0
+	version := m.targetVersion
 	list, at := m.aggList, m.aggAt
 	m.mu.RUnlock()
+	if !aggregate {
+		fresh, err := m.ActiveBackend().GetTorrents(ctx)
+		m.mu.RLock()
+		changed := m.targetVersion != version
+		m.mu.RUnlock()
+		if changed {
+			return nil, ErrTargetsChanged
+		}
+		return m.tagSingle(fresh), err
+	}
 	if len(list) > 0 && time.Since(at) < aggListTTL {
 		return list, nil
 	}
-	fresh, err := m.AggregateTorrents(ctx)
+	fresh, fetchedVersion, err := m.aggregateTorrentsVersion(ctx)
 	if err != nil {
 		return fresh, err
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.targetVersion != fetchedVersion || fetchedVersion != version {
+		return nil, ErrTargetsChanged
+	}
 	m.aggList, m.aggAt = fresh, time.Now()
-	m.mu.Unlock()
 	return fresh, nil
 }
 
 // GetTorrentsFresh 强制刷新种子列表（写操作后的刷新必须走这里）
 func (m *Manager) GetTorrentsFresh(ctx context.Context) ([]*models.Torrent, error) {
-	if !m.AggregateEnabled() {
-		list, err := m.ActiveBackend().GetTorrentsFresh(ctx)
-		return m.tagSingle(list), err
+	m.mu.RLock()
+	aggregate := len(m.aggIndex) > 0
+	version := m.targetVersion
+	m.mu.RUnlock()
+	if !aggregate {
+		fresh, err := m.ActiveBackend().GetTorrentsFresh(ctx)
+		m.mu.RLock()
+		changed := m.targetVersion != version
+		m.mu.RUnlock()
+		if changed {
+			return nil, ErrTargetsChanged
+		}
+		return m.tagSingle(fresh), err
 	}
-	fresh, err := m.AggregateTorrents(ctx)
+	fresh, fetchedVersion, err := m.aggregateTorrentsVersion(ctx)
 	if err != nil {
 		return fresh, err
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.targetVersion != fetchedVersion || fetchedVersion != version {
+		return nil, ErrTargetsChanged
+	}
 	m.aggList, m.aggAt = fresh, time.Now()
-	m.mu.Unlock()
 	return fresh, nil
 }
 
