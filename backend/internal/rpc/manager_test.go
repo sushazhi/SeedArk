@@ -93,3 +93,21 @@ func TestSameBackendRequiresMatchingUsername(t *testing.T) {
 		t.Fatal("different downloader kinds must not match")
 	}
 }
+
+
+// 稳定服务器 ID 优先于连接参数：修改地址/用户名/密码后仍保持接管记录归属。
+func TestTargetIdentityPrefersPersistentServerID(t *testing.T) {
+	base := Target{ServerID: "server-uuid-1", Kind: driver.KindTransmission, URL: "http://one", User: "alice", Pass: "old"}
+	changed := base
+	changed.URL = "http://two"
+	changed.User = "bob"
+	changed.Pass = "new"
+	if targetIdentity(base) != targetIdentity(changed) {
+		t.Fatal("连接参数修改不应改变持久化服务器身份")
+	}
+	other := changed
+	other.ServerID = "server-uuid-2"
+	if targetIdentity(base) == targetIdentity(other) {
+		t.Fatal("不同服务器 ID 不应共享身份")
+	}
+}
