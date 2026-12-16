@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -26,6 +27,9 @@ const idShift = 40
 
 // maxLocalID 服务器本地 ID 上限（qBittorrent 的 hash→ID 映射必须落在此范围内）
 const maxLocalID = int64(1) << idShift
+
+// ErrTargetsChanged 表示聚合请求执行期间服务器拓扑发生变化，调用方应在下一轮重新拉取。
+var ErrTargetsChanged = errors.New("下载器配置已变更，丢弃过期的聚合结果")
 
 // Credentials 当前活动连接的凭据。
 // Type 决定用哪个驱动创建后端；既有配置没有该字段，缺省即 Transmission。
@@ -68,6 +72,7 @@ type Manager struct {
 	// 聚合列表缓存（见 router.go 的 GetTorrents）
 	aggList []*models.Torrent
 	aggAt   time.Time
+	targetVersion uint64 // 每次服务器拓扑/活动连接重建时递增，用于拒绝旧请求结果
 }
 
 // NewManager 创建 Manager 并初始化活动后端
@@ -129,6 +134,7 @@ func (m *Manager) Reconfigure(cred Credentials) error {
 	m.aggIndex = nil
 	m.aggList = nil
 	m.aggAt = time.Time{}
+	m.targetVersion++
 	m.mu.Unlock()
 	return nil
 }
@@ -198,6 +204,7 @@ func (m *Manager) SetTargets(targets []Target) {
 	// 把旧列表中的种子 ID 路由到另一台下载器。
 	m.aggList = nil
 	m.aggAt = time.Time{}
+	m.targetVersion++
 	m.mu.Unlock()
 }
 
@@ -233,8 +240,8 @@ func (m *Manager) AggregateIndexes() []int {
 	return append([]int(nil), m.aggIndex...)
 }
 
-// aggregateSnapshot 一次性读取聚合索引及对应成员，保证两者来自同一版本。
-func (m *Manager) aggregateSnapshot() ([]int, map[int]member, int) {
+// aggregateSnapshotVersion 一次性读取聚合索引、成员和拓扑版本，保证来自同一快照。
+func (m *Manager) aggregateSnapshotVersion() ([]int, map[int]member, int, uint64) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	indexes := append([]int(nil), m.aggIndex...)
@@ -242,13 +249,18 @@ func (m *Manager) aggregateSnapshot() ([]int, map[int]member, int) {
 	activeIdx := -1
 	for _, idx := range indexes {
 		if mb, ok := m.members[idx]; ok && mb != nil {
-			// 按值复制，避免 SetTargets 更新展示名时修改读者正在使用的成员对象。
 			members[idx] = *mb
 			if activeIdx < 0 && sameBackend(mb.target, m.cred) {
 				activeIdx = idx
 			}
 		}
 	}
+	return indexes, members, activeIdx, m.targetVersion
+}
+
+// aggregateSnapshot 保留原有接口供只读聚合查询使用。
+func (m *Manager) aggregateSnapshot() ([]int, map[int]member, int) {
+	indexes, members, activeIdx, _ := m.aggregateSnapshotVersion()
 	return indexes, members, activeIdx
 }
 
@@ -347,14 +359,27 @@ type IDGroup struct {
 // 每颗种子同时带上归属字段（服务器索引 / 名称 / 下载器类型）。
 // 单台失败只记日志并跳过，不让一台挂掉拖垮整个列表。
 func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, error) {
-	indexes, members, activeIdx := m.aggregateSnapshot()
+	list, _, err := m.aggregateTorrentsVersion(ctx)
+	return list, err
+}
+
+// aggregateTorrentsVersion 仅允许同一拓扑版本的RPC结果更新成员错误和返回给缓存层。
+func (m *Manager) aggregateTorrentsVersion(ctx context.Context) ([]*models.Torrent, uint64, error) {
+	indexes, members, activeIdx, version := m.aggregateSnapshotVersion()
 	if len(indexes) == 0 {
-		return m.ActiveBackend().GetTorrentsFresh(ctx)
+		list, err := m.ActiveBackend().GetTorrentsFresh(ctx)
+		m.mu.RLock()
+		current := m.targetVersion
+		m.mu.RUnlock()
+		if current != version {
+			return nil, version, ErrTargetsChanged
+		}
+		return m.tagSingle(list), version, err
 	}
 	type result struct {
-		idx      int
+		idx int
 		torrents []*models.Torrent
-		err      error
+		err error
 	}
 	results := make([]result, len(indexes))
 	var wg sync.WaitGroup
@@ -368,14 +393,16 @@ func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, err
 		go func(i, idx int, b driver.Backend, target Target) {
 			defer wg.Done()
 			list, err := b.GetTorrentsFresh(ctx)
-			// 打标返回的是复制后的新切片（驱动那份列表同时是它的 TTL 缓存，不能改）；
-			// 结果切片只归本协程持有，无需加锁
 			results[i] = result{idx: idx, torrents: m.tagTorrentsWithTarget(list, idx, idx == activeIdx, target), err: err}
 		}(i, idx, mb.backend, mb.target)
 	}
 	wg.Wait()
 
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.targetVersion != version {
+		return nil, version, ErrTargetsChanged
+	}
 	out := make([]*models.Torrent, 0, 128)
 	for _, r := range results {
 		if r.err != nil {
@@ -387,8 +414,7 @@ func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, err
 		m.lastSeen[r.idx] = time.Now()
 		out = append(out, r.torrents...)
 	}
-	m.mu.Unlock()
-	return out, nil
+	return out, version, nil
 }
 
 // activeIndex 当前活动连接对应的服务器索引。
