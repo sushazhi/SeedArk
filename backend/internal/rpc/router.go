@@ -95,7 +95,8 @@ func (m *Manager) AddTorrentByURL(ctx context.Context, link, downloadDir string,
 // GetSessionStats 会话统计。聚合模式下把各成员速率与计数相加，
 // 让用户看到「所有服务器合计」而不是只有活动服务器。
 func (m *Manager) GetSessionStats(ctx context.Context) (*models.SessionStats, error) {
-	if !m.AggregateEnabled() {
+	indexes, members := m.aggregateSnapshot()
+	if len(indexes) == 0 {
 		return m.Client().GetSessionStats(ctx)
 	}
 	type res struct {
@@ -103,13 +104,10 @@ func (m *Manager) GetSessionStats(ctx context.Context) (*models.SessionStats, er
 		st  *models.SessionStats
 		err error
 	}
-	indexes := m.AggregateIndexes()
 	results := make([]res, len(indexes))
 	var wg sync.WaitGroup
 	for i, idx := range indexes {
-		m.mu.RLock()
-		mb, ok := m.members[idx]
-		m.mu.RUnlock()
+		mb, ok := members[idx]
 		if !ok {
 			continue
 		}
@@ -304,18 +302,16 @@ func (m *Manager) tagOne(t *models.Torrent, id int64) {
 // ID 编码口径必须与 AggregateTorrents 的打标一致：活动服务器的 ID 不编码，
 // 否则前端按列表里的未编码 ID 查不到站点，活动服务器的种子会整列缺站点。
 func (m *Manager) GetTorrentSites(ctx context.Context) (map[int64][]string, error) {
-	if !m.AggregateEnabled() {
+	indexes, members := m.aggregateSnapshot()
+	if len(indexes) == 0 {
 		return m.ActiveBackend().GetTorrentSites(ctx)
 	}
-	indexes := m.AggregateIndexes()
 	activeIdx := m.activeIndex()
 	out := make(map[int64][]string, 256)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, idx := range indexes {
-		m.mu.RLock()
-		mb, ok := m.members[idx]
-		m.mu.RUnlock()
+		mb, ok := members[idx]
 		if !ok {
 			continue
 		}
@@ -491,18 +487,10 @@ func (m *Manager) eachIDs(ctx context.Context, ids []int64, fn func(driver.Backe
 
 // memberBackends 当前参与聚合的后端实例（有序）
 func (m *Manager) memberBackends() []driver.Backend {
-	// aggIndex 归 aggMu 管（见 SetTargets/Reconfigure），members 归 mu 管：
-	// 先拷索引再取成员，避免在同一临界区里跨两把锁
-	m.aggMu.RLock()
-	index := make([]int, len(m.aggIndex))
-	copy(index, m.aggIndex)
-	m.aggMu.RUnlock()
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	out := make([]driver.Backend, 0, len(index))
-	for _, idx := range index {
-		if mb, ok := m.members[idx]; ok && mb.backend != nil {
+	indexes, members := m.aggregateSnapshot()
+	out := make([]driver.Backend, 0, len(indexes))
+	for _, idx := range indexes {
+		if mb, ok := members[idx]; ok && mb.backend != nil {
 			out = append(out, mb.backend)
 		}
 	}
