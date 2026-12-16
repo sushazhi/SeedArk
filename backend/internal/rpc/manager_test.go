@@ -111,3 +111,26 @@ func TestTargetIdentityPrefersPersistentServerID(t *testing.T) {
 		t.Fatal("不同服务器 ID 不应共享身份")
 	}
 }
+
+
+func TestSameTargetReusesConnectionAcrossServerReorder(t *testing.T) {
+	before := Target{
+		ServerID: "stable-id", Index: 0, Kind: driver.KindQBittorrent,
+		URL: "http://downloader.local", User: "alice", Pass: "secret", Enabled: true,
+	}
+	after := before
+	after.Index = 3
+	after.Name = "renamed"
+	if !sameTarget(before, after) {
+		t.Fatal("changing server index or display name should reuse the existing backend session")
+	}
+	after.Pass = "rotated"
+	if sameTarget(before, after) {
+		t.Fatal("changing credentials must rebuild the backend session")
+	}
+	after = before
+	after.URL = "http://another.local"
+	if sameTarget(before, after) {
+		t.Fatal("changing endpoint must rebuild the backend session")
+	}
+}
