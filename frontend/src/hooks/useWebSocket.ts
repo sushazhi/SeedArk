@@ -116,9 +116,12 @@ export function useWebSocket() {
         }
       }
       ws = socket
+      // 只有当前连接实例可以改变页面状态；旧连接排队到达的事件不能覆盖新连接。
+      const isCurrentSocket = () => !closed && ws === socket
       setStatus('connecting')
       store.setWsStatus('connecting')
       socket.onopen = () => {
+        if (!isCurrentSocket()) return
         setStatus('connected')
         store.setWsStatus('connected')
         retries = 0
@@ -127,6 +130,7 @@ export function useWebSocket() {
         void fetchFallback() // 拉一次最新数据，覆盖连接期间的变更
       }
       socket.onmessage = (ev) => {
+        if (!isCurrentSocket()) return
         try {
           const msg = JSON.parse(ev.data) as WsMessage
           // data 必须是数组：异常负载缺 data 时直接写入会把 torrents 置为
@@ -148,7 +152,8 @@ export function useWebSocket() {
         }
       }
       socket.onclose = () => {
-        if (closed) return
+        if (!isCurrentSocket()) return
+        ws = null
         setStatus('disconnected')
         store.setWsStatus('disconnected')
         retries = Math.min(retries + 1, getRetryLimit())
