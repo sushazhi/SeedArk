@@ -2,10 +2,12 @@ package state
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -665,8 +667,11 @@ func Load(path string) (*Store, error) {
 	if data, err := os.ReadFile(path); err == nil {
 		var st State
 		if err := json.Unmarshal(data, &st); err != nil {
-			backup := corruptBackupPath(path)
-			if rerr := os.Rename(path, backup); rerr != nil {
+			backup, reserveErr := reserveCorruptBackupPath(path)
+			if reserveErr != nil {
+				slog.Error("状态文件解析失败，且无法预留留档文件名，已改用默认状态", "file", path, "err", err, "reserveErr", reserveErr)
+			} else if rerr := os.Rename(path, backup); rerr != nil {
+				_ = os.Remove(backup) // 释放未使用的空占位文件
 				slog.Error("状态文件解析失败，且改名留档失败，已改用默认状态", "file", path, "err", err, "renameErr", rerr)
 			} else {
 				slog.Error("状态文件解析失败，已改名留档并改用默认状态", "file", path, "backup", backup, "err", err)
@@ -694,14 +699,29 @@ func Load(path string) (*Store, error) {
 	return s, nil
 }
 
-// corruptBackupPath 损坏状态文件的留档名。已有留档时追加时间戳，
-// 不覆盖上一次的损坏文件——那里面可能有用户还想抢救的配置
-func corruptBackupPath(path string) string {
-	backup := path + ".corrupt"
-	if _, err := os.Stat(backup); err == nil {
-		backup = backup + "." + time.Now().Format("20060102150405")
+// reserveCorruptBackupPath 为损坏状态文件排他预留一个留档名。
+// 使用 O_EXCL 而不是 Stat 后直接 Rename，避免并发恢复或同一秒内重复恢复时
+// 选中同一个名字并覆盖用户可能还需要抢救的旧配置。
+func reserveCorruptBackupPath(path string) (string, error) {
+	base := path + ".corrupt"
+	for i := 0; i < 1000; i++ {
+		candidate := base
+		if i > 0 {
+			candidate = base + "." + time.Now().Format("20060102150405.000000000") + "." + strconv.Itoa(i)
+		}
+		f, err := os.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			if closeErr := f.Close(); closeErr != nil {
+				_ = os.Remove(candidate)
+				return "", closeErr
+			}
+			return candidate, nil
+		}
+		if !os.IsExist(err) {
+			return "", err
+		}
 	}
-	return backup
+	return "", fmt.Errorf("无法分配唯一的损坏状态备份名：%s", base)
 }
 
 // normalize 补齐反序列化后可能缺失的映射表，并把下线动作降级到安全一侧
