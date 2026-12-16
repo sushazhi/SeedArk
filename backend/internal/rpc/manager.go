@@ -323,13 +323,13 @@ func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, err
 			continue
 		}
 		wg.Add(1)
-		go func(i, idx int, b driver.Backend) {
+		go func(i, idx int, b driver.Backend, target Target) {
 			defer wg.Done()
 			list, err := b.GetTorrentsFresh(ctx)
 			// 打标返回的是复制后的新切片（驱动那份列表同时是它的 TTL 缓存，不能改）；
 			// 结果切片只归本协程持有，无需加锁
-			results[i] = result{idx: idx, torrents: m.tagTorrents(list, idx, idx == activeIdx, mb.target), err: err}
-		}(i, idx, mb.backend)
+			results[i] = result{idx: idx, torrents: m.tagTorrents(list, idx, idx == activeIdx, target), err: err}
+		}(i, idx, mb.backend, mb.target)
 	}
 	wg.Wait()
 
