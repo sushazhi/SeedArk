@@ -368,13 +368,14 @@ func (m *Manager) aggregateTorrentsVersion(ctx context.Context) ([]*models.Torre
 	indexes, members, activeIdx, version := m.aggregateSnapshotVersion()
 	if len(indexes) == 0 {
 		list, err := m.ActiveBackend().GetTorrentsFresh(ctx)
+		tagged := m.tagSingle(list)
 		m.mu.RLock()
 		current := m.targetVersion
 		m.mu.RUnlock()
 		if current != version {
 			return nil, version, ErrTargetsChanged
 		}
-		return m.tagSingle(list), version, err
+		return tagged, version, err
 	}
 	type result struct {
 		idx int
