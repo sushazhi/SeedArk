@@ -3,6 +3,7 @@ package torrentcreate
 import (
 	"bytes"
 	"crypto/sha1"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -237,4 +238,41 @@ func TestNormalizePieceLength(t *testing.T) {
 func hashSum(b []byte) []byte {
 	sum := sha1.Sum(b)
 	return sum[:]
+}
+
+
+func TestValidateBuildLimits(t *testing.T) {
+	cases := []struct {
+		name      string
+		total     int64
+		files     int
+		pieceSize int64
+		wantErr   error
+	}{
+		{name: "within limits", total: 1 << 30, files: 100, pieceSize: 1 << 20},
+		{name: "too many files", total: 1, files: MaxSourceFiles + 1, pieceSize: 16 * 1024, wantErr: ErrTooManyFiles},
+		{name: "source too large", total: MaxSourceBytes + 1, files: 1, pieceSize: 16 * 1024, wantErr: ErrSourceTooLarge},
+		{name: "too many pieces", total: (MaxPieceCount + 1) * (16 * 1024), files: 1, pieceSize: 16 * 1024, wantErr: ErrTooManyPieces},
+		{name: "invalid piece size", total: 1, files: 1, pieceSize: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateBuildLimits(tc.total, tc.files, tc.pieceSize)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("validateBuildLimits() error = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if tc.name == "invalid piece size" {
+				if err == nil {
+					t.Fatal("validateBuildLimits() accepted zero piece size")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("validateBuildLimits() unexpected error = %v", err)
+			}
+		})
+	}
 }
