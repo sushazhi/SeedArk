@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sushazhi/seedark/backend/internal/rpc"
@@ -28,7 +27,7 @@ type Service struct {
 
 	// tickMu 串行化一轮执行：后台定时 tick 与「立即执行」接口可能同时触发，
 	// 并发跑会让同一批种子被下发两次删除、已处理标记互相覆盖
-	tickMu sync.Mutex
+	tickSem chan struct{}
 }
 
 // Archiver 删种前留档的能力（由 pt.Service 实现）。
@@ -40,7 +39,7 @@ type Archiver interface {
 
 // New 创建做种策略服务
 func New(manager *rpc.Manager, store *state.Store) *Service {
-	return &Service{manager: manager, store: store}
+	return &Service{manager: manager, store: store, tickSem: make(chan struct{}, 1)}
 }
 
 // SetArchiver 注入留档能力（main 在 pt.Service 建好之后调用；可为 nil）
@@ -107,10 +106,26 @@ type PlanEntry struct {
 	Reason      []state.SeedPolicyReasonPart `json:"reason"`
 }
 
+// acquireTick 等待单轮执行槽；等待期间可响应请求取消和服务退出。
+func (s *Service) acquireTick(ctx context.Context) error {
+	select {
+	case s.tickSem <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-s.tickSem
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Tick 执行一轮策略评估。列表接口已带 trackerStats，站点判定无需逐种拉详情。
 func (s *Service) Tick(ctx context.Context) (*Result, error) {
-	s.tickMu.Lock()
-	defer s.tickMu.Unlock()
+	if err := s.acquireTick(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { <-s.tickSem }()
 	plan, torrents, err := s.plan(ctx)
 	if err != nil {
 		return nil, err
