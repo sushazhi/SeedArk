@@ -72,6 +72,15 @@ type pieceSegment struct {
 // Build 构建 .torrent，返回编码结果与种子名。
 // progress 以已处理字节数回调（可nil）；构建取消时返回 ctx 错误。
 func Build(root string, opts Options, progress func(processed, total int64), cancel <-chan struct{}) ([]byte, string, error) {
+	return BuildWithOpener(root, opts, progress, cancel, os.Open)
+}
+
+// BuildWithOpener 与 Build 相同，但允许调用方为每个源文件提供经过平台策略校验的打开函数。
+// 打开的文件描述符会被 worker 复用；路径不再由哈希 worker 自行重新解析。
+func BuildWithOpener(root string, opts Options, progress func(processed, total int64), cancel <-chan struct{}, openSource func(string) (*os.File, error)) ([]byte, string, error) {
+	if openSource == nil {
+		return nil, "", fmt.Errorf("源文件打开器不能为空")
+	}
 	fi, err := os.Stat(root)
 	if err != nil {
 		return nil, "", fmt.Errorf("源路径不可用: %w", err)
@@ -85,11 +94,13 @@ func Build(root string, opts Options, progress func(processed, total int64), can
 	}
 
 	var total int64
+	expectedSizes := make(map[string]int64, len(files))
 	for _, f := range files {
 		if f.size < 0 || f.size > MaxSourceBytes-total {
 			return nil, "", ErrSourceTooLarge
 		}
 		total += f.size
+		expectedSizes[f.abs] = f.size
 	}
 	pieceLength := normalizePieceLength(opts.PieceLength, total)
 	if err := validateBuildLimits(total, len(files), pieceLength); err != nil {
@@ -117,7 +128,7 @@ func Build(root string, opts Options, progress func(processed, total int64), can
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			err := hashWorker(idxCh, segments, pieceLength, hashes, &processed, cancel)
+			err := hashWorker(idxCh, segments, pieceLength, hashes, &processed, expectedSizes, openSource, cancel)
 			if err != nil {
 				errCh <- err
 			}
@@ -275,7 +286,7 @@ func planPieces(files []sourceFile, total, pieceLength int64) [][]pieceSegment {
 }
 
 // hashWorker 消费块序号，读取字节段并计算 SHA1 写入共享结果区（互不重叠，无需加锁）
-func hashWorker(idxCh <-chan int, segments [][]pieceSegment, pieceLength int64, hashes []byte, processed *atomic.Int64, cancel <-chan struct{}) error {
+func hashWorker(idxCh <-chan int, segments [][]pieceSegment, pieceLength int64, hashes []byte, processed *atomic.Int64, expectedSizes map[string]int64, openSource func(string) (*os.File, error), cancel <-chan struct{}) error {
 	// 每 worker 维护文件句柄缓存，避免小块高频开关文件
 	openFiles := make(map[string]*os.File)
 	defer func() {
@@ -287,9 +298,18 @@ func hashWorker(idxCh <-chan int, segments [][]pieceSegment, pieceLength int64, 
 		if f, ok := openFiles[path]; ok {
 			return f, nil
 		}
-		f, err := os.Open(path)
+		f, err := openSource(path)
 		if err != nil {
 			return nil, err
+		}
+		info, err := f.Stat()
+		if err != nil {
+			_ = f.Close()
+			return nil, err
+		}
+		if !info.Mode().IsRegular() || info.Size() != expectedSizes[path] {
+			_ = f.Close()
+			return nil, fmt.Errorf("源文件在扫描后发生变化，请重新选择")
 		}
 		openFiles[path] = f
 		return f, nil
