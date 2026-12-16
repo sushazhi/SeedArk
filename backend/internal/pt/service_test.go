@@ -1,6 +1,8 @@
 package pt
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -671,5 +673,17 @@ func TestUpsertAndDeleteProfile(t *testing.T) {
 	}
 	if profiles := st.Get().SiteProfiles; len(profiles) != 0 {
 		t.Errorf("删除后规则数 = %d, want 0", len(profiles))
+	}
+}
+
+
+// A queued sample must not keep service shutdown waiting after cancellation.
+func TestAcquireSampleHonorsContextCancellation(t *testing.T) {
+	s := &Service{sampleSem: make(chan struct{}, 1)}
+	s.sampleSem <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.acquireSample(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("acquireSample() error = %v, want context.Canceled", err)
 	}
 }
