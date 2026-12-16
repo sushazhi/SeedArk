@@ -594,6 +594,10 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
   const persistServers = async (next: ServerInfo[]) => {
     try {
       const res = await serverApi.save(next)
+      // 新增服务器的稳定 ID 由后端生成；保存后回读，确保后续重排/编辑始终携带 ID。
+      const list = await serverApi.list()
+      setServers(list.servers)
+      setCurrentServerIndex(list.activeServer)
       if (res?.warning) toast.warning(res.warning)
       else toast.success(t('toast.updated'))
     } catch {
