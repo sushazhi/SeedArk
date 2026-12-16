@@ -274,3 +274,34 @@ func TestArchiveCorruptStateFileRejectsConcurrentReplacement(t *testing.T) {
 		t.Fatalf("拒绝归档后不应留下不完整备份：matches=%v err=%v", matches, err)
 	}
 }
+
+
+// 旧状态中的服务器没有 ID 时，Load 必须生成并立即持久化，重启后身份保持不变。
+func TestLoadMigratesAndPersistsServerIDs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	legacy := `{"servers":[{"name":"one","type":"transmission","url":"http://one","user":"u","pass":"p","enabled":true},{"name":"two","type":"qbittorrent","url":"http://two","user":"u","pass":"p","enabled":true}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Load(path)
+	if err != nil { t.Fatal(err) }
+	first := store.Get().Servers
+	if len(first) != 2 || first[0].ID == "" || first[1].ID == "" || first[0].ID == first[1].ID {
+		t.Fatalf("迁移后服务器 ID 无效: %+v", first)
+	}
+	reloaded, err := Load(path)
+	if err != nil { t.Fatal(err) }
+	second := reloaded.Get().Servers
+	if second[0].ID != first[0].ID || second[1].ID != first[1].ID {
+		t.Fatalf("服务器 ID 未持久化: first=%+v second=%+v", first, second)
+	}
+}
+
+// 重复 ID 不允许造成两个下载器共享同一身份。
+func TestNormalizeReplacesDuplicateServerIDs(t *testing.T) {
+	st := State{Servers: []Server{{ID: "duplicate"}, {ID: "duplicate"}}}
+	if !st.normalize() { t.Fatal("重复 ID 应触发迁移") }
+	if st.Servers[0].ID == "" || st.Servers[1].ID == "" || st.Servers[0].ID == st.Servers[1].ID {
+		t.Fatalf("重复 ID 未修复: %+v", st.Servers)
+	}
+}
