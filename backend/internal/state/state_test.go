@@ -248,3 +248,29 @@ func TestLoadLegacyStateNormalizesNewFields(t *testing.T) {
 		t.Fatal("旧状态缺少的 slice 字段应被 normalize 补齐")
 	}
 }
+
+
+// 如果状态文件在 Load 读取损坏内容后被外部修复/替换，归档不得把新文件覆盖成默认状态。
+func TestArchiveCorruptStateFileRejectsConcurrentReplacement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sa-state.json")
+	original := []byte("{broken json")
+	repaired := []byte(`{"servers":[]}`)
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟 Load 读到损坏内容后，外部进程先修复了文件。
+	if err := os.WriteFile(path, repaired, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archiveCorruptStateFile(path, original); err == nil {
+		t.Fatal("文件内容已变化时应拒绝归档")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(repaired) {
+		t.Fatalf("外部修复后的文件必须保留，got=%q err=%v", got, err)
+	}
+	matches, err := filepath.Glob(path + ".corrupt*")
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("拒绝归档后不应留下不完整备份：matches=%v err=%v", matches, err)
+	}
+}
