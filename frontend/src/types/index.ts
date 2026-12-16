@@ -425,6 +425,7 @@ export interface FilterOptions {
 
 // 多服务器
 export interface ServerInfo {
+  id?: string
   index?: number
   name: string
   // 下载器类型：transmission（默认）| qbittorrent
