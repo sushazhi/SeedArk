@@ -256,6 +256,7 @@ func (m *Manager) tagSingle(list []*models.Torrent) []*models.Torrent {
 		cp := *item
 		owner := idx
 		cp.ServerIndex = &owner
+		cp.ServerKey = targetIdentity(t)
 		cp.ServerName = t.Label()
 		cp.Kind = t.Kind.String()
 		out = append(out, &cp)
@@ -294,6 +295,7 @@ func (m *Manager) tagOne(t *models.Torrent, id int64) {
 	}
 	target := m.targetAt(idx)
 	t.ServerIndex = &idx
+	t.ServerKey = targetIdentity(target)
 	t.ServerName = target.Label()
 	t.Kind = target.Kind.String()
 }
