@@ -145,6 +145,9 @@ func (m *Manager) SetTargets(targets []Target) {
 	next := make(map[int]*member, len(targets))
 	index := make([]int, 0, len(targets))
 	m.mu.Lock()
+	// 错误表按当前服务器索引展示，重建配置时清除旧索引上的错误，避免重排后
+	// 把上一台服务器的错误提示显示到另一台服务器上；本轮连接失败会重新写入。
+	m.lastErr = make(map[int]string)
 	// 先按持久化 ID 建立旧成员索引。服务器重排会改变面板索引，但不应因此
 	// 丢弃已登录的后端实例并重新认证（qBittorrent 可能累计失败登录并封 IP）。
 	oldByServerID := make(map[string]*member, len(m.members))
