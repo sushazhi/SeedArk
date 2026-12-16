@@ -341,10 +341,11 @@ func (s *Service) sync(ctx context.Context, torrents []*rpc.Torrent, desired map
 		}
 	}
 	// 接管表里已不存在的种子（被删除）直接清理
-	for id := range newApplied {
-		if _, ok := byID[id]; !ok {
+	for id, applied := range newApplied {
+		if _, ok := byID[id]; !ok && applied.ServerIndex != nil {
 			delete(newApplied, id)
 		}
+		// 无法确认归属的旧版孤立记录保留，避免把切换前的接管状态静默丢弃。
 	}
 
 	// 下发限速：成功与否的接管记录都已写入 newApplied——
