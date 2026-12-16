@@ -72,6 +72,12 @@ func (j *createJob) snapshot() (status, name, errMsg string, data []byte, total 
 	return j.status, j.name, j.errMsg, j.data, j.total, j.autoAdded
 }
 
+func (j *createJob) expired(now time.Time) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.status != "running" && now.Sub(j.CreatedAt) > createJobTTL
+}
+
 // createJobTTL 任务结果保留时长，过期后在下次创建或查询时惰性清理
 const createJobTTL = time.Hour
 
@@ -225,7 +231,7 @@ func (h *Handler) storeCreateJob(job *createJob) (string, error) {
 	// 惰性清理过期任务
 	now := time.Now()
 	for k, j := range h.createJobs {
-		if now.Sub(j.CreatedAt) > createJobTTL {
+		if j.expired(now) {
 			delete(h.createJobs, k)
 		}
 	}
@@ -239,7 +245,7 @@ func (h *Handler) getCreateJob(id string) *createJob {
 	defer h.createMu.Unlock()
 	now := time.Now()
 	for key, job := range h.createJobs {
-		if now.Sub(job.CreatedAt) > createJobTTL {
+		if job.expired(now) {
 			delete(h.createJobs, key)
 		}
 	}
