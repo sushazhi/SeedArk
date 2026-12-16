@@ -39,9 +39,8 @@ type Service struct {
 	manager *rpc.Manager
 	store   *state.Store
 
-	// tickMu 串行化一轮计算：后台定时 tick 与「立即应用」可能同时触发，
-	// 避免并发下发 / 并发写状态文件导致接管表互相覆盖
-	tickMu sync.Mutex
+	// tickSem 串行化一轮计算；等待者可响应 Context 取消。
+	tickSem chan struct{}
 
 	siteMu    sync.Mutex
 	siteNames map[int64][]string
@@ -50,7 +49,7 @@ type Service struct {
 
 // New 创建组内总限速引擎
 func New(manager *rpc.Manager, store *state.Store) *Service {
-	return &Service{manager: manager, store: store}
+	return &Service{manager: manager, store: store, tickSem: make(chan struct{}, 1)}
 }
 
 // Result 一轮限速计算的统计，供「立即执行」接口回显
@@ -84,10 +83,26 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+// acquireTick 等待单轮执行槽；等待期间可响应请求取消和服务退出。
+func (s *Service) acquireTick(ctx context.Context) error {
+	select {
+	case s.tickSem <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-s.tickSem
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Tick 执行一轮组内限速计算与下发
 func (s *Service) Tick(ctx context.Context) (*Result, error) {
-	s.tickMu.Lock()
-	defer s.tickMu.Unlock()
+	if err := s.acquireTick(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { <-s.tickSem }()
 	// 当前下载器不具备「遵循全局限速」语义（qBittorrent 的单种限速是绝对值）：
 	// 引擎的接管判定 isFixed() 依赖该标记区分「用户手动限速」与「引擎写入」，
 	// 缺了它会把用户手动设的限速误判为可接管并覆盖掉，因此直接不启用。
