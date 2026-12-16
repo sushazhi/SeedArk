@@ -30,7 +30,7 @@ func TestAggregateSnapshotKeepsIndexesAndMembersConsistent(t *testing.T) {
 		}
 	}()
 
-	for reader := 0; reader < 4; reader++ {
+	for range 4 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
