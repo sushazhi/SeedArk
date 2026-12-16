@@ -206,13 +206,14 @@ func (m *Manager) GetTorrents(ctx context.Context) ([]*models.Torrent, error) {
 	m.mu.RUnlock()
 	if !aggregate {
 		fresh, err := m.ActiveBackend().GetTorrents(ctx)
+		tagged := m.tagSingle(fresh)
 		m.mu.RLock()
 		changed := m.targetVersion != version
 		m.mu.RUnlock()
 		if changed {
 			return nil, ErrTargetsChanged
 		}
-		return m.tagSingle(fresh), err
+		return tagged, err
 	}
 	if len(list) > 0 && time.Since(at) < aggListTTL {
 		return list, nil
@@ -238,13 +239,14 @@ func (m *Manager) GetTorrentsFresh(ctx context.Context) ([]*models.Torrent, erro
 	m.mu.RUnlock()
 	if !aggregate {
 		fresh, err := m.ActiveBackend().GetTorrentsFresh(ctx)
+		tagged := m.tagSingle(fresh)
 		m.mu.RLock()
 		changed := m.targetVersion != version
 		m.mu.RUnlock()
 		if changed {
 			return nil, ErrTargetsChanged
 		}
-		return m.tagSingle(fresh), err
+		return tagged, err
 	}
 	fresh, fetchedVersion, err := m.aggregateTorrentsVersion(ctx)
 	if err != nil {
