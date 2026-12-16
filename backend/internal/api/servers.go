@@ -159,6 +159,30 @@ func (h *Handler) deleteServer(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "无效的服务器索引")
 		return
 	}
+	// 删除下载器会让 Manager 丢弃该成员的连接实例；若组内限速仍有接管记录，
+	// 后续将无法向已删除的下载器发送恢复限速的请求，可能留下引擎侧限速残留。
+	// 先按稳定 ServerID 检查，兼容旧记录时再按服务器索引/活动服务器归属判断。
+	current := h.state.Get()
+	if idx >= 0 && idx < len(current.Servers) {
+		server := current.Servers[idx]
+		for torrentID, applied := range current.SpeedPolicyApplied {
+			owned := applied.ServerKey != "" && applied.ServerKey == server.ID
+			if applied.ServerKey == "" {
+				if applied.ServerIndex != nil {
+					owned = *applied.ServerIndex == idx
+				} else if ownerIndex, _ := rpc.DecodeID(torrentID); ownerIndex >= 0 {
+					owned = ownerIndex == idx
+				} else {
+					owned = current.ActiveServer == idx
+				}
+			}
+			if owned {
+				respondError(c, http.StatusConflict,
+					"该服务器仍有组内限速接管记录，请先恢复该服务器的限速设置后再删除；服务器离线时请先恢复连接")
+				return
+			}
+		}
+	}
 	var (
 		deleted   bool
 		wasActive bool
