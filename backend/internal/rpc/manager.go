@@ -168,14 +168,19 @@ func (m *Manager) SetTargets(targets []Target) {
 		next[idx] = &member{target: t, backend: b}
 	}
 	sort.Ints(index)
+	// 单台服务器不启用聚合视图，但仍保留成员元数据供单服务器种子打上稳定归属 ID。
 	// members 与 aggIndex 作为同一个状态快照发布，读者不会观察到新旧配置混合。
+	aggIndex := index
+	if len(aggIndex) < 2 {
+		aggIndex = nil
+	}
 	m.members = next
-	m.aggIndex = index
+	m.aggIndex = aggIndex
 	m.mu.Unlock()
 }
 
-// targetIdentity 为服务器配置生成不含明文凭据的稳定摘要。
-// 不包含列表索引，因此服务器重排后仍能识别同一下载器；密码轮换也不改变归属。
+// targetIdentity 优先使用持久化服务器 ID；旧调用方未提供 ID 时回退到配置摘要。
+// 持久化 ID 不受服务器重排、地址/用户名/密码轮换影响。
 func targetIdentity(t Target) string {
 	if t.ServerID != "" {
 		return t.ServerID
