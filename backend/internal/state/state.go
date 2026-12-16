@@ -1,6 +1,8 @@
 package state
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -671,7 +673,7 @@ func Load(path string) (*Store, error) {
 	if data, err := os.ReadFile(path); err == nil {
 		var st State
 		if err := json.Unmarshal(data, &st); err != nil {
-			backup, archiveErr := archiveCorruptStateFile(path)
+			backup, archiveErr := archiveCorruptStateFile(path, data)
 			if archiveErr != nil {
 				// 无法保证原始损坏文件得到保留时，不能继续写默认状态。
 				return nil, fmt.Errorf("状态文件损坏且无法安全留档：%w", archiveErr)
@@ -703,7 +705,7 @@ func Load(path string) (*Store, error) {
 // archiveCorruptStateFile 将损坏文件复制到同目录下通过 O_EXCL 排他创建的备份，
 // 同步并关闭备份后才删除原路径。相比 Stat+Rename，它不会覆盖旧备份；相比硬链接，
 // 也兼容不支持 hard link 的 NAS / Windows 文件系统。复制中断时保留原件。
-func archiveCorruptStateFile(path string) (string, error) {
+func archiveCorruptStateFile(path string, expected ...[]byte) (string, error) {
 	base := path + ".corrupt"
 	for i := 0; i < 1000; i++ {
 		candidate := base
@@ -724,8 +726,15 @@ func archiveCorruptStateFile(path string) (string, error) {
 			_ = os.Remove(candidate)
 			return "", err
 		}
-		_, copyErr := io.Copy(dst, src)
+		hasher := sha256.New()
+		_, copyErr := io.Copy(dst, io.TeeReader(src, hasher))
 		srcCloseErr := src.Close()
+		if copyErr == nil && len(expected) > 0 {
+			want := sha256.Sum256(expected[0])
+			if !bytes.Equal(hasher.Sum(nil), want[:]) {
+				copyErr = fmt.Errorf("状态文件在读取与归档之间发生变化，拒绝用旧损坏快照替换新文件")
+			}
+		}
 		if copyErr == nil {
 			copyErr = dst.Sync()
 		}
