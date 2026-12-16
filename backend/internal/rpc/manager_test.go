@@ -40,9 +40,9 @@ func TestAggregateSnapshotKeepsIndexesAndMembersConsistent(t *testing.T) {
 					return
 				default:
 				}
-				indexes, members := m.aggregateSnapshot()
+				indexes, members, _ := m.aggregateSnapshot()
 				for _, idx := range indexes {
-					if members[idx] == nil {
+					if got, ok := members[idx]; !ok || got.target.Index != idx {
 						t.Errorf("snapshot returned index %d without a matching member", idx)
 						return
 					}
@@ -61,8 +61,11 @@ func TestAggregateSnapshotReturnsIndependentIndexSlice(t *testing.T) {
 		aggIndex: []int{2},
 	}
 
-	indexes, members := m.aggregateSnapshot()
-	if len(indexes) != 1 || members[2] == nil {
+	indexes, members, _ := m.aggregateSnapshot()
+	if len(indexes) != 1 {
+		t.Fatalf("unexpected snapshot indexes: %v", indexes)
+	}
+	if got, ok := members[2]; !ok || got.target.Index != 2 {
 		t.Fatalf("unexpected snapshot: indexes=%v members=%v", indexes, members)
 	}
 	indexes[0] = 99
