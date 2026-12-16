@@ -38,6 +38,7 @@ type Credentials struct {
 
 // Target 一台可聚合的下载器（来自持久化的服务器列表）
 type Target struct {
+	ServerID string
 	Index   int
 	Kind    driver.Kind
 	Name    string
@@ -176,13 +177,17 @@ func (m *Manager) SetTargets(targets []Target) {
 // targetIdentity 为服务器配置生成不含明文凭据的稳定摘要。
 // 不包含列表索引，因此服务器重排后仍能识别同一下载器；密码轮换也不改变归属。
 func targetIdentity(t Target) string {
+	if t.ServerID != "" {
+		return t.ServerID
+	}
+	// 兼容未携带持久化 ID 的调用方；新配置路径始终优先使用 ServerID。
 	sum := sha256.Sum256([]byte(t.Kind.String() + "\x00" + t.URL + "\x00" + t.User))
 	return hex.EncodeToString(sum[:])
 }
 
 // sameTarget 两个目标是否复用同一个后端实例（忽略纯展示用的 Name）
 func sameTarget(a, b Target) bool {
-	return a.Index == b.Index && a.Kind == b.Kind && a.URL == b.URL &&
+	return a.ServerID == b.ServerID && a.Index == b.Index && a.Kind == b.Kind && a.URL == b.URL &&
 		a.User == b.User && a.Pass == b.Pass && a.Enabled == b.Enabled
 }
 
