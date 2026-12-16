@@ -340,13 +340,8 @@ func (s *Service) sync(ctx context.Context, torrents []*rpc.Torrent, desired map
 			clearApplied(newApplied, id, dir)
 		}
 	}
-	// 接管表里已不存在的种子（被删除）直接清理
-	for id, applied := range newApplied {
-		if _, ok := byID[id]; !ok && (applied.ServerKey != "" || applied.ServerIndex != nil) {
-			delete(newApplied, id)
-		}
-		// 无法确认归属的旧版孤立记录保留，避免把切换前的接管状态静默丢弃。
-	}
+	// 已知归属且所属下载器可见的孤立记录已由 reconcileAppliedIdentity 清理。
+	// 不在当前聚合列表中的其他记录可能属于离线/禁用下载器，必须保留。
 
 	// 下发限速：成功与否的接管记录都已写入 newApplied——
 	// 失败时种子仍保持原样，下轮会按「引擎未接管」再次尝试下发
@@ -422,6 +417,8 @@ func reconcileAppliedIdentity(applied map[int64]state.SpeedApplied, torrents []*
 	currentByKey := make(map[string]*rpc.Torrent, len(torrents))
 	currentByIndex := make(map[ownerKey]*rpc.Torrent, len(torrents))
 	currentByID := make(map[int64]*rpc.Torrent, len(torrents))
+	seenServers := make(map[string]struct{}, len(torrents))
+	seenIndexes := make(map[int]struct{}, len(torrents))
 	for _, t := range torrents {
 		if t == nil {
 			continue
@@ -429,9 +426,11 @@ func reconcileAppliedIdentity(applied map[int64]state.SpeedApplied, torrents []*
 		currentByID[t.ID] = t
 		localID := localTorrentID(t.ID)
 		if t.ServerKey != "" {
+			seenServers[t.ServerKey] = struct{}{}
 			currentByKey[t.ServerKey+"\x00"+strconv.FormatInt(localID, 10)] = t
 		}
 		if t.ServerIndex != nil {
+			seenIndexes[*t.ServerIndex] = struct{}{}
 			currentByIndex[ownerKey{server: *t.ServerIndex, local: localID}] = t
 		}
 	}
@@ -450,11 +449,18 @@ func reconcileAppliedIdentity(applied map[int64]state.SpeedApplied, torrents []*
 			out[current.ID] = speedAppliedIdentity(current, a)
 			continue
 		}
-		if a.ServerKey != "" || a.ServerIndex != nil {
-			// 已知归属的种子/服务器不在当前列表，清除无效记录。
-			continue
+		// 只有当所属下载器当前确实出现在聚合结果中，才能确认该本地种子已不存在。
+		// 下载器离线、禁用或暂时不可见时必须保留记录，避免丢失后续释放限速所需的信息。
+		if a.ServerKey != "" {
+			if _, serverAvailable := seenServers[a.ServerKey]; serverAvailable {
+				continue
+			}
+		} else if a.ServerIndex != nil {
+			if _, serverAvailable := seenIndexes[*a.ServerIndex]; serverAvailable {
+				continue
+			}
 		}
-		// 无法确认归属的旧版孤立记录保留，绝不猜测到另一台同号种子。
+		// 归属未知或所属下载器不可见：保留，绝不猜测到另一台同号种子。
 		out[id] = a
 	}
 	return out
@@ -508,10 +514,8 @@ func (s *Service) releaseAll(ctx context.Context, st *state.State) (persisted bo
 	for id, a := range st.SpeedPolicyApplied {
 		t, ok := byID[id]
 		if !ok {
-			if a.ServerKey == "" && a.ServerIndex == nil {
-				// 无法确认归属的旧版记录保留，不能因切换后 ID 变化而静默丢弃。
-				kept[id] = a
-			}
+			// 记录可能属于暂时离线/禁用的下载器；保留到该下载器重新可见后再释放。
+			kept[id] = a
 			continue
 		}
 		for dir, cap := range map[string]int64{state.SpeedDirectionDown: a.Down, state.SpeedDirectionUp: a.Up} {
