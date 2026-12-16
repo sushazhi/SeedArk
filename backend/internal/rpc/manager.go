@@ -375,7 +375,7 @@ func (m *Manager) activeIndex() int {
 
 // sameBackend 目标与当前凭据是否指向同一台下载器
 func sameBackend(t Target, c Credentials) bool {
-	return t.URL == c.URL && t.Kind == driver.NormalizeKind(c.Type.String())
+	return t.URL == c.URL && t.User == c.User && t.Kind == driver.NormalizeKind(c.Type.String())
 }
 
 // tagTorrents 给一台服务器的种子打上「归属 + 全局 ID」。
