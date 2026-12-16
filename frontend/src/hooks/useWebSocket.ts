@@ -7,13 +7,9 @@ import { APP_BASE } from '@/platform/appBase'
 import { DEMO_MODE, DemoSocket } from '@/demo'
 import type { WsMessage } from '@/types'
 import { fallbackPollMs } from './webSocketPolling'
+import { retryDelayMs, retryLimit } from './webSocketRetry'
 
 export type WsStatus = 'connecting' | 'connected' | 'disconnected'
-
-// 首次连接阶段快速判定环境是否支持 WebSocket；成功过后放宽重试上限，
-// 允许开发态热重启或短暂网络中断后自动恢复。
-const MAX_WS_RETRIES = 5
-const MAX_WS_RETRIES_AFTER_SUCCESS = 30
 
 // WebSocket 连接管理（自动重连，指数退避）
 // 兜底策略：某些环境（如内嵌 WebView）会阻断 WebSocket，此时退化用 REST API 轮询，保证数据可显示
@@ -30,7 +26,7 @@ export function useWebSocket() {
     let fallbackInFlight = false
     let dataRevision = 0
     // 首次成功连接前用较小上限（快速判定环境是否支持 ws），之后放宽以便后端重启后自动恢复
-    const retryLimit = () => (everConnected ? MAX_WS_RETRIES_AFTER_SUCCESS : MAX_WS_RETRIES)
+    const getRetryLimit = () => retryLimit(everConnected)
 
     const store = useAppStore.getState()
 
@@ -83,7 +79,7 @@ export function useWebSocket() {
         window.clearTimeout(retryTimer)
         retryTimer = null
       }
-      if (retries >= retryLimit()) {
+      if (retries >= getRetryLimit()) {
         // ws 在此环境不可用，停止重连，仅用 REST 轮询
         setStatus('disconnected')
         store.setWsStatus('disconnected')
@@ -96,7 +92,12 @@ export function useWebSocket() {
       let handshake = ''
       const token = getAuthToken()
       if (token && !DEMO_MODE) {
-        const ticket = await fetchWsTicket()
+        let ticket: string | null = null
+        try {
+          ticket = await fetchWsTicket()
+        } catch {
+          // 换票服务暂时不可用时回退到兼容令牌握手，避免一次网络错误中断整个连接流程。
+        }
         if (closed || seq !== connectSeq) return
         handshake = ticket
           ? `?ticket=${encodeURIComponent(ticket)}`
@@ -150,11 +151,11 @@ export function useWebSocket() {
         if (closed) return
         setStatus('disconnected')
         store.setWsStatus('disconnected')
-        retries = Math.min(retries + 1, retryLimit())
+        retries = Math.min(retries + 1, getRetryLimit())
         // 页面隐藏期间不启动定时轮询或重连；恢复可见时由 visibilitychange 统一续接。
         if (document.hidden) return
         startPolling() // ws 断开，REST 轮询兜底
-        retryTimer = window.setTimeout(() => void connect(), Math.min(1000 * retries, 30000))
+        retryTimer = window.setTimeout(() => void connect(), retryDelayMs(retries))
       }
       // 不在 onerror 中手动 close（避免在连接未打开时抛 "WebSocket closed without opened"），
       // 让浏览器自动触发 onclose 完成清理与重试
@@ -172,7 +173,7 @@ export function useWebSocket() {
         return
       }
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
-      if (retries >= retryLimit()) startPolling()
+      if (retries >= getRetryLimit()) startPolling()
       else void connect()
     }
 
