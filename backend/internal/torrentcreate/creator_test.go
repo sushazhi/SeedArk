@@ -5,9 +5,9 @@ import (
 	"crypto/sha1"
 	"errors"
 	"os"
-	"strings"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
