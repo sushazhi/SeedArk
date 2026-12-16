@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sushazhi/seedark/backend/internal/driver"
+	"github.com/sushazhi/seedark/backend/internal/models"
 )
 
 func TestAggregateSnapshotKeepsIndexesAndMembersConsistent(t *testing.T) {
@@ -160,5 +161,32 @@ func TestSetTargetsReindexesExistingMemberWithoutRecreatingIt(t *testing.T) {
 	}
 	if len(m.lastErr) != 0 {
 		t.Fatalf("stale errors from previous indexes should be cleared: %v", m.lastErr)
+	}
+}
+
+
+func TestSetTargetsInvalidatesAggregateTorrentCache(t *testing.T) {
+	oldTarget := Target{
+		ServerID: "stable-downloader-id", Index: 0, Kind: driver.KindTransmission,
+		URL: "http://one.local", Enabled: true,
+	}
+	m := &Manager{
+		members: map[int]*member{
+			0: {target: oldTarget},
+		},
+		aggIndex: []int{0, 1},
+		aggList:  []*models.Torrent{},
+		aggAt:    time.Now(),
+	}
+	if m.aggList == nil {
+		t.Fatal("test setup: expected a populated cache marker")
+	}
+
+	changed := oldTarget
+	changed.Index = 1
+	m.SetTargets([]Target{changed})
+
+	if m.aggList != nil || !m.aggAt.IsZero() {
+		t.Fatal("changing downloader membership/index must invalidate the aggregate torrent cache")
 	}
 }
