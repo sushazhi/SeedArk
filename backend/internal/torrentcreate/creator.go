@@ -8,6 +8,7 @@ package torrentcreate
 import (
 	"bytes"
 	"crypto/sha1"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -16,6 +17,22 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+)
+
+// Options 创建种子的元信息选项
+const (
+	// MaxSourceFiles 限制单个种子包含的文件数，避免目录扫描和元数据无限膨胀。
+	MaxSourceFiles = 10_000
+	// MaxSourceBytes 限制单个种子的源数据体积（8 TiB）。
+	MaxSourceBytes int64 = 8 << 40
+	// MaxPieceCount 限制分片数，避免用户指定极小 piece length 后分配过大的索引/哈希数组。
+	MaxPieceCount int64 = 250_000
+)
+
+var (
+	ErrTooManyFiles  = errors.New("文件数量超过建种上限")
+	ErrSourceTooLarge = errors.New("源数据超过建种体积上限")
+	ErrTooManyPieces = errors.New("分片数量超过建种上限，请增大分片大小")
 )
 
 // Options 创建种子的元信息选项
@@ -69,9 +86,15 @@ func Build(root string, opts Options, progress func(processed, total int64), can
 
 	var total int64
 	for _, f := range files {
+		if f.size < 0 || f.size > MaxSourceBytes-total {
+			return nil, "", ErrSourceTooLarge
+		}
 		total += f.size
 	}
 	pieceLength := normalizePieceLength(opts.PieceLength, total)
+	if err := validateBuildLimits(total, len(files), pieceLength); err != nil {
+		return nil, "", err
+	}
 	segments := planPieces(files, total, pieceLength)
 	nPieces := len(segments)
 
@@ -79,8 +102,10 @@ func Build(root string, opts Options, progress func(processed, total int64), can
 	hashes := make([]byte, nPieces*20)
 	var processed atomic.Int64
 	workers := runtime.NumCPU()
-	if workers > 16 {
-		workers = 16
+	// 每个 worker 最多分配一个 16 MiB 缓冲区；限制为 4，避免并发建种时
+	// 单任务就占用数百 MiB 的临时内存。
+	if workers > 4 {
+		workers = 4
 	}
 	if workers < 1 {
 		workers = 1
@@ -157,6 +182,9 @@ func collectFiles(root string, fi os.FileInfo, nameOverride string) ([]sourceFil
 		if err != nil {
 			return err
 		}
+		if len(files) >= MaxSourceFiles {
+			return ErrTooManyFiles
+		}
 		files = append(files, sourceFile{
 			abs:  p,
 			rel:  dirName + "/" + filepath.ToSlash(rel),
@@ -169,6 +197,26 @@ func collectFiles(root string, fi os.FileInfo, nameOverride string) ([]sourceFil
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].rel < files[j].rel })
 	return files, name, nil
+}
+
+// validateBuildLimits 在分配分片计划和哈希缓冲区前拒绝超限任务。
+func validateBuildLimits(total int64, fileCount int, pieceLength int64) error {
+	if fileCount > MaxSourceFiles {
+		return ErrTooManyFiles
+	}
+	if total < 0 || total > MaxSourceBytes {
+		return ErrSourceTooLarge
+	}
+	if total > 0 {
+		if pieceLength <= 0 {
+			return fmt.Errorf("分片大小无效")
+		}
+		pieces := (total-1)/pieceLength + 1
+		if pieces > MaxPieceCount {
+			return ErrTooManyPieces
+		}
+	}
+	return nil
 }
 
 // planPieces 预先计算每个块的字节段（可能跨文件），
