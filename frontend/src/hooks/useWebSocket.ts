@@ -10,6 +10,11 @@ import { fallbackPollMs } from './webSocketPolling'
 
 export type WsStatus = 'connecting' | 'connected' | 'disconnected'
 
+// 首次连接阶段快速判定环境是否支持 WebSocket；成功过后放宽重试上限，
+// 允许开发态热重启或短暂网络中断后自动恢复。
+const MAX_WS_RETRIES = 5
+const MAX_WS_RETRIES_AFTER_SUCCESS = 30
+
 // WebSocket 连接管理（自动重连，指数退避）
 // 兜底策略：某些环境（如内嵌 WebView）会阻断 WebSocket，此时退化用 REST API 轮询，保证数据可显示
 export function useWebSocket() {
