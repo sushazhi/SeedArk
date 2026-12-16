@@ -25,7 +25,7 @@ type Service struct {
 	// 不留档就等于把「删除后悔药」在损失最大的场景里关掉了。
 	archiver Archiver
 
-	// tickMu 串行化一轮执行：后台定时 tick 与「立即执行」接口可能同时触发，
+	// tickSem 串行化一轮执行：后台定时 tick 与「立即执行」接口可能同时触发，
 	// 并发跑会让同一批种子被下发两次删除、已处理标记互相覆盖
 	tickSem chan struct{}
 }
