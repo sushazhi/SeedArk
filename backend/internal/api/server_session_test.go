@@ -482,3 +482,27 @@ func TestSaveServersAssignsUniqueIdentityToNewEntries(t *testing.T) {
 		t.Fatalf("中间插入新服务器时旧身份被覆盖: %+v", got)
 	}
 }
+
+func TestDeleteServerRefusesUnreleasedSpeedPolicyOwnership(t *testing.T) {
+	f := newMemberFixture(t)
+	f.engine.DELETE("/api/servers/:index", f.handler.deleteServer)
+	if err := f.handler.state.Update(func(st *state.State) {
+		st.Servers[1].ID = "stable-server-id-1"
+		st.SpeedPolicyApplied = map[int64]state.SpeedApplied{
+			123: {ServerKey: "stable-server-id-1", LocalID: 123, Down: 512},
+		}
+	}); err != nil {
+		t.Fatalf("写入测试状态失败: %v", err)
+	}
+
+	code, resp := f.doJSON(t, "DELETE", "/api/servers/1", "")
+	if code != http.StatusConflict {
+		t.Fatalf("删除仍有接管记录的服务器应返回 409，got=%d resp=%v", code, resp)
+	}
+	if !strings.Contains(resp["message"].(string), "限速接管记录") {
+		t.Fatalf("响应未说明阻止删除的原因: %v", resp)
+	}
+	if got := f.handler.state.Get().Servers; len(got) != 4 || got[1].ID != "stable-server-id-1" {
+		t.Fatalf("被保护的服务器不应被删除: %+v", got)
+	}
+}
