@@ -2,7 +2,9 @@ package state
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +22,7 @@ import (
 // 这样既有部署的状态文件无需迁移即可继续工作。
 // Pass 在 qBittorrent 下既可以是密码，也可以是 5.2+ 的 API Key（qbt_ 前缀）。
 type Server struct {
+	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Type    string `json:"type"`
 	URL     string `json:"url"`
@@ -680,7 +683,11 @@ func Load(path string) (*Store, error) {
 			}
 			slog.Error("状态文件解析失败，已留档并改用默认状态", "file", path, "backup", backup, "err", err)
 		} else {
-			st.normalize()
+			if st.normalize() {
+				if err := s.save(&st); err != nil {
+					return nil, fmt.Errorf("持久化服务器身份迁移失败: %w", err)
+				}
+			}
 			s.data = &st
 			return s, nil
 		}
@@ -758,8 +765,25 @@ func archiveCorruptStateFile(path string, expected ...[]byte) (string, error) {
 	return "", fmt.Errorf("无法分配唯一的损坏状态备份名：%s", base)
 }
 
-// normalize 补齐反序列化后可能缺失的映射表，并把下线动作降级到安全一侧
-func (st *State) normalize() {
+// normalize 补齐反序列化后可能缺失的映射表、服务器稳定身份，并把下线动作降级到安全一侧。
+// 返回值仅表示服务器身份发生变化，Load 据此将迁移结果立即持久化。
+func (st *State) normalize() bool {
+	serverIDsChanged := false
+	seenServerIDs := make(map[string]struct{}, len(st.Servers))
+	for i := range st.Servers {
+		id := st.Servers[i].ID
+		if id == "" {
+			id = newServerID()
+			st.Servers[i].ID = id
+			serverIDsChanged = true
+		}
+		if _, exists := seenServerIDs[id]; exists {
+			id = newServerID()
+			st.Servers[i].ID = id
+			serverIDsChanged = true
+		}
+		seenServerIDs[id] = struct{}{}
+	}
 	if st.ProcessedMoves == nil {
 		st.ProcessedMoves = map[string]string{}
 	}
@@ -781,6 +805,16 @@ func (st *State) normalize() {
 			st.SeedPolicyRules[i].Action = PolicyActionPause
 		}
 	}
+	return serverIDsChanged
+}
+
+// newServerID 生成独立于连接参数和列表顺序的服务器身份。
+func newServerID() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		panic(fmt.Sprintf("生成服务器身份失败: %v", err))
+	}
+	return hex.EncodeToString(raw[:])
 }
 
 // Get 返回当前状态的深拷贝（调用方可自由修改，不影响内部数据）
