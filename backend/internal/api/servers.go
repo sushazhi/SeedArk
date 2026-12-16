@@ -161,30 +161,10 @@ func (h *Handler) deleteServer(c *gin.Context) {
 	}
 	// 删除下载器会让 Manager 丢弃该成员的连接实例；若组内限速仍有接管记录，
 	// 后续将无法向已删除的下载器发送恢复限速的请求，可能留下引擎侧限速残留。
-	// 先按稳定 ServerID 检查，兼容旧记录时再按服务器索引/活动服务器归属判断。
-	current := h.state.Get()
-	if idx >= 0 && idx < len(current.Servers) {
-		server := current.Servers[idx]
-		for torrentID, applied := range current.SpeedPolicyApplied {
-			owned := applied.ServerKey != "" && applied.ServerKey == server.ID
-			if applied.ServerKey == "" {
-				if applied.ServerIndex != nil {
-					owned = *applied.ServerIndex == idx
-				} else if ownerIndex, _ := rpc.DecodeID(torrentID); ownerIndex >= 0 {
-					owned = ownerIndex == idx
-				} else {
-					owned = current.ActiveServer == idx
-				}
-			}
-			if owned {
-				respondError(c, http.StatusConflict,
-					"该服务器仍有组内限速接管记录，请先恢复该服务器的限速设置后再删除；服务器离线时请先恢复连接")
-				return
-			}
-		}
-	}
+	// 检查必须放在状态更新锁内，与限速接管记录的持久化更新串行化，避免检查后新增记录。
 	var (
-		deleted   bool
+		deleted         bool
+		deletionBlocked bool
 		wasActive bool
 		next      rpc.Credentials
 		hasNext   bool
@@ -192,6 +172,23 @@ func (h *Handler) deleteServer(c *gin.Context) {
 	err = h.state.Update(func(st *state.State) {
 		if idx < 0 || idx >= len(st.Servers) {
 			return
+		}
+		server := st.Servers[idx]
+		for torrentID, applied := range st.SpeedPolicyApplied {
+			owned := applied.ServerKey != "" && applied.ServerKey == server.ID
+			if applied.ServerKey == "" {
+				if applied.ServerIndex != nil {
+					owned = *applied.ServerIndex == idx
+				} else if ownerIndex, _ := rpc.DecodeID(torrentID); ownerIndex >= 0 {
+					owned = ownerIndex == idx
+				} else {
+					owned = st.ActiveServer == idx
+				}
+			}
+			if owned {
+				deletionBlocked = true
+				return
+			}
 		}
 		wasActive = st.ActiveServer == idx
 		st.Servers = append(st.Servers[:idx], st.Servers[idx+1:]...)
@@ -212,6 +209,11 @@ func (h *Handler) deleteServer(c *gin.Context) {
 		}
 		deleted = true
 	})
+	if deletionBlocked {
+		respondError(c, http.StatusConflict,
+			"该服务器仍有组内限速接管记录，请先恢复该服务器的限速设置后再删除；服务器离线时请先恢复连接")
+		return
+	}
 	if !deleted {
 		respondError(c, http.StatusBadRequest, "服务器不存在")
 		return
