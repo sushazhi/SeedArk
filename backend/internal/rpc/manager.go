@@ -59,8 +59,7 @@ type Manager struct {
 	client   driver.Backend
 	cred     Credentials
 	members  map[int]*member // 服务器索引 → 后端（含活动服务器）
-	aggMu    sync.RWMutex
-	aggIndex []int // 参与聚合的服务器索引（有序）
+	aggIndex []int // 与 members 在同一把锁下发布的聚合服务器索引（有序）
 	lastErr  map[int]string
 	lastSeen map[int]time.Time
 	// 聚合列表缓存（见 router.go 的 GetTorrents）
@@ -123,13 +122,9 @@ func (m *Manager) Reconfigure(cred Credentials) error {
 	// 各成员的历史拉取错误也随之作废，否则界面上会挂着已删除服务器的报错
 	m.members = map[int]*member{}
 	m.lastErr = map[int]string{}
-	m.mu.Unlock()
-	// 成员实例没了，聚合索引也必须一起清：只留着索引会让 AggregateEnabled() 仍为真、
-	// 而每个成员都判「未就绪」——聚合列表因此一片空白且不报错（见 AggregateTorrents）。
-	// 各调用方随后都会 SyncAggregateTargets 按新状态把它重建回来。
-	m.aggMu.Lock()
+	// 成员实例和聚合索引必须在同一临界区内一起清空，避免读到混合状态。
 	m.aggIndex = nil
-	m.aggMu.Unlock()
+	m.mu.Unlock()
 	return nil
 }
 
@@ -169,13 +164,11 @@ func (m *Manager) SetTargets(targets []Target) {
 		delete(m.lastErr, idx)
 		next[idx] = &member{target: t, backend: b}
 	}
-	m.members = next
-	m.mu.Unlock()
-
 	sort.Ints(index)
-	m.aggMu.Lock()
+	// members 与 aggIndex 作为同一个状态快照发布，读者不会观察到新旧配置混合。
+	m.members = next
 	m.aggIndex = index
-	m.aggMu.Unlock()
+	m.mu.Unlock()
 }
 
 // sameTarget 两个目标是否复用同一个后端实例（忽略纯展示用的 Name）
@@ -186,18 +179,30 @@ func sameTarget(a, b Target) bool {
 
 // AggregateEnabled 是否开启了聚合视图
 func (m *Manager) AggregateEnabled() bool {
-	m.aggMu.RLock()
-	defer m.aggMu.RUnlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return len(m.aggIndex) > 0
 }
 
 // AggregateIndexes 参与聚合的服务器索引（有序）
 func (m *Manager) AggregateIndexes() []int {
-	m.aggMu.RLock()
-	defer m.aggMu.RUnlock()
-	out := make([]int, len(m.aggIndex))
-	copy(out, m.aggIndex)
-	return out
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return append([]int(nil), m.aggIndex...)
+}
+
+// aggregateSnapshot 一次性读取聚合索引及对应成员，保证两者来自同一版本。
+func (m *Manager) aggregateSnapshot() ([]int, map[int]*member) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	indexes := append([]int(nil), m.aggIndex...)
+	members := make(map[int]*member, len(indexes))
+	for _, idx := range indexes {
+		if mb, ok := m.members[idx]; ok && mb != nil {
+			members[idx] = mb
+		}
+	}
+	return indexes, members
 }
 
 // AggregateErrors 各成员最近一次准备失败的原因（供界面提示）
@@ -295,7 +300,7 @@ type IDGroup struct {
 // 每颗种子同时带上归属字段（服务器索引 / 名称 / 下载器类型）。
 // 单台失败只记日志并跳过，不让一台挂掉拖垮整个列表。
 func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, error) {
-	indexes := m.AggregateIndexes()
+	indexes, members := m.aggregateSnapshot()
 	if len(indexes) == 0 {
 		return m.ActiveBackend().GetTorrentsFresh(ctx)
 	}
@@ -308,9 +313,7 @@ func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, err
 	results := make([]result, len(indexes))
 	var wg sync.WaitGroup
 	for i, idx := range indexes {
-		m.mu.RLock()
-		mb, ok := m.members[idx]
-		m.mu.RUnlock()
+		mb, ok := members[idx]
 		if !ok {
 			results[i] = result{idx: idx, err: fmt.Errorf("服务器 %d 未就绪", idx+1)}
 			continue
