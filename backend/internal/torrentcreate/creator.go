@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 )
 
-// Options 创建种子的元信息选项
+// 建种资源边界：限制单次目录扫描、元数据和分片哈希的内存占用。
 const (
 	// MaxSourceFiles 限制单个种子包含的文件数，避免目录扫描和元数据无限膨胀。
 	MaxSourceFiles = 10_000
@@ -30,9 +30,9 @@ const (
 )
 
 var (
-	ErrTooManyFiles  = errors.New("文件数量超过建种上限")
+	ErrTooManyFiles   = errors.New("文件数量超过建种上限")
 	ErrSourceTooLarge = errors.New("源数据超过建种体积上限")
-	ErrTooManyPieces = errors.New("分片数量超过建种上限，请增大分片大小")
+	ErrTooManyPieces  = errors.New("分片数量超过建种上限，请增大分片大小")
 )
 
 // Options 创建种子的元信息选项
