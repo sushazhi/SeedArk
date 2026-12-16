@@ -132,6 +132,10 @@ func (s *Service) Tick(ctx context.Context) (*Result, error) {
 		slog.Warn("组内限速：获取种子列表失败", "err", err)
 		return res, err
 	}
+	// 活动服务器的 ID 在聚合视图中不编码；切换活动服务器后，同一颗种子的
+	// 展示 ID 会变化。先按「服务器索引 + 本地 ID」迁移接管记录，避免误删记录
+	// 导致旧服务器上残留引擎限速。
+	st.SpeedPolicyApplied = reconcileAppliedIdentity(st.SpeedPolicyApplied, torrents)
 	// 上面的门卫只看活动下载器，聚合列表里可能混着不支持该语义的成员：
 	// qBittorrent 没有 honorsSessionLimits，接管会把用户手动设的单种限速当成引擎
 	// 写的并覆盖掉，还原时又只能清成 0（不限速）而不是恢复原值，因此逐台剔掉。
@@ -303,8 +307,12 @@ func (s *Service) sync(ctx context.Context, torrents []*rpc.Torrent, desired map
 				}
 				a, ok := newApplied[id]
 				if !ok {
-					// 首次接管：记下接管前的 honors 原值，释放时按它还原
-					a = state.SpeedApplied{Honors: t.HonorsSessionLimits}
+					// 首次接管：记下接管前的 honors 原值和稳定下载器归属
+					a = speedAppliedIdentity(t)
+					a.Honors = t.HonorsSessionLimits
+				} else if a.ServerIndex == nil && t.ServerIndex != nil {
+					// 兼容旧版本留下的接管记录：当前 ID 仍能匹配时补齐归属信息
+					a = speedAppliedIdentity(t, a)
 				}
 				if dir == state.SpeedDirectionUp {
 					a.Up = dcap
@@ -379,6 +387,78 @@ func (s *Service) sync(ctx context.Context, torrents []*rpc.Torrent, desired map
 		slog.Info("组内总限速执行完成", "matched", res.Matched, "applied", res.Applied,
 			"released", res.Released, "failed", res.Failed)
 	}
+}
+
+// speedAppliedIdentity 为限速接管记录附加稳定的下载器归属。
+func speedAppliedIdentity(t *rpc.Torrent, existing ...state.SpeedApplied) state.SpeedApplied {
+	var a state.SpeedApplied
+	if len(existing) > 0 {
+		a = existing[0]
+	}
+	if t == nil || t.ServerIndex == nil {
+		return a
+	}
+	idx := *t.ServerIndex
+	a.ServerIndex = &idx
+	_, localID := rpc.DecodeID(t.ID)
+	if localID == t.ID {
+		localID = t.ID
+	}
+	a.LocalID = localID
+	return a
+}
+
+// reconcileAppliedIdentity 把持久化接管记录映射到当前聚合列表的 ID。
+// 活动下载器切换会改变「哪台服务器使用原始 ID」，但服务器索引与本地 ID 不变。
+// 无归属的旧记录只有在原 ID 仍匹配时才补齐；无法安全识别的旧记录保留，不猜测目标。
+func reconcileAppliedIdentity(applied map[int64]state.SpeedApplied, torrents []*rpc.Torrent) map[int64]state.SpeedApplied {
+	if len(applied) == 0 {
+		return applied
+	}
+	type ownerKey struct {
+		server int
+		local  int64
+	}
+	currentByOwner := make(map[ownerKey]int64, len(torrents))
+	currentByID := make(map[int64]struct{}, len(torrents))
+	for _, t := range torrents {
+		if t == nil {
+			continue
+		}
+		currentByID[t.ID] = struct{}{}
+		if t.ServerIndex == nil {
+			continue
+		}
+		_, localID := rpc.DecodeID(t.ID)
+		if localID == t.ID {
+			localID = t.ID
+		}
+		currentByOwner[ownerKey{server: *t.ServerIndex, local: localID}] = t.ID
+	}
+	out := make(map[int64]state.SpeedApplied, len(applied))
+	for id, a := range applied {
+		if a.ServerIndex != nil {
+			if currentID, ok := currentByOwner[ownerKey{server: *a.ServerIndex, local: a.LocalID}]; ok {
+				out[currentID] = a
+			}
+			// 归属服务器仍在列表但种子不存在，或服务器已移除：清除无效接管记录。
+			continue
+		}
+		if _, ok := currentByID[id]; ok {
+			// 旧版记录仍能精确匹配时，安全补齐服务器归属。
+			for _, t := range torrents {
+				if t != nil && t.ID == id {
+					out[id] = speedAppliedIdentity(t, a)
+					break
+				}
+			}
+			continue
+		}
+		// 旧记录无法匹配当前列表：保留为待人工/后续恢复处理的孤立记录，
+		// 绝不把它猜测成另一台服务器上的同号种子。
+		out[id] = a
+	}
+	return out
 }
 
 // clearApplied 清除接管表中某方向的值，两个方向都清空时删除整条记录
