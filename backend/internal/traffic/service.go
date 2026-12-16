@@ -64,8 +64,9 @@ type Service struct {
 	src   Source
 	local *store
 
-	// 与保种台采样同理：两次采样并发只会在同一桶上重复累加，串起来最省事
-	mu sync.Mutex
+	// sampleOnce 初始化可取消的采样执行槽。
+	sampleOnce sync.Once
+	sampleSem  chan struct{}
 }
 
 // New 创建流量历史服务，数据落在 DataDir/traffic 下
@@ -74,7 +75,7 @@ func New(src Source, dataDir string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{src: src, local: ls}, nil
+	return &Service{src: src, local: ls, sampleSem: make(chan struct{}, 1)}, nil
 }
 
 // Run 后台循环：每 60s 采一次，退出前落盘。
@@ -84,7 +85,9 @@ func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(sampleInterval)
 	defer ticker.Stop()
 	for {
-		_ = s.Sample(ctx)
+		if err := s.Sample(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("流量历史：采样失败", "err", err)
+		}
 		select {
 		case <-ctx.Done():
 			s.local.flush()
@@ -94,10 +97,31 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+// acquireSample 串行化采样，同时允许排队者响应 Context 取消。
+func (s *Service) acquireSample(ctx context.Context) error {
+	s.sampleOnce.Do(func() {
+		if s.sampleSem == nil {
+			s.sampleSem = make(chan struct{}, 1)
+		}
+	})
+	select {
+	case s.sampleSem <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-s.sampleSem
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Sample 采一次：把每颗种子的计数器增量累加进当前时间桶
 func (s *Service) Sample(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if err := s.acquireSample(ctx); err != nil {
+		return err
+	}
+	defer func() { <-s.sampleSem }()
 	torrents, err := s.src.GetTorrents(ctx)
 	if err != nil {
 		return err
