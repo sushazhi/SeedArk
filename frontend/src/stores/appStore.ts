@@ -1,10 +1,9 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ColumnConfig, FilterOptions, Session, SidebarCollapsed, SidebarMenuVisible, Torrent } from '@/types'
-import { defaultColumns, defaultFilters, hasFilterConditions } from './storeDefaults'
+import { defaultColumns, defaultFilters } from './storeDefaults'
 export { defaultColumns, defaultFilters, hasFilterConditions } from './storeDefaults'
 
-// 默认列、筛选默认值和筛选判定集中在 storeDefaults，避免 store 实现混入静态配置。
 // pruneSelection 剔除选区中已不存在的种子 id。
 // 无变化时返回原数组，避免无谓的重渲染。
 function pruneSelection(selectedIds: number[], torrents: Torrent[]): number[] {
