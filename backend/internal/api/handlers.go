@@ -124,6 +124,7 @@ func (h *Handler) SyncAggregateTargets() {
 			continue
 		}
 		targets = append(targets, rpc.Target{
+			ServerID: s.ID,
 			Index:   i,
 			Kind:    driver.NormalizeKind(s.Type),
 			Name:    s.Name,
