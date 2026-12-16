@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"errors"
 	"os"
+	"strings"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -274,5 +275,25 @@ func TestValidateBuildLimits(t *testing.T) {
 				t.Fatalf("validateBuildLimits() unexpected error = %v", err)
 			}
 		})
+	}
+}
+
+
+func TestBuildWithOpenerRejectsSourceChangedAfterScan(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "changing.bin")
+	if err := os.WriteFile(src, bytes.Repeat([]byte("seedark"), 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	openSource := func(path string) (*os.File, error) {
+		if err := os.Truncate(path, 1); err != nil {
+			return nil, err
+		}
+		return os.Open(path)
+	}
+	_, _, err := BuildWithOpener(src, Options{PieceLength: 16 * 1024}, nil, nil, openSource)
+	if err == nil || !strings.Contains(err.Error(), "源文件在扫描后发生变化") {
+		t.Fatalf("BuildWithOpener() error = %v, want changed-source error", err)
 	}
 }
