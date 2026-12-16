@@ -127,6 +127,8 @@ func (m *Manager) Reconfigure(cred Credentials) error {
 	m.lastErr = map[int]string{}
 	// 成员实例和聚合索引必须在同一临界区内一起清空，避免读到混合状态。
 	m.aggIndex = nil
+	m.aggList = nil
+	m.aggAt = time.Time{}
 	m.mu.Unlock()
 	return nil
 }
@@ -191,6 +193,11 @@ func (m *Manager) SetTargets(targets []Target) {
 	}
 	m.members = next
 	m.aggIndex = aggIndex
+	// 服务器列表的增删、禁用、重排会改变聚合 ID 的编码索引及归属信息。
+	// 不能让 GetTorrents 在 TTL 内继续返回旧列表，否则后续写操作可能按新索引
+	// 把旧列表中的种子 ID 路由到另一台下载器。
+	m.aggList = nil
+	m.aggAt = time.Time{}
 	m.mu.Unlock()
 }
 
