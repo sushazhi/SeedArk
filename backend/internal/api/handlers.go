@@ -134,11 +134,7 @@ func (h *Handler) SyncAggregateTargets() {
 			Enabled: true,
 		})
 	}
-	// 只配了一台时关闭聚合：此时没有跨服务器冲突可言，
-	// 沿用「单服务器」路径可以省掉一次并发拉取并保持原有 ID 语义
-	if len(targets) < 2 {
-		targets = nil
-	}
+	// 只配了一台时关闭聚合，但仍把目标交给 Manager：单服务器列表也需要稳定 ServerKey。
 	h.rpc.SetTargets(targets)
 	if h.rpc.AggregateEnabled() {
 		slog.Info("已启用多下载器聚合视图", "servers", len(h.rpc.AggregateIndexes()))
