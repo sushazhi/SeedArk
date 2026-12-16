@@ -328,7 +328,7 @@ func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, err
 			list, err := b.GetTorrentsFresh(ctx)
 			// 打标返回的是复制后的新切片（驱动那份列表同时是它的 TTL 缓存，不能改）；
 			// 结果切片只归本协程持有，无需加锁
-			results[i] = result{idx: idx, torrents: m.tagTorrents(list, idx, idx == activeIdx, target), err: err}
+			results[i] = result{idx: idx, torrents: m.tagTorrentsWithTarget(list, idx, idx == activeIdx, target), err: err}
 		}(i, idx, mb.backend, mb.target)
 	}
 	wg.Wait()
@@ -374,7 +374,11 @@ func sameBackend(t Target, c Credentials) bool {
 // 活动服务器的种子 ID 不编码（保持原始值），其余成员编码；无论哪种情况都必须
 // 写上归属字段，否则合并列表里无法区分哪个是 TR、哪个是 QB（活动服务器恰恰是
 // 唯一「ID 看起来正常」的那台，光看 ID 反而更容易认错）。
-func (m *Manager) tagTorrents(list []*models.Torrent, idx int, active bool, t Target) []*models.Torrent {
+func (m *Manager) tagTorrents(list []*models.Torrent, idx int, active bool) []*models.Torrent {
+	return m.tagTorrentsWithTarget(list, idx, active, m.targetAt(idx))
+}
+
+func (m *Manager) tagTorrentsWithTarget(list []*models.Torrent, idx int, active bool, t Target) []*models.Torrent {
 	name := t.Name
 	if name == "" {
 		name = fmt.Sprintf("服务器 %d", idx+1)
