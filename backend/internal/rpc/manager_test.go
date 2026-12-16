@@ -134,3 +134,31 @@ func TestSameTargetReusesConnectionAcrossServerReorder(t *testing.T) {
 		t.Fatal("changing endpoint must rebuild the backend session")
 	}
 }
+
+
+func TestSetTargetsReindexesExistingMemberWithoutRecreatingIt(t *testing.T) {
+	oldTarget := Target{
+		ServerID: "stable-downloader-id", Index: 0, Kind: driver.KindQBittorrent,
+		URL: "http://downloader.local", User: "alice", Pass: "secret", Enabled: true,
+	}
+	oldMember := &member{target: oldTarget}
+	m := &Manager{
+		members: map[int]*member{0: oldMember},
+		lastErr: map[int]string{0: "stale error for previous index"},
+	}
+	newTarget := oldTarget
+	newTarget.Index = 1
+	newTarget.Name = "renamed"
+
+	m.SetTargets([]Target{newTarget})
+
+	if got := m.members[1]; got != oldMember {
+		t.Fatal("server reorder should move the existing member instead of creating a new backend")
+	}
+	if _, ok := m.members[0]; ok {
+		t.Fatal("old server index should no longer exist")
+	}
+	if len(m.lastErr) != 0 {
+		t.Fatalf("stale errors from previous indexes should be cleared: %v", m.lastErr)
+	}
+}
