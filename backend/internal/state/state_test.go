@@ -3,6 +3,9 @@ package state
 import (
 	"os"
 	"path/filepath"
+	"fmt"
+	"runtime"
+	"sync"
 	"testing"
 )
 
@@ -97,5 +100,92 @@ func TestUpdatePersistsBeforePublishingMemory(t *testing.T) {
 	}
 	if got := reloaded.Get(); len(got.Servers) != 1 || got.Servers[0].Name != "persisted" {
 		t.Fatalf("重载状态不符合预期: %+v", got.Servers)
+	}
+}
+
+
+// Get 必须返回独立副本，调用方修改嵌套 map/slice 不得污染 Store 内部状态。
+func TestGetReturnsDeepCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(st *State) {
+		st.Servers = append(st.Servers, Server{Name: "original"})
+		st.ProcessedMoves["rule-a"] = "hash-a"
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	copy := store.Get()
+	copy.Servers[0].Name = "mutated"
+	copy.ProcessedMoves["rule-a"] = "mutated"
+	copy.ProcessedMoves["new"] = "entry"
+
+	got := store.Get()
+	if got.Servers[0].Name != "original" {
+		t.Fatalf("修改 Get 返回值污染了 Store: server=%q", got.Servers[0].Name)
+	}
+	if got.ProcessedMoves["rule-a"] != "hash-a" {
+		t.Fatalf("修改嵌套 map 污染了 Store: value=%q", got.ProcessedMoves["rule-a"])
+	}
+	if _, ok := got.ProcessedMoves["new"]; ok {
+		t.Fatal("Get 返回的 map 不应与 Store 内部共享")
+	}
+}
+
+// 并发 Update 必须串行持久化，不能丢失成功提交的变更。
+func TestConcurrentUpdatesArePersisted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 24
+	var wg sync.WaitGroup
+	errCh := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errCh <- store.Update(func(st *State) {
+				st.Servers = append(st.Servers, Server{Name: fmt.Sprintf("server-%02d", i)})
+			})
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reloaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(reloaded.Get().Servers); got != workers {
+		t.Fatalf("并发更新丢失：want=%d got=%d", workers, got)
+	}
+}
+
+// 状态文件包含下载器凭据，Unix 文件权限必须限制为属主读写。
+func TestStateFilePermissionsAreOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 文件权限语义不同")
+	}
+	path := filepath.Join(t.TempDir(), "state.json")
+	if _, err := Load(path); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("状态文件权限应为 0600，实际为 %04o", got)
 	}
 }
