@@ -73,3 +73,21 @@ func TestAggregateSnapshotReturnsIndependentIndexSlice(t *testing.T) {
 		t.Fatalf("mutating snapshot indexes changed manager state: %v", got)
 	}
 }
+
+func TestSameBackendRequiresMatchingUsername(t *testing.T) {
+	target := Target{Kind: driver.KindTransmission, URL: "http://downloader.local:9091", User: "alice"}
+	credentials := Credentials{Type: driver.KindTransmission, URL: target.URL, User: "alice"}
+
+	if !sameBackend(target, credentials) {
+		t.Fatal("identical downloader credentials should match")
+	}
+	credentials.User = "bob"
+	if sameBackend(target, credentials) {
+		t.Fatal("different downloader usernames must not match")
+	}
+	credentials.User = "alice"
+	credentials.Type = driver.KindQBittorrent
+	if sameBackend(target, credentials) {
+		t.Fatal("different downloader kinds must not match")
+	}
+}
