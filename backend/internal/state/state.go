@@ -669,13 +669,14 @@ func Load(path string) (*Store, error) {
 		if err := json.Unmarshal(data, &st); err != nil {
 			backup, reserveErr := reserveCorruptBackupPath(path)
 			if reserveErr != nil {
-				slog.Error("状态文件解析失败，且无法预留留档文件名，已改用默认状态", "file", path, "err", err, "reserveErr", reserveErr)
-			} else if rerr := os.Rename(path, backup); rerr != nil {
-				_ = os.Remove(backup) // 释放未使用的空占位文件
-				slog.Error("状态文件解析失败，且改名留档失败，已改用默认状态", "file", path, "err", err, "renameErr", rerr)
-			} else {
-				slog.Error("状态文件解析失败，已改名留档并改用默认状态", "file", path, "backup", backup, "err", err)
+				// 无法保证原始损坏文件得到保留时，不能继续写默认状态覆盖它。
+				return nil, fmt.Errorf("状态文件损坏且无法预留备份名：%w", reserveErr)
 			}
+			if rerr := os.Rename(path, backup); rerr != nil {
+				_ = os.Remove(backup) // 释放未使用的空占位文件
+				return nil, fmt.Errorf("状态文件损坏且改名留档失败：%w", rerr)
+			}
+			slog.Error("状态文件解析失败，已改名留档并改用默认状态", "file", path, "backup", backup, "err", err)
 		} else {
 			st.normalize()
 			s.data = &st
