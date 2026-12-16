@@ -72,8 +72,11 @@ func (j *createJob) snapshot() (status, name, errMsg string, data []byte, total 
 	return j.status, j.name, j.errMsg, j.data, j.total, j.autoAdded
 }
 
-// createJobTTL 任务结果保留时长，过期后在下次创建时惰性清理
+// createJobTTL 任务结果保留时长，过期后在下次创建或查询时惰性清理
 const createJobTTL = time.Hour
+
+// createJobSlots 限制全进程同时执行的建种任务数；每个任务最多 4 个哈希 worker。
+var createJobSlots = make(chan struct{}, 2)
 
 // createTorrent 提交一次后端建种任务（服务器路径 → 多线程哈希 → .torrent）。
 // 路径合法性（白名单、符号链接逃逸）由宿主 FileAccess 策略校验。
@@ -128,16 +131,27 @@ func (h *Handler) createTorrent(c *gin.Context) {
 		PieceLength:  body.PieceLength,
 	}
 
+	// 全局并发上限：避免多个大目录同时哈希导致 CPU、内存和磁盘 I/O 争用。
+	select {
+	case createJobSlots <- struct{}{}:
+	default:
+		respondError(c, http.StatusTooManyRequests, "当前建种任务较多，请稍后重试")
+		return
+	}
+
 	job := &createJob{status: "running", CreatedAt: time.Now()}
 	jobID, err := h.storeCreateJob(job)
 	if err != nil {
+		<-createJobSlots
 		respondError(c, http.StatusInternalServerError, "创建任务失败")
 		return
 	}
 
 	// 后台执行：请求立即返回 jobId，前端轮询进度
 	go func() {
+		defer func() { <-createJobSlots }()
 		cancel := make(chan struct{})
+		defer close(cancel)
 		data, name, err := torrentcreate.Build(root, opts, job.progress, cancel)
 		if err != nil {
 			job.finish("", nil, rpc.SanitizeClientMsg(err.Error()))
@@ -223,6 +237,12 @@ func (h *Handler) storeCreateJob(job *createJob) (string, error) {
 func (h *Handler) getCreateJob(id string) *createJob {
 	h.createMu.Lock()
 	defer h.createMu.Unlock()
+	now := time.Now()
+	for key, job := range h.createJobs {
+		if now.Sub(job.CreatedAt) > createJobTTL {
+			delete(h.createJobs, key)
+		}
+	}
 	return h.createJobs[id]
 }
 
