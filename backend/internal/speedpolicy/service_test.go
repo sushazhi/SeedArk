@@ -90,3 +90,48 @@ func TestReconcileAppliedIdentitySurvivesServerReordering(t *testing.T) {
 		t.Fatalf("重排后的记录归属错误: %+v", record)
 	}
 }
+
+
+// 下载器暂时不可见时必须保留接管记录，等其恢复后才能安全释放引擎限速。
+func TestReconcileAppliedIdentityKeepsUnavailableDownloaderRecord(t *testing.T) {
+	applied := map[int64]state.SpeedApplied{
+		rpc.EncodeID(2, 99): {
+			Down:      128,
+			ServerKey: "offline-downloader-key",
+			LocalID:   99,
+		},
+	}
+	// 聚合结果只有另一台在线下载器的种子。
+	otherIndex := 0
+	torrents := []*rpc.Torrent{{
+		ID:          7,
+		ServerIndex: &otherIndex,
+		ServerKey:   "online-downloader-key",
+	}}
+	got := reconcileAppliedIdentity(applied, torrents)
+	record, ok := got[rpc.EncodeID(2, 99)]
+	if !ok || record.ServerKey != "offline-downloader-key" || record.Down != 128 {
+		t.Fatalf("离线下载器的接管记录应保留，got=%+v", got)
+	}
+}
+
+// 下载器仍可见且本地种子已不存在时，旧记录可以安全清理。
+func TestReconcileAppliedIdentityPrunesDeletedTorrentOnVisibleDownloader(t *testing.T) {
+	applied := map[int64]state.SpeedApplied{
+		rpc.EncodeID(2, 99): {
+			Down:      128,
+			ServerKey: "visible-downloader-key",
+			LocalID:   99,
+		},
+	}
+	otherIndex := 2
+	torrents := []*rpc.Torrent{{
+		ID:          rpc.EncodeID(otherIndex, 100),
+		ServerIndex: &otherIndex,
+		ServerKey:   "visible-downloader-key",
+	}}
+	got := reconcileAppliedIdentity(applied, torrents)
+	if _, ok := got[rpc.EncodeID(2, 99)]; ok {
+		t.Fatalf("在线下载器中已不存在的种子记录应清理，got=%+v", got)
+	}
+}
