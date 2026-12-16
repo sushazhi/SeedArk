@@ -47,7 +47,7 @@ export const defaultColumns: ColumnConfig[] = [
 
 // v1 迁移用：收紧前的默认列宽。只重写"仍等于旧默认值"的列——
 // 用户自己拖过的列一律不碰，不能拿一次默认值调整覆盖用户的调整。
-const OLD_DEFAULT_WIDTHS: Record<string, number> = {
+export const OLD_DEFAULT_WIDTHS: Record<string, number> = {
   name: 320, size: 100, progress: 160, status: 110, download: 100, upload: 100,
   ratio: 80, secondsSeeding: 90, eta: 90, tracker: 150, label: 110, priority: 70,
 }
@@ -67,7 +67,7 @@ export const defaultFilters: FilterOptions = {
 // 列表是否处于某一分组内：状态（非 all）/ 标签 / 站点 / 目录 / 错误 / 下载器任一命中即算。
 // 搜索不算分组——它是叠加在任何分组之上的临时条件，清空分组时列表未必回到全部。
 // 与 useFilter 的判定保持一致：status 为空数组同样视为不过滤。
-function inGroup(f: FilterOptions): boolean {
+export function inGroup(f: FilterOptions): boolean {
   return (
     (f.status[0] != null && f.status[0] !== 'all') ||
     f.labels.length > 0 ||
