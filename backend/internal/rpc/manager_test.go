@@ -1,6 +1,8 @@
 package rpc
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -213,5 +215,60 @@ func TestSetTargetsIncrementsAggregateTopologyVersion(t *testing.T) {
 	}
 	if _, ok := members[1]; !ok {
 		t.Fatal("new topology snapshot should contain the reindexed member")
+	}
+}
+
+type blockingTorrentBackend struct {
+	driver.Backend
+	started chan struct{}
+	release chan struct{}
+	err     error
+}
+
+func (b *blockingTorrentBackend) GetTorrentsFresh(ctx context.Context) ([]*models.Torrent, error) {
+	close(b.started)
+	select {
+	case <-b.release:
+		return nil, b.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestAggregateRefreshRejectsResultAfterTopologyChanges(t *testing.T) {
+	backend := &blockingTorrentBackend{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		err:     errors.New("stale backend error"),
+	}
+	target := Target{
+		ServerID: "server-before", Index: 0, Kind: driver.KindTransmission,
+		URL: "http://before.local", Enabled: true,
+	}
+	m := &Manager{
+		client: backend,
+		cred: Credentials{Type: driver.KindTransmission, URL: target.URL},
+		members: map[int]*member{0: {target: target, backend: backend}},
+		aggIndex: []int{0},
+		lastErr: map[int]string{0: "previous error"},
+		lastSeen: map[int]time.Time{},
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := m.aggregateTorrentsVersion(context.Background())
+		done <- err
+	}()
+	<-backend.started
+
+	if err := m.Reconfigure(Credentials{Type: driver.KindTransmission, URL: "http://after.local"}); err != nil {
+		t.Fatalf("reconfigure failed: %v", err)
+	}
+	close(backend.release)
+
+	if err := <-done; !errors.Is(err, ErrTargetsChanged) {
+		t.Fatalf("stale aggregate result should be rejected with ErrTargetsChanged, got %v", err)
+	}
+	if got := m.AggregateErrors()[0]; got != "" {
+		t.Fatalf("stale request must not overwrite errors for the new topology, got %q", got)
 	}
 }
