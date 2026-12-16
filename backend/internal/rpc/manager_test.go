@@ -191,3 +191,27 @@ func TestSetTargetsInvalidatesAggregateTorrentCache(t *testing.T) {
 		t.Fatal("changing downloader membership/index must invalidate the aggregate torrent cache")
 	}
 }
+
+func TestSetTargetsIncrementsAggregateTopologyVersion(t *testing.T) {
+	oldTarget := Target{
+		ServerID: "stable-downloader-id", Index: 0, Kind: driver.KindTransmission,
+		URL: "http://one.local", Enabled: true,
+	}
+	m := &Manager{
+		members: map[int]*member{0: {target: oldTarget}},
+		aggIndex: []int{0, 1},
+	}
+	_, _, _, before := m.aggregateSnapshotVersion()
+
+	changed := oldTarget
+	changed.Index = 1
+	m.SetTargets([]Target{changed})
+
+	_, members, _, after := m.aggregateSnapshotVersion()
+	if after != before+1 {
+		t.Fatalf("topology version should advance exactly once: before=%d after=%d", before, after)
+	}
+	if _, ok := members[1]; !ok {
+		t.Fatal("new topology snapshot should contain the reindexed member")
+	}
+}
