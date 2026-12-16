@@ -700,27 +700,30 @@ func Load(path string) (*Store, error) {
 	return s, nil
 }
 
-// reserveCorruptBackupPath 为损坏状态文件排他预留一个留档名。
-// 使用 O_EXCL 而不是 Stat 后直接 Rename，避免并发恢复或同一秒内重复恢复时
-// 选中同一个名字并覆盖用户可能还需要抢救的旧配置。
-func reserveCorruptBackupPath(path string) (string, error) {
+// archiveCorruptStateFile 以硬链接方式排他留档，再删除原路径。
+// os.Link 在目标已存在时原子失败，不会覆盖旧备份；与先创建占位文件再 Rename
+// 不同，这种方式也兼容 Windows 上 Rename 不允许覆盖目标文件的语义。
+// 留档与原文件位于同一目录/文件系统；若文件系统不支持硬链接则安全失败，
+// 不会继续写默认状态覆盖损坏原件。
+func archiveCorruptStateFile(path string) (string, error) {
 	base := path + ".corrupt"
 	for i := 0; i < 1000; i++ {
 		candidate := base
 		if i > 0 {
 			candidate = base + "." + time.Now().Format("20060102150405.000000000") + "." + strconv.Itoa(i)
 		}
-		f, err := os.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			if closeErr := f.Close(); closeErr != nil {
-				_ = os.Remove(candidate)
-				return "", closeErr
+		err := os.Link(path, candidate)
+		if err != nil {
+			if os.IsExist(err) {
+				continue
 			}
-			return candidate, nil
-		}
-		if !os.IsExist(err) {
 			return "", err
 		}
+		if err := os.Remove(path); err != nil {
+			// 原文件仍在，备份也保留；不尝试覆盖或回滚用户数据。
+			return candidate, fmt.Errorf("备份已创建但无法移除原文件 %s：%w", path, err)
+		}
+		return candidate, nil
 	}
 	return "", fmt.Errorf("无法分配唯一的损坏状态备份名：%s", base)
 }
