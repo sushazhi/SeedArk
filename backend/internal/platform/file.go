@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,18 +62,61 @@ const MaxTorrentFileSize = 10 << 20
 // 上限的必要性：路径由宿主文件选择器给出，选错一个大文件会整份读进内存
 // （HTTP 请求体上限管不到从磁盘读的文件）。
 func ReadFileCapped(fa FileAccess, path string, maxSize int64) ([]byte, error) {
+	if maxSize < 0 {
+		return nil, ErrFileTooLarge
+	}
 	target, err := fa.AllowRead(path)
 	if err != nil {
 		return nil, err
 	}
-	fi, err := os.Stat(target)
+
+	// 先打开一次并固定文件描述符；后续校验和读取都针对这个描述符，
+	// 不再通过路径重新打开，避免 Stat 与 ReadFile 之间被替换目标。
+	file, err := os.Open(target)
 	if err != nil {
 		return nil, err
 	}
-	if fi.Size() > maxSize {
+	defer file.Close()
+
+	openedInfo, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !openedInfo.Mode().IsRegular() {
+		return nil, errors.New("种子路径必须是普通文件")
+	}
+
+	// 再次执行白名单解析，并确认路径当前仍指向刚才打开的同一个文件。
+	// 若检查期间路径被换成白名单外的符号链接/文件，或原文件被替换，
+	// SameFile 会失败；即使之后路径再次变化，读取仍只使用已固定的 fd。
+	verifiedPath, err := fa.AllowRead(target)
+	if err != nil {
+		return nil, err
+	}
+	verifiedInfo, err := os.Stat(verifiedPath)
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(openedInfo, verifiedInfo) {
+		return nil, errors.New("种子文件在校验期间发生变化，请重试")
+	}
+	if openedInfo.Size() > maxSize {
 		return nil, ErrFileTooLarge
 	}
-	return os.ReadFile(target)
+
+	// Stat 之后文件仍可能增长；多读一个字节即可在不突破上限的前提下识别超限。
+	limit := maxSize
+	if maxSize < int64(^uint64(0)>>1) {
+		limit++
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxSize {
+		return nil, ErrFileTooLarge
+	}
+	return data, nil
 }
 
 // resolve 公共校验：启用开关、非法字符、路径穿越、符号链接解析、白名单比对
