@@ -6,7 +6,7 @@ const MIN_FALLBACK_POLL_MS = 1000
 // parseIntervalMs 解析 Go duration 风格的轮询间隔（如 "2s" / "500ms" / "1m"）。
 // 解析失败返回 0，由调用方回退到默认值。
 export function parseIntervalMs(raw: string): number {
-  const m = /^(\d+(?:\\.\d+)?)(ms|s|m|h)$/.exec((raw ?? '').trim())
+  const m = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec((raw ?? '').trim())
   if (!m) return 0
   const n = Number(m[1])
   if (!Number.isFinite(n) || n <= 0) return 0
