@@ -189,3 +189,25 @@ func TestStateFilePermissionsAreOwnerOnly(t *testing.T) {
 		t.Fatalf("状态文件权限应为 0600，实际为 %04o", got)
 	}
 }
+
+
+// 备份路径必须通过排他创建预留；即使连续调用也不能分配同一个文件名。
+func TestReserveCorruptBackupPathIsExclusive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sa-state.json")
+	first, err := reserveCorruptBackupPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := reserveCorruptBackupPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatalf("重复预留返回相同路径：%q", first)
+	}
+	for _, candidate := range []string{first, second} {
+		if _, err := os.Stat(candidate); err != nil {
+			t.Fatalf("预留文件不存在 %q: %v", candidate, err)
+		}
+	}
+}
