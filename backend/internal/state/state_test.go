@@ -191,23 +191,60 @@ func TestStateFilePermissionsAreOwnerOnly(t *testing.T) {
 }
 
 
-// 备份路径必须通过排他创建预留；即使连续调用也不能分配同一个文件名。
-func TestReserveCorruptBackupPathIsExclusive(t *testing.T) {
+// 连续归档损坏状态时必须保留每一份原件，不能覆盖已有备份。
+func TestArchiveCorruptStateFileKeepsEveryBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sa-state.json")
-	first, err := reserveCorruptBackupPath(path)
+	if err := os.WriteFile(path, []byte("first broken state"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := archiveCorruptStateFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := reserveCorruptBackupPath(path)
+	if err := os.WriteFile(path, []byte("second broken state"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second, err := archiveCorruptStateFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first == second {
-		t.Fatalf("重复预留返回相同路径：%q", first)
+		t.Fatalf("重复归档返回相同路径：%q", first)
 	}
-	for _, candidate := range []string{first, second} {
-		if _, err := os.Stat(candidate); err != nil {
-			t.Fatalf("预留文件不存在 %q: %v", candidate, err)
+	for name, want := range map[string]string{first: "first broken state", second: "second broken state"} {
+		got, err := os.ReadFile(name)
+		if err != nil || string(got) != want {
+			t.Fatalf("备份内容不符 %q: got=%q err=%v want=%q", name, got, err, want)
 		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("成功归档后原路径应被移除，stat err=%v", err)
+	}
+}
+
+
+// v3 以前的状态文件缺少新增映射字段；加载时必须补齐，且旧 move 动作安全降级。
+func TestLoadLegacyStateNormalizesNewFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.json")
+	legacy := `{"servers":[{"name":"legacy","url":"http://127.0.0.1:9091"}],"seedPolicyRules":[{"id":"old-rule","action":"move"}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := store.Get()
+	if len(got.Servers) != 1 || got.Servers[0].Name != "legacy" {
+		t.Fatalf("旧下载器配置未保留：%+v", got.Servers)
+	}
+	if len(got.SeedPolicyRules) != 1 || got.SeedPolicyRules[0].Action != PolicyActionPause {
+		t.Fatalf("旧 move 动作未安全降级：%+v", got.SeedPolicyRules)
+	}
+	if got.ProcessedMoves == nil || got.ProcessedPolicy == nil || got.SpeedPolicyApplied == nil {
+		t.Fatal("旧状态缺少的 map 字段应被 normalize 补齐")
+	}
+	if got.SpeedPolicyRules == nil || got.SiteProfiles == nil {
+		t.Fatal("旧状态缺少的 slice 字段应被 normalize 补齐")
 	}
 }
