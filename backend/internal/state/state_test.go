@@ -1,9 +1,9 @@
 package state
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
-	"fmt"
 	"runtime"
 	"sync"
 	"testing"
