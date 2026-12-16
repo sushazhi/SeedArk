@@ -491,6 +491,7 @@ func (s *Service) releaseAll(ctx context.Context, st *state.State) (persisted bo
 		slog.Warn("组内限速：关闭还原时获取种子列表失败，下轮重试", "err", err)
 		return true
 	}
+	st.SpeedPolicyApplied = reconcileAppliedIdentity(st.SpeedPolicyApplied, torrents)
 	byID := make(map[int64]*rpc.Torrent, len(torrents))
 	for _, t := range torrents {
 		if t != nil {
@@ -498,10 +499,15 @@ func (s *Service) releaseAll(ctx context.Context, st *state.State) (persisted bo
 		}
 	}
 	relBucket := map[string][]int64{}
+	kept := map[int64]state.SpeedApplied{}
 	for id, a := range st.SpeedPolicyApplied {
 		t, ok := byID[id]
 		if !ok {
-			continue // 种子已被删除：直接清记录
+			if a.ServerIndex == nil {
+				// 无法确认归属的旧版记录保留，不能因切换后 ID 变化而静默丢弃。
+				kept[id] = a
+			}
+			continue // 有稳定归属但当前列表不存在：种子/服务器已移除
 		}
 		for dir, cap := range map[string]int64{state.SpeedDirectionDown: a.Down, state.SpeedDirectionUp: a.Up} {
 			if cap <= 0 {
