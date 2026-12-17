@@ -21,6 +21,7 @@ name: Docker
 
 on:
   push:
+    branches: ['**']
     tags:
       - 'v*'
   # PR 首次创建时验证；后续分支提交由 push 事件按本次提交路径筛选。
@@ -49,7 +50,40 @@ permissions:
   packages: write
 
 jobs:
+  # push 事件按本次推送范围检查文件；不使用 push.paths-ignore，
+  # 因为 Docker 同时监听 tag，GitHub 不允许 tag 与 paths 过滤混用。
+  changes:
+    if: github.event_name == 'push' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    outputs:
+      has_code: ${{ steps.filter.outputs.has_code }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: 检查本次推送是否包含非文档变更
+        id: filter
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -e
+          if [ -z "${BEFORE}" ] || [ "${BEFORE}" = "0000000000000000000000000000000000000000" ]; then
+            files=$(git diff-tree --no-commit-id --name-only -r "${AFTER}")
+          else
+            files=$(git diff --name-only "${BEFORE}" "${AFTER}")
+          fi
+          printf '%s\\n' "${files}"
+          if printf '%s\\n' "${files}" | grep -Ev '(^CHANGELOG\\.md$|(^|/)[^/]+\\.md$|^docs/)' | grep -q .; then
+            echo "has_code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: [changes]
+    if: github.event_name != 'push' || github.ref_type == 'tag' || needs.changes.outputs.has_code == 'true'
     name: 构建 ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     strategy:
