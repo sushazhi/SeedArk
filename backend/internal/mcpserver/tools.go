@@ -1015,6 +1015,35 @@ func validateTorrentAddArgs(args map[string]any) error {
 	return nil
 }
 
+// redactSensitiveFields 返回用于日志的脱敏副本，避免透传参数中的凭据进入日志。
+func redactSensitiveFields(v any) any {
+	switch value := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(value))
+		for key, item := range value {
+			normalized := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(key))
+			switch {
+			case strings.Contains(normalized, "password"), strings.Contains(normalized, "passwd"),
+				strings.Contains(normalized, "token"), strings.Contains(normalized, "secret"),
+				strings.Contains(normalized, "authorization"), strings.Contains(normalized, "cookie"),
+				strings.Contains(normalized, "apikey"), strings.Contains(normalized, "credential"):
+				out[key] = "[已脱敏]"
+			default:
+				out[key] = redactSensitiveFields(item)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(value))
+		for i, item := range value {
+			out[i] = redactSensitiveFields(item)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
 func (s *Server) transmissionAPIRequest(ctx context.Context, _ *mcp.CallToolRequest, in apiRequestIn) (*mcp.CallToolResult, any, error) {
 	if s.manager.Kind() != driver.KindTransmission {
 		return nil, nil, fmt.Errorf("原始 RPC 透传仅支持 Transmission，当前连接的是 %s", s.manager.Kind().Label())
@@ -1056,7 +1085,7 @@ func (s *Server) transmissionAPIRequest(ctx context.Context, _ *mcp.CallToolRequ
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
 	if !transmissionReadMethods[method] {
-		slog.Info("MCP 透传 RPC 写操作", "method", method, "args", args)
+		slog.Info("MCP 透传 RPC 写操作", "method", method, "args", redactSensitiveFields(args))
 		s.bump()
 	}
 	return nil, map[string]any{"method": method, "result": sanitizeRPCResult(out)}, nil
