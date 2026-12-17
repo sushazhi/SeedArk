@@ -176,3 +176,32 @@ func TestPTToolsGatedOnService(t *testing.T) {
 		}
 	}
 }
+func TestRedactSensitiveFields(t *testing.T) {
+	input := map[string]any{
+		"download-dir": "/downloads",
+		"rpc-password": "plain-secret",
+		"nested": map[string]any{"api_key": "key-secret", "enabled": true},
+		"items": []any{map[string]any{"Authorization": "Bearer secret"}},
+	}
+	got, ok := redactSensitiveFields(input).(map[string]any)
+	if !ok {
+		t.Fatal("脱敏结果类型错误")
+	}
+	if got["download-dir"] != "/downloads" {
+		t.Errorf("普通参数不应改变: %#v", got["download-dir"])
+	}
+	if got["rpc-password"] != "[已脱敏]" {
+		t.Errorf("密码未脱敏: %#v", got["rpc-password"])
+	}
+	nested := got["nested"].(map[string]any)
+	if nested["api_key"] != "[已脱敏]" {
+		t.Errorf("嵌套 API key 未脱敏: %#v", nested["api_key"])
+	}
+	items := got["items"].([]any)
+	if items[0].(map[string]any)["Authorization"] != "[已脱敏]" {
+		t.Error("数组中的 Authorization 未脱敏")
+	}
+	if input["rpc-password"] != "plain-secret" {
+		t.Error("脱敏函数不应修改原始参数")
+	}
+}
