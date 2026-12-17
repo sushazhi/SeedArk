@@ -685,14 +685,15 @@ type setLabelsIn struct {
 }
 
 func (s *Server) setTorrentLabels(ctx context.Context, _ *mcp.CallToolRequest, in setLabelsIn) (*mcp.CallToolResult, any, error) {
-	if len(in.IDs) == 0 {
-		return nil, nil, errors.New("缺少 ids")
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := s.manager.SetTorrent(ctx, in.IDs, driver.TorrentPatch{Labels: in.Labels}); err != nil {
+	if err := s.manager.SetTorrent(ctx, ids, driver.TorrentPatch{Labels: in.Labels}); err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
 	s.bump()
-	return nil, map[string]any{"ids": in.IDs, "labels": in.Labels}, nil
+	return nil, map[string]any{"ids": ids, "labels": in.Labels}, nil
 }
 
 // ---- set_torrent_limits ----
@@ -707,8 +708,9 @@ type setLimitsIn struct {
 }
 
 func (s *Server) setTorrentLimits(ctx context.Context, _ *mcp.CallToolRequest, in setLimitsIn) (*mcp.CallToolResult, any, error) {
-	if len(in.IDs) == 0 {
-		return nil, nil, errors.New("缺少 ids")
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
 	}
 	if in.UploadLimit == nil && in.DownloadLimit == nil && in.UploadLimited == nil &&
 		in.DownloadLimited == nil && in.HonorsSessionLimits == nil {
@@ -721,11 +723,11 @@ func (s *Server) setTorrentLimits(ctx context.Context, _ *mcp.CallToolRequest, i
 		DownloadLimited:     in.DownloadLimited,
 		HonorsSessionLimits: in.HonorsSessionLimits,
 	}
-	if err := s.manager.SetTorrent(ctx, in.IDs, payload); err != nil {
+	if err := s.manager.SetTorrent(ctx, ids, payload); err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
 	s.bump()
-	return nil, map[string]any{"ids": in.IDs, "action": "set-limits"}, nil
+	return nil, map[string]any{"ids": ids, "action": "set-limits"}, nil
 }
 
 // ---- queue_move ----
@@ -736,8 +738,9 @@ type queueMoveIn struct {
 }
 
 func (s *Server) queueMove(ctx context.Context, _ *mcp.CallToolRequest, in queueMoveIn) (*mcp.CallToolResult, any, error) {
-	if len(in.IDs) == 0 {
-		return nil, nil, errors.New("缺少 ids")
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
 	}
 	dir := strings.ToLower(strings.TrimSpace(in.Direction))
 	switch dir {
@@ -745,11 +748,11 @@ func (s *Server) queueMove(ctx context.Context, _ *mcp.CallToolRequest, in queue
 	default:
 		return nil, nil, fmt.Errorf("direction 无效: %q，可选 top/up/down/bottom", in.Direction)
 	}
-	if err := s.manager.QueueMove(ctx, in.IDs, dir); err != nil {
+	if err := s.manager.QueueMove(ctx, ids, dir); err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
 	s.bump()
-	return nil, map[string]any{"ids": in.IDs, "direction": dir}, nil
+	return nil, map[string]any{"ids": ids, "direction": dir}, nil
 }
 
 // ---- update_blocklist ----
@@ -948,6 +951,7 @@ func (s *Server) moveTorrents(ctx context.Context, _ *mcp.CallToolRequest, in mo
 	}
 	s.bump()
 	slog.Info("MCP 移动种子", "ids", ids, "location", in.Location, "move", move, "failed", failed)
+	out := map[string]any{"ids": ids, "location": in.Location, "move": move, "failed": failed}
 	if len(failed) > 0 {
 		out["note"] = "部分种子移动失败，见 failed 列表"
 	}
@@ -963,6 +967,9 @@ type renameFileIn struct {
 func (s *Server) renameFile(ctx context.Context, _ *mcp.CallToolRequest, in renameFileIn) (*mcp.CallToolResult, any, error) {
 	if err := s.requireDangerous(); err != nil {
 		return nil, nil, err
+	}
+	if in.ID <= 0 {
+		return nil, nil, errors.New("种子 ID 必须为正整数")
 	}
 	if strings.TrimSpace(in.Name) == "" || strings.ContainsAny(in.Name, "/\\") {
 		return nil, nil, errors.New("name 不能为空且不能包含路径分隔符")
