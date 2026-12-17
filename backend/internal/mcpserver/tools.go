@@ -30,6 +30,10 @@ func registerTools(srv *mcp.Server, s *Server, sig driverSig) {
 		Description: "获取单个种子详情，含文件列表 / Peers / Tracker 状态",
 	}, s.getTorrent)
 	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "preview_torrent_operation",
+		Description: "只读预览批量启停、校验、重宣告或删除的影响范围；返回命中种子、缺失 ID 与涉及体积，不执行任何操作。真正写入前应先预览并向用户说明影响",
+	}, s.previewTorrentOperation)
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_stats",
 		Description: "获取下载器会话统计：版本、种子数量、当前与累计上传 / 下载量",
 	}, s.getStats)
@@ -359,6 +363,9 @@ type idIn struct {
 }
 
 func (s *Server) getTorrent(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
+	if in.ID <= 0 {
+		return nil, nil, errors.New("种子 ID 必须为正整数")
+	}
 	t, err := s.manager.GetTorrentDetail(ctx, in.ID)
 	if err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
@@ -366,6 +373,72 @@ func (s *Server) getTorrent(ctx context.Context, _ *mcp.CallToolRequest, in idIn
 	// 块位图是 base64 大字段，对 AI 决策无意义
 	t.Pieces = ""
 	return nil, t, nil
+}
+
+// ---- preview_torrent_operation ----
+
+type previewTorrentOperationIn struct {
+	IDs        []int64 `json:"ids" jsonschema:"目标种子 ID，来自 list_torrents，最多 100 个"`
+	Action     string  `json:"action" jsonschema:"要预览的操作：start / stop / verify / reannounce / remove"`
+	DeleteData bool    `json:"deleteData,omitempty" jsonschema:"仅 remove 有效；true 表示同时删除本地数据，仅预览不执行"`
+}
+
+func (s *Server) previewTorrentOperation(ctx context.Context, _ *mcp.CallToolRequest, in previewTorrentOperationIn) (*mcp.CallToolResult, any, error) {
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	action := strings.ToLower(strings.TrimSpace(in.Action))
+	switch action {
+	case "start", "stop", "verify", "reannounce", "remove":
+	default:
+		return nil, nil, errors.New("action 仅支持 start/stop/verify/reannounce/remove")
+	}
+	if action != "remove" && in.DeleteData {
+		return nil, nil, errors.New("deleteData 仅适用于 remove")
+	}
+	torrents, err := s.manager.GetTorrents(ctx)
+	if err != nil {
+		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+	}
+	return nil, buildTorrentOperationPreview(torrents, ids, action, in.DeleteData), nil
+}
+
+// buildTorrentOperationPreview 汇总批量操作的实际命中对象与体积，不产生副作用。
+func buildTorrentOperationPreview(torrents []*models.Torrent, ids []int64, action string, deleteData bool) map[string]any {
+	wanted := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		wanted[id] = struct{}{}
+	}
+	items := make([]map[string]any, 0, len(ids))
+	found := make(map[int64]struct{}, len(ids))
+	var totalSize int64
+	for _, t := range torrents {
+		if t == nil {
+			continue
+		}
+		if _, ok := wanted[t.ID]; !ok {
+			continue
+		}
+		found[t.ID] = struct{}{}
+		totalSize += t.TotalSize
+		items = append(items, map[string]any{
+			"id": t.ID, "name": t.Name, "status": statusText[t.Status],
+			"sizeBytes": t.TotalSize, "percentDone": t.PercentDone,
+		})
+	}
+	missing := make([]int64, 0, len(ids)-len(found))
+	for _, id := range ids {
+		if _, ok := found[id]; !ok {
+			missing = append(missing, id)
+		}
+	}
+	return map[string]any{
+		"action": action, "matched": len(items), "requested": len(ids),
+		"missingIDs": missing, "totalSizeBytes": totalSize,
+		"deleteData": deleteData, "items": items,
+		"note": "这是只读预览，不会执行操作；实际执行前请再次确认目标状态",
+	}
 }
 
 // ---- get_stats ----
