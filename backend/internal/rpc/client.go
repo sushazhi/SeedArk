@@ -394,6 +394,7 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 // 已支持 torrent-set labels，因此旧版本在添加成功后补设标签。
 func (c *Client) addTorrent(ctx context.Context, args map[string]any, labels []string) (int64, error) {
 	setLabelsAfterAdd := false
+	setLabelsSupported := false
 	if len(labels) > 0 {
 		addSupportsLabels, versionErr := c.RPCVersionAtLeast(ctx, 17)
 		if versionErr != nil {
@@ -401,11 +402,13 @@ func (c *Client) addTorrent(ctx context.Context, args map[string]any, labels []s
 			slog.Warn("Transmission：无法确认 torrent-add labels 支持情况，跳过标签", "err", versionErr)
 		} else if addSupportsLabels {
 			args["labels"] = labels
+			setLabelsSupported = true // RPC 17 同时具备 RPC 16 的 torrent-set labels
 		} else {
 			setSupportsLabels, setVersionErr := c.RPCVersionAtLeast(ctx, 16)
 			if setVersionErr != nil {
 				slog.Warn("Transmission：无法确认 torrent-set labels 支持情况，跳过标签", "err", setVersionErr)
 			} else if setSupportsLabels {
+				setLabelsSupported = true
 				setLabelsAfterAdd = true
 			} else {
 				slog.Warn("Transmission：当前 RPC 版本不支持种子标签，仍继续添加")
@@ -443,6 +446,11 @@ func (c *Client) addTorrent(ctx context.Context, args map[string]any, labels []s
 	}
 	id := int64(rawID)
 
+	// 一些版本返回重复种子时不会应用 torrent-add 附带的标签；若明确支持
+	// torrent-set labels，则对已存在的种子补设一次，保持用户选择的一致性。
+	if result == "duplicate torrent" && setLabelsSupported {
+		setLabelsAfterAdd = true
+	}
 	if setLabelsAfterAdd {
 		_, setResult, setErr := c.rawCall(ctx, "torrent-set", map[string]any{
 			"ids":    []int64{id},
