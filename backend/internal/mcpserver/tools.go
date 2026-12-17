@@ -34,6 +34,10 @@ func registerTools(srv *mcp.Server, s *Server, sig driverSig) {
 		Description: "只读预览批量启停、校验、重宣告或删除的影响范围；返回命中种子、缺失 ID 与涉及体积，不执行任何操作。真正写入前应先预览并向用户说明影响",
 	}, s.previewTorrentOperation)
 	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "get_torrent_operation_status",
+		Description: "检查批量开始 / 暂停 / 删除后的当前状态；只读取下载器实时状态，不持久化任务，也不提供百分比进度",
+	}, s.getTorrentOperationStatus)
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_stats",
 		Description: "获取下载器会话统计：版本、种子数量、当前与累计上传 / 下载量",
 	}, s.getStats)
@@ -438,6 +442,79 @@ func buildTorrentOperationPreview(torrents []*models.Torrent, ids []int64, actio
 		"missingIDs": missing, "totalSizeBytes": totalSize,
 		"deleteData": deleteData, "items": items,
 		"note": "这是只读预览，不会执行操作；实际执行前请再次确认目标状态",
+	}
+}
+
+// ---- get_torrent_operation_status ----
+
+type torrentOperationStatusIn struct {
+	IDs    []int64 `json:"ids" jsonschema:"目标种子 ID，最多 100 个"`
+	Action string  `json:"action" jsonschema:"要核对的操作：start / stop / remove"`
+}
+
+func (s *Server) getTorrentOperationStatus(ctx context.Context, _ *mcp.CallToolRequest, in torrentOperationStatusIn) (*mcp.CallToolResult, any, error) {
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	action := strings.ToLower(strings.TrimSpace(in.Action))
+	switch action {
+	case "start", "stop", "remove":
+	default:
+		return nil, nil, errors.New("action 仅支持 start/stop/remove")
+	}
+	torrents, err := s.manager.GetTorrents(ctx)
+	if err != nil {
+		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+	}
+	return nil, buildTorrentOperationStatus(torrents, ids, action), nil
+}
+
+// buildTorrentOperationStatus 对照下载器当前状态核对操作结果，不声称提供后台任务进度。
+func buildTorrentOperationStatus(torrents []*models.Torrent, ids []int64, action string) map[string]any {
+	byID := make(map[int64]*models.Torrent, len(torrents))
+	for _, t := range torrents {
+		if t != nil {
+			byID[t.ID] = t
+		}
+	}
+	items := make([]map[string]any, 0, len(ids))
+	completed := 0
+	for _, id := range ids {
+		t, exists := byID[id]
+		item := map[string]any{"id": id, "present": exists}
+		done := false
+		switch {
+		case action == "remove" && !exists:
+			item["state"] = "removed"
+			done = true
+		case !exists:
+			item["state"] = "missing"
+		default:
+			status := statusText[t.Status]
+			item["status"] = status
+			switch action {
+			case "start":
+				done = t.Status != 0
+			case "stop":
+				done = t.Status == 0
+			}
+			if done {
+				item["state"] = "completed"
+			} else {
+				item["state"] = "pending"
+			}
+		}
+		if done {
+			completed++
+		}
+		item["completed"] = done
+		items = append(items, item)
+	}
+	return map[string]any{
+		"action": action, "requested": len(ids), "completed": completed,
+		"pending": len(ids) - completed, "items": items,
+		"note": "按当前下载器状态核对结果；这是实时快照，不是后台任务进度记录",
 	}
 }
 
