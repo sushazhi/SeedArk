@@ -443,9 +443,16 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 	if err != nil {
 		return 0, err
 	}
-	if hash := addedHash(resp); hash != "" {
-		c.syncIDs([]string{hash})
-		return c.IDFor(hash), nil
+	report, reportErr := parseAddReport(resp)
+	if reportErr != nil {
+		return 0, reportErr
+	}
+	if report != nil && len(report.AddedIDs) > 0 {
+		hash := strings.ToLower(strings.TrimSpace(report.AddedIDs[0]))
+		if hash != "" {
+			c.syncIDs([]string{hash})
+			return c.IDFor(hash), nil
+		}
 	}
 	if hash := hashFromMagnet(link); hash != "" {
 		c.syncIDs([]string{hash})
