@@ -348,55 +348,114 @@ func (c *Client) GetTorrentDetail(ctx context.Context, id int64) (*Torrent, erro
 func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	metaInfo := base64Encode(data)
-	payload := trpc.TorrentAddPayload{MetaInfo: &metaInfo, Paused: &paused}
-	if downloadDir != "" {
-		payload.DownloadDir = &downloadDir
+
+	args := map[string]any{
+		"metainfo": base64Encode(data),
+		"paused":   paused,
 	}
-	if len(labels) > 0 {
-		payload.Labels = labels
+	if downloadDir != "" {
+		args["download-dir"] = downloadDir
 	}
 	if priority != nil {
-		payload.BandwidthPriority = priority
+		args["bandwidthPriority"] = *priority
 	}
 	if len(filesWanted) > 0 {
-		payload.FilesWanted = filesWanted
+		args["files-wanted"] = filesWanted
 	}
 	if len(filesUnwanted) > 0 {
-		payload.FilesUnwanted = filesUnwanted
+		args["files-unwanted"] = filesUnwanted
 	}
-	t, err := c.tr.TorrentAdd(ctx, payload)
-	if err != nil {
-		return 0, err
-	}
-	if t.ID == nil {
-		return 0, fmt.Errorf("添加成功但未返回 ID")
-	}
-	return *t.ID, nil
+	return c.addTorrent(ctx, args, labels)
 }
 
-// AddTorrentByURL 通过 URL/磁力链接添加种子
+// AddTorrentByURL 通过 URL/磁力链接添加种子。
+// 使用原始 RPC 是为了兼容 Transmission 4.0.2 的重复添加响应：该版本返回
+// result="duplicate torrent"，hekmon/transmissionrpc v3.0.0 会在解析 torrent-duplicate
+// 之前把它当成 RPC 失败。对于已存在的种子，这里应返回原种子的 ID。
 func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	payload := trpc.TorrentAddPayload{Filename: &link, Paused: &paused}
-	if downloadDir != "" {
-		payload.DownloadDir = &downloadDir
+
+	args := map[string]any{
+		"filename": link,
+		"paused":   paused,
 	}
-	if len(labels) > 0 {
-		payload.Labels = labels
+	if downloadDir != "" {
+		args["download-dir"] = downloadDir
 	}
 	if priority != nil {
-		payload.BandwidthPriority = priority
+		args["bandwidthPriority"] = *priority
 	}
-	t, err := c.tr.TorrentAdd(ctx, payload)
+	return c.addTorrent(ctx, args, labels)
+}
+
+// addTorrent 兼容不同 Transmission RPC 版本的添加响应与 labels 参数。
+// torrent-add 的 labels 直到 RPC 17（Transmission 4.0）才支持；RPC 16
+// 已支持 torrent-set labels，因此旧版本在添加成功后补设标签。
+func (c *Client) addTorrent(ctx context.Context, args map[string]any, labels []string) (int64, error) {
+	setLabelsAfterAdd := false
+	if len(labels) > 0 {
+		addSupportsLabels, versionErr := c.RPCVersionAtLeast(ctx, 17)
+		if versionErr != nil {
+			// 标签是附加属性，版本探测失败不能阻断种子本身的添加。
+			slog.Warn("Transmission：无法确认 torrent-add labels 支持情况，跳过标签", "err", versionErr)
+		} else if addSupportsLabels {
+			args["labels"] = labels
+		} else {
+			setSupportsLabels, setVersionErr := c.RPCVersionAtLeast(ctx, 16)
+			if setVersionErr != nil {
+				slog.Warn("Transmission：无法确认 torrent-set labels 支持情况，跳过标签", "err", setVersionErr)
+			} else if setSupportsLabels {
+				setLabelsAfterAdd = true
+			} else {
+				slog.Warn("Transmission：当前 RPC 版本不支持种子标签，仍继续添加")
+			}
+		}
+	}
+
+	out, result, err := c.rawCall(ctx, "torrent-add", args)
 	if err != nil {
 		return 0, err
 	}
-	if t.ID == nil {
-		return 0, fmt.Errorf("添加成功但未返回 ID")
+	if result != "success" && result != "duplicate torrent" {
+		return 0, fmt.Errorf("Transmission RPC 错误: %s", result)
 	}
-	return *t.ID, nil
+
+	// 正常添加返回 torrent-added，4.0.2 重复添加则返回 torrent-duplicate。
+	// success 响应也兼容地接受 duplicate 字段，以覆盖少数代理层的响应改写。
+	keys := []string{"torrent-added", "torrent-duplicate"}
+	if result == "duplicate torrent" {
+		keys = []string{"torrent-duplicate", "torrent-added"}
+	}
+	var torrent map[string]any
+	for _, key := range keys {
+		if item, ok := out[key].(map[string]any); ok {
+			torrent = item
+			break
+		}
+	}
+	if torrent == nil {
+		return 0, fmt.Errorf("Transmission 添加响应缺少 torrent-added/torrent-duplicate")
+	}
+	rawID, ok := torrent["id"].(float64)
+	if !ok || rawID <= 0 || rawID >= 9.22e18 || rawID != float64(int64(rawID)) {
+		return 0, fmt.Errorf("Transmission 添加响应包含无效种子 ID")
+	}
+	id := int64(rawID)
+
+	if setLabelsAfterAdd {
+		_, setResult, setErr := c.rawCall(ctx, "torrent-set", map[string]any{
+			"ids":    []int64{id},
+			"labels": labels,
+		})
+		if setErr != nil {
+			// 种子本身已成功添加；标签失败只记录告警，避免前端误判失败后重试造成重复操作。
+			slog.Warn("Transmission：种子已添加，但补设标签失败", "torrentID", id, "err", setErr)
+		} else if setResult != "success" {
+			slog.Warn("Transmission：种子已添加，但补设标签失败", "torrentID", id, "result", setResult)
+		}
+	}
+	return id, nil
 }
 
 // StartTorrents 开始下载（空切片表示全部）
