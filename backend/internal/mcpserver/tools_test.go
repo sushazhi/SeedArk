@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"maps"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -203,5 +204,29 @@ func TestRedactSensitiveFields(t *testing.T) {
 	}
 	if input["rpc-password"] != "plain-secret" {
 		t.Error("脱敏函数不应修改原始参数")
+	}
+}
+
+func TestNormalizeTorrentIDs(t *testing.T) {
+	got, err := normalizeTorrentIDs([]int64{3, 2, 3, 1})
+	if err != nil {
+		t.Fatalf("合法 ID 应通过校验: %v", err)
+	}
+	want := []int64{3, 2, 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("应保留顺序并去重，得到 %v，期望 %v", got, want)
+	}
+
+	for _, ids := range [][]int64{nil, {0}, {-1}} {
+		if _, err := normalizeTorrentIDs(ids); err == nil {
+			t.Errorf("无效 ID 列表应被拒绝: %v", ids)
+		}
+	}
+	tooMany := make([]int64, maxBatchTorrentIDs+1)
+	for i := range tooMany {
+		tooMany[i] = int64(i + 1)
+	}
+	if _, err := normalizeTorrentIDs(tooMany); err == nil {
+		t.Errorf("超过 %d 个 ID 应被拒绝", maxBatchTorrentIDs)
 	}
 }
