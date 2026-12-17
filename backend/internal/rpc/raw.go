@@ -13,7 +13,6 @@ import (
 	"github.com/sushazhi/seedark/backend/internal/models"
 )
 
-// RawCall 发送任意 Transmission RPC 方法（绕过库未实现的字段/方法）
 // RawCall 发送任意 Transmission RPC 方法（绕过库未实现的字段/方法）。
 // 通用调用只接受标准 success；需要兼容特定 result 的业务方法应使用 rawCall。
 func (c *Client) RawCall(ctx context.Context, method string, args map[string]any) (map[string]any, error) {
