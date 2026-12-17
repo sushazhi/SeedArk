@@ -485,3 +485,20 @@ func TestHashFromMagnetSupportsBTIHEncodings(t *testing.T) {
 		})
 	}
 }
+
+func TestParseAddReportReturnsFailure(t *testing.T) {
+	_, err := parseAddReport([]byte(`{"added_torrent_ids":[],"success_count":0,"pending_count":0,"failure_count":1}`))
+	if err == nil || !strings.Contains(err.Error(), "添加失败") {
+		t.Fatalf("结构化添加失败应返回错误，got %v", err)
+	}
+}
+
+func TestParseAddReportAcceptsPendingMagnet(t *testing.T) {
+	report, err := parseAddReport([]byte(`{"added_torrent_ids":["0123456789abcdef0123456789abcdef01234567"],"success_count":0,"pending_count":1,"failure_count":0}`))
+	if err != nil {
+		t.Fatalf("等待元数据的磁力任务属于成功加入队列，不应报错: %v", err)
+	}
+	if report == nil || report.PendingCnt != 1 || len(report.AddedIDs) != 1 {
+		t.Fatalf("unexpected add report: %+v", report)
+	}
+}
