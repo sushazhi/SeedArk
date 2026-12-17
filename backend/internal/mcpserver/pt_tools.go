@@ -140,7 +140,7 @@ func (s *Server) ptSeedLedger(ctx context.Context, _ *mcp.CallToolRequest, in pt
 
 // filterLedgerRows 按资产状态与站点筛选台账行；返回副本，避免修改服务层缓存。
 func filterLedgerRows(rows []pt.TorrentRef, only, site string) ([]pt.TorrentRef, error) {
-	out := rows
+	out := append([]pt.TorrentRef(nil), rows...)
 	switch strings.ToLower(strings.TrimSpace(only)) {
 	case "":
 	case "idle":
