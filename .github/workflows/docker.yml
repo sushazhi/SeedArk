@@ -238,7 +238,7 @@ jobs:
     name: 合并多架构清单
     runs-on: ubuntu-24.04
     needs: [build]
-    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.push)
+    if: always() && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.push))
     steps:
       # 需要 origin 远端才能用 git ls-remote 判断最新标签（不拉取代码，仅配置 remote）
       - name: 检出代码
