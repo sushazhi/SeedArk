@@ -64,21 +64,9 @@ func (s *Server) ptSeedLedger(ctx context.Context, _ *mcp.CallToolRequest, in pt
 	if err != nil {
 		return nil, nil, errors.New(err.Error())
 	}
-	rows := l.Rows
-	only := strings.ToLower(strings.TrimSpace(in.Only))
-	switch only {
-	case "":
-	case "idle":
-		rows = filterRows(rows, func(r pt.TorrentRef) bool { return r.IdleDays >= 7 })
-	case "invalid":
-		rows = filterRows(rows, func(r pt.TorrentRef) bool { return r.InvalidSeed })
-	case "contract":
-		rows = filterRows(rows, func(r pt.TorrentRef) bool { return r.HasContract })
-	default:
-		return nil, nil, errors.New("only 仅支持 idle/invalid/contract")
-	}
-	if site := strings.ToLower(strings.TrimSpace(in.Site)); site != "" {
-		rows = filterRows(rows, func(r pt.TorrentRef) bool { return strings.Contains(strings.ToLower(r.Site), site) })
+	rows, err := filterLedgerRows(l.Rows, in.Only, in.Site)
+	if err != nil {
+		return nil, nil, err
 	}
 	sortBy := strings.ToLower(strings.TrimSpace(in.Sort))
 	switch sortBy {
@@ -145,8 +133,29 @@ func (s *Server) ptSeedLedger(ctx context.Context, _ *mcp.CallToolRequest, in pt
 		},
 		"matched":  matched,
 		"returned": len(out),
+		"summaryScope": "totals 与 sites 为全库统计；rows 已应用 only/site 筛选",
 		"rows":     out,
 	}, nil
+}
+
+// filterLedgerRows 按资产状态与站点筛选台账行；返回副本，避免修改服务层缓存。
+func filterLedgerRows(rows []pt.TorrentRef, only, site string) ([]pt.TorrentRef, error) {
+	out := rows
+	switch strings.ToLower(strings.TrimSpace(only)) {
+	case "":
+	case "idle":
+		out = filterRows(out, func(r pt.TorrentRef) bool { return r.IdleDays >= 7 })
+	case "invalid":
+		out = filterRows(out, func(r pt.TorrentRef) bool { return r.InvalidSeed })
+	case "contract":
+		out = filterRows(out, func(r pt.TorrentRef) bool { return r.HasContract })
+	default:
+		return nil, errors.New("only 仅支持 idle/invalid/contract")
+	}
+	if needle := strings.ToLower(strings.TrimSpace(site)); needle != "" {
+		out = filterRows(out, func(r pt.TorrentRef) bool { return strings.Contains(strings.ToLower(r.Site), needle) })
+	}
+	return out, nil
 }
 
 func filterRows(in []pt.TorrentRef, keep func(pt.TorrentRef) bool) []pt.TorrentRef {
