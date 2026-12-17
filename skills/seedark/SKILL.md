@@ -30,7 +30,7 @@ description: >-
 |:--|:--|
 | 故障排查 | `get_diagnostics`、`get_tracker_health`、`get_torrent` |
 | 查找种子 | `list_torrents`、`get_torrent`、`get_torrent_sites` |
-| 批量操作前预览 | `preview_torrent_operation` |
+| 批量操作前预览 / 操作后核对 | `preview_torrent_operation`、`get_torrent_operation_status` |
 | 保种资产分析 | `pt_seed_ledger`、`pt_release_calendar`、`pt_content_matrix` |
 | 删除档案与恢复线索 | `pt_vault_search` |
 | 站点归属核对 | `pt_site_registry` |
