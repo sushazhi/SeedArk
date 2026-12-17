@@ -567,3 +567,44 @@ func TestE2ECompat4xFallbacks(t *testing.T) {
 		t.Errorf("4.x Base32 添加后列表 ID = %d, 返回 %d", got.ID, added)
 	}
 }
+
+
+// qBittorrent 4.x 只对 torrents/add 返回 "Ok."，HTTP URL 本身没有 infohash。
+// 驱动必须通过提交前后的列表差集找回新增 ID，不能误报为添加失败。
+func TestE2EAddHTTPURLOnLegacyWebAPI(t *testing.T) {
+	url := startMock(t, qbmock.Options{Seed: 1, Compat: "4.x"})
+	c, err := New(url, "", "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ctx := context.Background()
+
+	before := refresh(t, c)
+	if len(before) != 1 {
+		t.Fatalf("初始种子数 = %d, 期望 1", len(before))
+	}
+	id, err := c.AddTorrentByURL(ctx, "https://example.com/torrents/demo/download.torrent", "/data/http", false, nil, nil)
+	if err != nil {
+		t.Fatalf("AddTorrentByURL(HTTP): %v", err)
+	}
+	if id <= 0 {
+		t.Fatalf("HTTP 添加返回非法 ID: %d", id)
+	}
+
+	after := refresh(t, c)
+	if len(after) != 2 {
+		t.Fatalf("添加后种子数 = %d, 期望 2", len(after))
+	}
+	found := false
+	for _, torrent := range after {
+		if torrent.ID == id {
+			found = true
+			if torrent.DownloadDir != "/data/http" {
+				t.Errorf("保存路径 = %q, 期望 /data/http", torrent.DownloadDir)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("返回的 ID %d 未出现在最新种子列表", id)
+	}
+}
