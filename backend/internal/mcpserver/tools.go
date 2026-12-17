@@ -106,7 +106,7 @@ func registerTools(srv *mcp.Server, s *Server, sig driverSig) {
 	addToolIf(srv, ptOK, &mcp.Tool{
 		Name: "pt_seed_ledger",
 		Description: "保种资产台账：逐个种子给出体积、分享率、近 30 天上传、上传效率（MB/GB·日）、保种分 0-100、" +
-			"连续无上传天数、站点是否已删种（无效做种）、保种契约剩余天数，并按站点汇总。" +
+			"连续无上传天数、站点是否已删种（无效做种）、保种契约剩余天数，并按站点汇总；支持按站点过滤。" +
 			"用于回答「哪些种子在真正上传」「哪个站最费盘」。上传量只报实测增量，windowDays 说明统计了几天，0 表示尚无数据",
 	}, s.ptSeedLedger)
 	addToolIf(srv, ptOK, &mcp.Tool{
@@ -995,7 +995,7 @@ func (s *Server) requireDangerous() error {
 }
 
 type moveTorrentsIn struct {
-	IDs      []int64 `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents）"`
+	IDs      []int64 `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents），单次最多 100 个"`
 	Location string  `json:"location" jsonschema:"目标目录（Transmission 主机上的绝对路径）"`
 	Move     *bool   `json:"move,omitempty" jsonschema:"true 时把本地文件搬移到新目录（默认 true）；false 仅更新种子记录的路径"`
 }
