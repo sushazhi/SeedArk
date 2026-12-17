@@ -551,8 +551,12 @@ func parseAddReport(resp []byte) (*torrentAddReport, error) {
 	if err := json.Unmarshal(resp, &out); err != nil {
 		return nil, nil
 	}
-	if out.FailureCnt > 0 && len(out.AddedIDs) == 0 {
+	if len(out.AddedIDs) == 0 && out.FailureCnt > 0 {
 		return &out, fmt.Errorf("qBittorrent 报告添加失败（success=%d pending=%d failure=%d）",
+			out.SuccessCnt, out.PendingCnt, out.FailureCnt)
+	}
+	if len(out.AddedIDs) == 0 && out.SuccessCnt == 0 && out.PendingCnt == 0 {
+		return &out, fmt.Errorf("qBittorrent 未确认种子添加成功（success=%d pending=%d failure=%d）",
 			out.SuccessCnt, out.PendingCnt, out.FailureCnt)
 	}
 	return &out, nil
