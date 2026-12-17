@@ -388,6 +388,9 @@ func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir 
 	if err != nil {
 		return 0, err
 	}
+	if err := checkLegacyAddFailure(resp); err != nil {
+		return 0, err
+	}
 	// Web API 2.15+（qBittorrent 5.2）返回 JSON 带 added_torrent_ids；
 	// 旧版本只回 "Ok."，此时用文件内容自行算出 infohash 定位刚添加的种子
 	hash := addedHash(resp)
@@ -466,6 +469,9 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 	if err != nil {
 		return 0, err
 	}
+	if err := checkLegacyAddFailure(resp); err != nil {
+		return 0, err
+	}
 	report, reportErr := parseAddReport(resp)
 	if reportErr != nil {
 		return 0, reportErr
@@ -504,6 +510,17 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 		return 0, fmt.Errorf("HTTP 种子链接已提交，但检测到 %d 个并发新增种子，无法安全确定对应 ID；请刷新列表确认", len(added))
 	}
 	return 0, fmt.Errorf("qBittorrent 未返回 HTTP 种子的标识；请刷新列表确认是否已添加")
+}
+
+// checkLegacyAddFailure handles the plain-text response used by older qBittorrent
+// Web API versions. A HTTP 200 response containing "Fails." is not a successful
+// add; in particular, magnet hashes must not be treated as proof that the server
+// accepted the request.
+func checkLegacyAddFailure(resp []byte) error {
+	if strings.EqualFold(strings.TrimSpace(string(resp)), "Fails.") {
+		return fmt.Errorf("qBittorrent 添加失败：服务器返回 Fails.（种子可能已存在，或链接/文件无效）")
+	}
+	return nil
 }
 
 // torrentAddReport Web API 2.15（qBittorrent 5.2）的 torrents/add JSON 响应：
