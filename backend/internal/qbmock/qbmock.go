@@ -19,6 +19,7 @@ package qbmock
 import (
 	crand "crypto/rand"
 	"crypto/sha1"
+	"encoding/base32"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -1394,15 +1395,32 @@ func maxInt64(a, b int64) int64 {
 	return b
 }
 
-// magnetHash 从磁力链接提取 btih
+// magnetHash 从磁力链接提取 btih，模拟 libtorrent 将 Base32 BTIH 转为十六进制。
 func magnetHash(link string) string {
 	u, err := url.Parse(link)
-	if err != nil || !strings.HasPrefix(link, "magnet:") {
+	if err != nil || !strings.EqualFold(u.Scheme, "magnet") {
 		return ""
 	}
-	for _, xt := range u.Query()["xt"] {
-		if h, ok := strings.CutPrefix(xt, "urn:btih:"); ok {
-			return strings.ToLower(h)
+	for key, values := range u.Query() {
+		if !strings.EqualFold(key, "xt") {
+			continue
+		}
+		for _, xt := range values {
+			if !strings.HasPrefix(strings.ToLower(xt), "urn:btih:") {
+				continue
+			}
+			h := strings.TrimSpace(xt[len("urn:btih:"):])
+			if len(h) == 40 {
+				if _, err := hex.DecodeString(h); err == nil {
+					return strings.ToLower(h)
+				}
+			}
+			if len(h) == 32 {
+				decoded, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(h))
+				if err == nil && len(decoded) == 20 {
+					return hex.EncodeToString(decoded)
+				}
+			}
 		}
 	}
 	return ""
