@@ -38,6 +38,18 @@ func registerTools(srv *mcp.Server, s *Server, sig driverSig) {
 		Description: "检查批量开始 / 暂停 / 删除后的当前状态；只读取下载器实时状态，不持久化任务，也不提供百分比进度",
 	}, s.getTorrentOperationStatus)
 	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "start_torrent_batch_task",
+		Description: "启动可查询进度、可取消的后台批量校验 / 重宣告任务；单次最多 100 个 ID，任务仅保存在当前进程内",
+	}, s.startTorrentBatchTask)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "get_torrent_batch_task",
+		Description: "查询后台批量校验 / 重宣告任务的状态、进度与失败 ID",
+	}, s.getTorrentBatchTask)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "cancel_torrent_batch_task",
+		Description: "取消尚未完成的后台批量校验 / 重宣告任务",
+	}, s.cancelTorrentBatchTask)
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_stats",
 		Description: "获取下载器会话统计：版本、种子数量、当前与累计上传 / 下载量",
 	}, s.getStats)
@@ -517,6 +529,66 @@ func buildTorrentOperationStatus(torrents []*models.Torrent, ids []int64, action
 		"pending": len(ids) - completed, "items": items,
 		"note": "按当前下载器状态核对结果；这是实时快照，不是后台任务进度记录",
 	}
+}
+
+// ---- background batch tasks ----
+
+type startTorrentBatchTaskIn struct {
+	IDs    []int64 `json:"ids" jsonschema:"目标种子 ID，来自 list_torrents，最多 100 个"`
+	Action string  `json:"action" jsonschema:"后台任务类型：verify（校验）或 reannounce（重宣告）"`
+}
+
+func (s *Server) startTorrentBatchTask(_ context.Context, _ *mcp.CallToolRequest, in startTorrentBatchTaskIn) (*mcp.CallToolResult, any, error) {
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	action := strings.ToLower(strings.TrimSpace(in.Action))
+	if action != "verify" && action != "reannounce" {
+		return nil, nil, errors.New("后台批量任务仅支持 verify/reannounce")
+	}
+	if s.tasks == nil {
+		return nil, nil, errors.New("后台任务服务不可用")
+	}
+	task, err := s.tasks.start(action, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, task, nil
+}
+
+type torrentBatchTaskIDIn struct {
+	TaskID string `json:"taskId" jsonschema:"start_torrent_batch_task 返回的任务 ID"`
+}
+
+func (s *Server) getTorrentBatchTask(_ context.Context, _ *mcp.CallToolRequest, in torrentBatchTaskIDIn) (*mcp.CallToolResult, any, error) {
+	id := strings.TrimSpace(in.TaskID)
+	if id == "" {
+		return nil, nil, errors.New("缺少 taskId")
+	}
+	if s.tasks == nil {
+		return nil, nil, errors.New("后台任务服务不可用")
+	}
+	task, err := s.tasks.get(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, task, nil
+}
+
+func (s *Server) cancelTorrentBatchTask(_ context.Context, _ *mcp.CallToolRequest, in torrentBatchTaskIDIn) (*mcp.CallToolResult, any, error) {
+	id := strings.TrimSpace(in.TaskID)
+	if id == "" {
+		return nil, nil, errors.New("缺少 taskId")
+	}
+	if s.tasks == nil {
+		return nil, nil, errors.New("后台任务服务不可用")
+	}
+	task, err := s.tasks.cancelTask(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, task, nil
 }
 
 // ---- get_stats ----
