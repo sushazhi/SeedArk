@@ -23,7 +23,7 @@ import (
 func registerTools(srv *mcp.Server, s *Server, sig driverSig) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "list_torrents",
-		Description: "列出下载器中的种子，支持按关键词 / 状态 / 站点过滤；返回摘要字段，尺寸单位为字节",
+		Description: "列出下载器中的种子，支持按关键词 / 状态 / 站点过滤与 offset/limit 分页；返回摘要字段，尺寸单位为字节",
 	}, s.listTorrents)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_torrent",
@@ -534,7 +534,7 @@ func (s *Server) stopTorrents(ctx context.Context, _ *mcp.CallToolRequest, in id
 }
 
 type removeTorrentsIn struct {
-	IDs        []int64 `json:"ids" jsonschema:"种子 ID 列表"`
+	IDs        []int64 `json:"ids" jsonschema:"种子 ID 列表，单次最多 100 个"`
 	DeleteData bool    `json:"deleteData,omitempty" jsonschema:"true 时同时删除已下载的本地文件（不可恢复）"`
 }
 
@@ -680,7 +680,7 @@ func (s *Server) reannounceTorrents(ctx context.Context, _ *mcp.CallToolRequest,
 // ---- set_torrent_labels ----
 
 type setLabelsIn struct {
-	IDs    []int64  `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents）"`
+	IDs    []int64  `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents），单次最多 100 个"`
 	Labels []string `json:"labels" jsonschema:"标签列表（整体覆盖现有标签；传空数组即清空）"`
 }
 
@@ -699,7 +699,7 @@ func (s *Server) setTorrentLabels(ctx context.Context, _ *mcp.CallToolRequest, i
 // ---- set_torrent_limits ----
 
 type setLimitsIn struct {
-	IDs                 []int64 `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents）"`
+	IDs                 []int64 `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents），单次最多 100 个"`
 	UploadLimit         *int64  `json:"uploadLimit,omitempty" jsonschema:"上传速度上限（KB/s）"`
 	DownloadLimit       *int64  `json:"downloadLimit,omitempty" jsonschema:"下载速度上限（KB/s）"`
 	UploadLimited       *bool   `json:"uploadLimited,omitempty" jsonschema:"是否启用上传限速"`
@@ -733,7 +733,7 @@ func (s *Server) setTorrentLimits(ctx context.Context, _ *mcp.CallToolRequest, i
 // ---- queue_move ----
 
 type queueMoveIn struct {
-	IDs       []int64 `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents）"`
+	IDs       []int64 `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents），单次最多 100 个"`
 	Direction string  `json:"direction" jsonschema:"移动方向：top / up / down / bottom"`
 }
 
