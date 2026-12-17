@@ -83,7 +83,7 @@ jobs:
 
   build:
     needs: [changes]
-    if: github.event_name != 'push' || github.ref_type == 'tag' || needs.changes.outputs.has_code == 'true'
+    if: always() && (github.event_name != 'push' || github.ref_type == 'tag' || needs.changes.outputs.has_code == 'true')
     name: 构建 ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     strategy:
