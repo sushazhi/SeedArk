@@ -452,6 +452,9 @@ mcp_token: ""              # 接入令牌，留空 = 不启用鉴权
 | 🔍 只读 | `get_torrent` | 单个种子详情（文件 / Peers / Tracker 状态） |
 | 🔍 只读 | `preview_torrent_operation` | 预览批量启停 / 校验 / 重宣告 / 删除的影响范围，不执行操作 |
 | 🔍 只读 | `get_torrent_operation_status` | 核对开始 / 暂停 / 删除后的实时状态（不提供百分比进度） |
+| 🛠️ 可取消 | `start_torrent_batch_task` | 启动后台批量校验 / 重宣告，返回任务 ID |
+| 🔍 只读 | `get_torrent_batch_task` | 查询后台任务进度与失败 ID |
+| 🛠️ 可取消 | `cancel_torrent_batch_task` | 取消尚未完成的后台批量任务 |
 | 🔍 只读 | `get_stats` | 会话统计：版本、种子数、当前与累计上传 / 下载量 |
 | 🔍 只读 | `get_free_space` | 查询目录剩余空间（留空用全局下载目录；qBittorrent 只提供全局值） |
 | 🔍 只读 | `get_session_config` | 会话配置摘要：下载目录 / 限速 / 队列 / 黑名单等 |
