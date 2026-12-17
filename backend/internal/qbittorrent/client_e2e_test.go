@@ -155,6 +155,9 @@ func TestE2EAddTorrentByURL(t *testing.T) {
 	if tr.ID != id {
 		t.Errorf("列表 ID = %d, 添加返回 %d", tr.ID, id)
 	}
+	if _, err := c.AddTorrentByURL(ctx, magnet, "/data/e2e", false, nil, nil); err == nil {
+		t.Fatal("重复磁力链接未返回 added_torrent_ids 且计数全为 0，应判定为未确认添加而非成功")
+	}
 }
 
 // .torrent 文件添加：驱动带 Accept 头拿 added_torrent_ids
