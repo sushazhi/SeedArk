@@ -26,13 +26,15 @@
 
 ## 目录
 
-| 文件 | 内容 |
+| 技能 | 内容 |
 |:--|:--|
-| [`seedark/SKILL.md`](seedark/SKILL.md) | 工具清单（含风险分级）、典型工作流、边界与禁止项 |
+| [`seedark/SKILL.md`](seedark/SKILL.md) | 总入口与任务路由、通用安全规则 |
+| [`seedark-troubleshooting/SKILL.md`](seedark-troubleshooting/SKILL.md) | 下载器、Tracker、磁盘与数据源诊断 |
+| [`seedark-operations/SKILL.md`](seedark-operations/SKILL.md) | 查询、分页、批量操作预览与高危操作边界 |
+| [`seedark-pt-analytics/SKILL.md`](seedark-pt-analytics/SKILL.md) | 保种台账、释放日历、档案与重复内容分析 |
 
 ## 为什么值得放一份
 
 MoviePilot 把这件事做成了交付物：它的 `skills/` 里带 `downloader-operation`、
 `mediaserver-operation`、`feedback-issue` 等 16 个技能，别的智能体一条命令就能获得操作能力。
-SeedArk 的 MCP 工具集本身已经很完整（含风险分级与高危开关），差的只是这份说明书——
-没有它，AI 客户端要先把 30 多个工具全读一遍才能开始干活，还容易踩到「删除类工具默认关闭」的坑。
+SeedArk 的 MCP 工具集已包含风险分级与高危开关。按诊断、操作、保种分析拆分后，智能体可以只加载当前任务需要的工作流，减少无关上下文并降低误操作风险。
