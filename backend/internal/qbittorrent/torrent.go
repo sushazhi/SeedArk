@@ -426,6 +426,29 @@ func (c *Client) applyFileSelection(ctx context.Context, hash string, wanted, un
 func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+
+	// qBittorrent 5.2 / WebAPI 2.15 会在 Accept: application/json 时回传
+	// added_torrent_ids；旧版（包括 4.x）只回 "Ok."。磁力可从 BTIH/BTMH
+	// 计算 hash，但 HTTP .torrent URL 没有可推导的 infohash，因此旧版需要
+	// 在提交前记录现有 hash，提交后用列表差集定位新种子，不能把已成功添加
+	// 的请求误报成失败。
+	var previousHashes map[string]struct{}
+	if hashFromMagnet(link) == "" {
+		structured, versionErr := c.webAPIAtLeast(ctx, 2, 15)
+		if versionErr != nil || !structured {
+			before, err := c.GetTorrentsFresh(ctx)
+			if err != nil {
+				return 0, fmt.Errorf("添加 HTTP 种子前读取现有列表失败: %w", err)
+			}
+			previousHashes = make(map[string]struct{}, len(before))
+			for _, torrent := range before {
+				if torrent != nil && torrent.HashString != "" {
+					previousHashes[torrent.HashString] = struct{}{}
+				}
+			}
+		}
+	}
+
 	form := url.Values{
 		"urls":    {link},
 		"paused":  {boolStr(paused)},
@@ -458,7 +481,29 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 		c.syncIDs([]string{hash})
 		return c.IDFor(hash), nil
 	}
-	return 0, fmt.Errorf("添加成功但未返回种子标识（旧版本 qBittorrent 不支持回传 hash，请刷新列表）")
+	if previousHashes != nil {
+		after, err := c.GetTorrentsFresh(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("HTTP 种子链接已提交，但刷新列表确认种子 ID 失败: %w", err)
+		}
+		var added []*models.Torrent
+		for _, torrent := range after {
+			if torrent == nil || torrent.HashString == "" {
+				continue
+			}
+			if _, existed := previousHashes[torrent.HashString]; !existed {
+				added = append(added, torrent)
+			}
+		}
+		if len(added) == 1 {
+			return added[0].ID, nil
+		}
+		if len(added) == 0 {
+			return 0, fmt.Errorf("qBittorrent 已接受 HTTP 种子链接，但列表中未发现新增种子；请刷新列表确认，避免重复提交")
+		}
+		return 0, fmt.Errorf("HTTP 种子链接已提交，但检测到 %d 个并发新增种子，无法安全确定对应 ID；请刷新列表确认", len(added))
+	}
+	return 0, fmt.Errorf("qBittorrent 未返回 HTTP 种子的标识；请刷新列表确认是否已添加")
 }
 
 // torrentAddReport Web API 2.15（qBittorrent 5.2）的 torrents/add JSON 响应：
