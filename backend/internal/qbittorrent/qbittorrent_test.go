@@ -462,6 +462,11 @@ func TestHashFromMagnetSupportsBTIHEncodings(t *testing.T) {
 			want: strings.Repeat("ab", 32),
 		},
 		{
+			name: "hybrid magnet prefers v1 BTIH",
+			link: "magnet:?xt=urn:btmh:1220" + strings.Repeat("ab", 32) + "&xt=urn:btih:" + want,
+			want: want,
+		},
+		{
 			name: "unknown xt before valid BTIH",
 			link: "magnet:?xt=urn:example:unknown&xt=urn:btih:" + want,
 			want: want,
