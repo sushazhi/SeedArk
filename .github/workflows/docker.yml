@@ -24,6 +24,8 @@ on:
     tags:
       - 'v*'
   pull_request:
+    paths-ignore:
+      - 'CHANGELOG.md'
   workflow_dispatch:
     inputs:
       push:
