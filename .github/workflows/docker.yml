@@ -23,9 +23,16 @@ on:
   push:
     tags:
       - 'v*'
+  # PR 首次创建时验证；后续分支提交由 push 事件按本次提交路径筛选。
   pull_request:
+    types: [opened, reopened, ready_for_review]
+  push:
+    branches: ['**']
     paths-ignore:
       - 'CHANGELOG.md'
+      - '*.md'
+      - '**/*.md'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       push:
