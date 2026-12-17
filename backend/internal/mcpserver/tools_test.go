@@ -68,7 +68,7 @@ func TestToolsFollowCapabilities(t *testing.T) {
 
 	// 两种下载器都该有的核心工具（防止清单整体塌成空集让下面的差异断言失去意义）
 	for _, name := range []string{
-		"list_torrents", "get_torrent", "preview_torrent_operation", "get_torrent_operation_status", "get_stats", "add_torrent", "remove_torrents",
+		"list_torrents", "get_torrent", "preview_torrent_operation", "get_torrent_operation_status", "start_torrent_batch_task", "get_torrent_batch_task", "cancel_torrent_batch_task", "get_stats", "add_torrent", "remove_torrents",
 		"get_free_space", "get_session_config", "set_session_config", "set_torrent_limits",
 		"set_torrent_labels", "move_torrents", "queue_move", "rename_file", "execute_seed_policy",
 		// 只读诊断：排障入口，两种下载器下都必须有
