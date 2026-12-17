@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"testing"
 	"sync/atomic"
+	"testing"
 )
 
 func TestAddTorrentByURLUsesFilenameForHTTPAndMagnet(t *testing.T) {
@@ -29,6 +29,7 @@ func TestAddTorrentByURLUsesFilenameForHTTPAndMagnet(t *testing.T) {
 
 				var payload struct {
 					Method    string                     `json:"method"`
+					Tag       int                        `json:"tag"`
 					Arguments map[string]json.RawMessage `json:"arguments"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -39,6 +40,9 @@ func TestAddTorrentByURLUsesFilenameForHTTPAndMagnet(t *testing.T) {
 				if payload.Method != "torrent-add" {
 					t.Errorf("method = %q, want torrent-add", payload.Method)
 				}
+				if payload.Tag == 0 {
+					t.Error("RPC request tag is missing")
+				}
 				var got string
 				if err := json.Unmarshal(payload.Arguments["filename"], &got); err != nil {
 					t.Errorf("decode filename: %v", err)
@@ -46,8 +50,25 @@ func TestAddTorrentByURLUsesFilenameForHTTPAndMagnet(t *testing.T) {
 				if got != link {
 					t.Errorf("filename = %q, want exact link %q", got, link)
 				}
+
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"result":"success","arguments":{"torrent-added":{"id":42,"name":"demo","hashString":"0123456789012345678901234567890123456789"}}}`))
+				response := struct {
+					Result    string         `json:"result"`
+					Arguments map[string]any `json:"arguments"`
+					Tag       int            `json:"tag"`
+				}{
+					Result: "success",
+					Arguments: map[string]any{
+						"torrent-added": map[string]any{
+							"id": 42, "name": "demo",
+							"hashString": "0123456789012345678901234567890123456789",
+						},
+					},
+					Tag: payload.Tag,
+				}
+				if err := json.NewEncoder(w).Encode(response); err != nil {
+					t.Errorf("encode RPC response: %v", err)
+				}
 			}))
 			defer server.Close()
 
