@@ -3,6 +3,8 @@ package qbittorrent
 import (
 	"context"
 	"crypto/sha1"
+	"encoding/base32"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -487,13 +489,49 @@ func parseAddReport(resp []byte) (*torrentAddReport, error) {
 	return &out, nil
 }
 
-// hashFromMagnet 从磁力链接取 btih（v1/v2）
+// hashFromMagnet 从磁力链接提取 qBittorrent 所需的 infohash。
+// BTIH v1 同时允许 40 位十六进制和 32 位 Base32；后者在很多客户端复制的
+// magnet 链接中很常见。纯 v2 magnet 使用 btmh multihash：1220 + 64 位 SHA-256。
 func hashFromMagnet(link string) string {
-	m := regexp.MustCompile(`(?i)xt=urn:btih:([0-9a-f]{40}|[0-9a-f]{64})`).FindStringSubmatch(link)
-	if len(m) < 2 {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || !strings.EqualFold(u.Scheme, "magnet") {
 		return ""
 	}
-	return strings.ToLower(m[1])
+
+	query := u.Query()
+	for key, values := range query {
+		if !strings.EqualFold(key, "xt") {
+			continue
+		}
+		for _, raw := range values {
+			xt := strings.TrimSpace(raw)
+			lower := strings.ToLower(xt)
+			switch {
+			case strings.HasPrefix(lower, "urn:btih:"):
+				encoded := strings.TrimSpace(xt[len("urn:btih:"):])
+				switch len(encoded) {
+				case 40, 64:
+					if _, err := hex.DecodeString(encoded); err == nil {
+						return strings.ToLower(encoded)
+					}
+				case 32:
+					decoded, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(encoded))
+					if err == nil && len(decoded) == 20 {
+						return hex.EncodeToString(decoded)
+					}
+				}
+			case strings.HasPrefix(lower, "urn:btmh:"):
+				// multihash 0x12 0x20 表示 SHA-256，后续恰好 32 字节。
+				encoded := strings.TrimSpace(xt[len("urn:btmh:"):])
+				if len(encoded) == 68 && strings.EqualFold(encoded[:4], "1220") {
+					if decoded, err := hex.DecodeString(encoded[4:]); err == nil && len(decoded) == 32 {
+						return strings.ToLower(encoded[4:])
+					}
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // ---- 基本操作 ----
