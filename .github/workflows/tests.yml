@@ -3,8 +3,12 @@ name: Tests
 on:
   pull_request:
     branches: [master, main]
+    paths-ignore:
+      - 'CHANGELOG.md'
   push:
     branches: [master, main]
+    paths-ignore:
+      - 'CHANGELOG.md'
 
 permissions:
   contents: read
