@@ -14,16 +14,32 @@ import (
 )
 
 // RawCall 发送任意 Transmission RPC 方法（绕过库未实现的字段/方法）
+// RawCall 发送任意 Transmission RPC 方法（绕过库未实现的字段/方法）。
+// 通用调用只接受标准 success；需要兼容特定 result 的业务方法应使用 rawCall。
 func (c *Client) RawCall(ctx context.Context, method string, args map[string]any) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	out, result, err := c.rawCall(ctx, method, args)
+	if err != nil {
+		return nil, err
+	}
+	if result != "success" {
+		return nil, fmt.Errorf("Transmission RPC 错误: %s", result)
+	}
+	return out, nil
+}
+
+// rawCall 执行一次原始 Transmission RPC，并同时返回 arguments 与 result。
+// 不自行设置超时，由调用方按具体操作设置；RawCall 和 torrent-add 分别维持
+// 原有 10 秒、30 秒超时。这里集中处理鉴权、409 session-id 握手与响应解析。
+func (c *Client) rawCall(ctx context.Context, method string, args map[string]any) (map[string]any, string, error) {
 	rq := map[string]any{"method": method}
 	if len(args) > 0 {
 		rq["arguments"] = args
 	}
 	payload, err := json.Marshal(rq)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	do := func(sid string) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(payload))
@@ -45,40 +61,40 @@ func (c *Client) RawCall(ctx context.Context, method string, args map[string]any
 	c.sessionMu.Unlock()
 	resp, err := do(sid)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	// Transmission 会在 409 时返回新的会话 ID，重试一次
+	// Transmission 会在 409 时返回新的会话 ID，重试一次。
 	if resp.StatusCode == http.StatusConflict {
+		newSID := resp.Header.Get("X-Transmission-Session-Id")
 		c.sessionMu.Lock()
-		c.sessionID = resp.Header.Get("X-Transmission-Session-Id")
+		if newSID != "" {
+			c.sessionID = newSID
+		}
 		sid = c.sessionID
 		c.sessionMu.Unlock()
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 		resp, err = do(sid)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Transmission RPC 失败 (HTTP %d): %s", resp.StatusCode, truncateStr(string(body), 200))
+		return nil, "", fmt.Errorf("Transmission RPC 失败 (HTTP %d): %s", resp.StatusCode, truncateStr(string(body), 200))
 	}
 	var out struct {
 		Result    string         `json:"result"`
 		Arguments map[string]any `json:"arguments"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, fmt.Errorf("解析 RPC 响应失败: %w", err)
+		return nil, "", fmt.Errorf("解析 RPC 响应失败: %w", err)
 	}
-	if out.Result != "success" {
-		return nil, fmt.Errorf("Transmission RPC 错误: %s", out.Result)
-	}
-	return out.Arguments, nil
+	return out.Arguments, out.Result, nil
 }
 
 // SetTorrentRawFields 通过原始 RPC 设置库未实现的字段（如 sequentialDownload）
