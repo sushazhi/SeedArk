@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"sync/atomic"
 )
 
 func TestAddTorrentByURLUsesFilenameForHTTPAndMagnet(t *testing.T) {
@@ -14,9 +15,9 @@ func TestAddTorrentByURLUsesFilenameForHTTPAndMagnet(t *testing.T) {
 		"magnet:?xt=urn:btih:0123456789012345678901234567890123456789&dn=demo",
 	} {
 		t.Run(link, func(t *testing.T) {
-			requests := 0
+			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				requests++
+				requests.Add(1)
 				if r.Method != http.MethodPost {
 					t.Errorf("method = %s, want POST", r.Method)
 				}
@@ -61,8 +62,8 @@ func TestAddTorrentByURLUsesFilenameForHTTPAndMagnet(t *testing.T) {
 			if id != 42 {
 				t.Fatalf("ID = %d, want 42", id)
 			}
-			if requests != 2 {
-				t.Fatalf("RPC request count = %d, want session handshake + retry (2)", requests)
+			if got := requests.Load(); got != 2 {
+				t.Fatalf("RPC request count = %d, want session handshake + retry (2)", got)
 			}
 		})
 	}
