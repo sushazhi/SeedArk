@@ -219,7 +219,7 @@ type listTorrentsIn struct {
 	Status string `json:"status,omitempty" jsonschema:"状态过滤：downloading(下载中) / seeding(做种中) / paused(已暂停) / checking(校验中) / finished(已完成) / error(出错)"`
 	Site   string `json:"site,omitempty" jsonschema:"按 tracker 主机名过滤，大小写不敏感子串匹配"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"最多返回条数，默认 50，上限 500"`
-	Offset int    `json:"offset,omitempty" jsonschema:"跳过匹配结果数量，用于分页；从 0 开始`"
+	Offset int    `json:"offset,omitempty" jsonschema:"跳过匹配结果数量，用于分页；从 0 开始"`
 }
 
 // statusGroups 状态过滤到 Transmission 状态码的映射
