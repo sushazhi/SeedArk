@@ -207,7 +207,11 @@ func TestSetTargetsIncrementsAggregateTopologyVersion(t *testing.T) {
 
 	changed := oldTarget
 	changed.Index = 1
-	m.SetTargets([]Target{changed})
+	second := Target{
+		ServerID: "second-downloader-id", Index: 2, Kind: driver.KindTransmission,
+		URL: "http://two.local", Enabled: true,
+	}
+	m.SetTargets([]Target{changed, second})
 
 	_, members, _, after := m.aggregateSnapshotVersion()
 	if after != before+1 {
