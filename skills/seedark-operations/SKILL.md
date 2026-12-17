@@ -19,8 +19,9 @@ description: >-
 2. 对批量启停、校验、重宣告、删除调用 `preview_torrent_operation`。
 3. 向用户说明命中数量、缺失 ID、总涉及体积，以及是否会删除数据。
 4. 取得用户明确确认后，调用对应写工具。
-5. 对开始 / 暂停 / 删除操作，可调用 `get_torrent_operation_status` 对照下载器实时状态核验；它不是后台任务进度记录。
-6. 汇报工具实际返回的结果；失败或部分失败不得描述为全部成功。
+5. 对开始 / 暂停 / 删除操作，可调用 `get_torrent_operation_status` 对照下载器实时状态核验。
+6. 对耗时的批量校验 / 重宣告，优先使用 `start_torrent_batch_task`，再轮询 `get_torrent_batch_task`；用户要求停止时调用 `cancel_torrent_batch_task`。
+7. 汇报工具实际返回的结果；失败或部分失败不得描述为全部成功。
 
 单次批量种子操作最多 100 个 ID；服务端会拒绝非正整数 ID、超量输入，并对重复 ID 去重。
 
@@ -33,7 +34,8 @@ description: >-
 
 ## 高危操作
 
-- `get_torrent_operation_status`：核对 start / stop / remove 的实时结果；仅提供状态快照，不提供百分比进度。
+- `get_torrent_operation_status`：核对 start / stop / remove 的实时结果。
+- 后台批量任务仅支持 verify / reannounce，提供进度、失败 ID 与取消；任务仅保存在当前进程内，SeedArk 重启后任务记录会消失。
 - `remove_torrents`：删除种子；`deleteData=true` 会同时删除本地数据。
 - `move_torrents`：可能搬移本地文件。
 - `rename_file`：改变种子内文件或目录名称，可能破坏做种完整性。
