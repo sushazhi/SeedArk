@@ -1,6 +1,7 @@
 package qbittorrent
 
 import (
+	"encoding/base32"
 	"encoding/base64"
 	"strings"
 	"testing"
@@ -429,5 +430,58 @@ func TestSessionStatsShape(t *testing.T) {
 	s.Cumulative.UploadedBytes = 3
 	if s.DownloadSpeed != 1 || s.Cumulative.UploadedBytes != 3 {
 		t.Error("统计字段读写异常")
+	}
+}
+
+func TestHashFromMagnetSupportsBTIHEncodings(t *testing.T) {
+	want := "0123456789abcdef0123456789abcdef01234567"
+	raw := make([]byte, 20)
+	for i := range raw {
+		raw[i] = byte(i)
+	}
+	base32Hash := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
+
+	cases := []struct {
+		name string
+		link string
+		want string
+	}{
+		{
+			name: "hex BTIH",
+			link: "magnet:?xt=urn:btih:" + want + "&dn=hex",
+			want: want,
+		},
+		{
+			name: "lowercase Base32 BTIH",
+			link: "magnet:?dn=base32&xt=urn:btih:" + strings.ToLower(base32Hash),
+			want: "000102030405060708090a0b0c0d0e0f10111213",
+		},
+		{
+			name: "v2 BTMH multihash",
+			link: "magnet:?xt=urn:btmh:1220" + strings.Repeat("ab", 32),
+			want: strings.Repeat("ab", 32),
+		},
+		{
+			name: "unknown xt before valid BTIH",
+			link: "magnet:?xt=urn:example:unknown&xt=urn:btih:" + want,
+			want: want,
+		},
+		{
+			name: "invalid hash",
+			link: "magnet:?xt=urn:btih:invalid",
+			want: "",
+		},
+		{
+			name: "not a magnet URI",
+			link: "https://example.com/?xt=urn:btih:" + want,
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hashFromMagnet(tc.link); got != tc.want {
+				t.Fatalf("hashFromMagnet(%q) = %q, want %q", tc.link, got, tc.want)
+			}
+		})
 	}
 }
