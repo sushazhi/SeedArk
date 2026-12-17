@@ -68,7 +68,7 @@ func TestToolsFollowCapabilities(t *testing.T) {
 
 	// 两种下载器都该有的核心工具（防止清单整体塌成空集让下面的差异断言失去意义）
 	for _, name := range []string{
-		"list_torrents", "get_torrent", "preview_torrent_operation", "get_stats", "add_torrent", "remove_torrents",
+		"list_torrents", "get_torrent", "preview_torrent_operation", "get_torrent_operation_status", "get_stats", "add_torrent", "remove_torrents",
 		"get_free_space", "get_session_config", "set_session_config", "set_torrent_limits",
 		"set_torrent_labels", "move_torrents", "queue_move", "rename_file", "execute_seed_policy",
 		// 只读诊断：排障入口，两种下载器下都必须有
@@ -251,5 +251,24 @@ func TestBuildTorrentOperationPreview(t *testing.T) {
 	}
 	if got["note"] == nil {
 		t.Fatal("预览必须明确声明不会执行操作")
+	}
+}
+
+func TestBuildTorrentOperationStatus(t *testing.T) {
+	torrents := []*models.Torrent{
+		{ID: 1, Status: 4},
+		{ID: 2, Status: 0},
+	}
+	start := buildTorrentOperationStatus(torrents, []int64{1, 2, 3}, "start")
+	if start["completed"] != 1 || start["pending"] != 2 {
+		t.Fatalf("开始状态汇总错误: %#v", start)
+	}
+	stop := buildTorrentOperationStatus(torrents, []int64{1, 2}, "stop")
+	if stop["completed"] != 1 || stop["pending"] != 1 {
+		t.Fatalf("暂停状态汇总错误: %#v", stop)
+	}
+	remove := buildTorrentOperationStatus(torrents, []int64{2, 3}, "remove")
+	if remove["completed"] != 1 || remove["pending"] != 1 {
+		t.Fatalf("删除状态汇总错误: %#v", remove)
 	}
 }
