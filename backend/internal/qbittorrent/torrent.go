@@ -505,17 +505,23 @@ func hashFromMagnet(link string) string {
 		return ""
 	}
 
-	query := u.Query()
-	for key, values := range query {
-		if !strings.EqualFold(key, "xt") {
-			continue
+	var xtValues []string
+	for key, values := range u.Query() {
+		if strings.EqualFold(key, "xt") {
+			xtValues = append(xtValues, values...)
 		}
-		for _, raw := range values {
+	}
+
+	// 混合 v1/v2 magnet 可能同时提供 BTIH 与 BTMH。优先 BTIH：
+	// qBittorrent 的兼容 hash 字段对混合种子沿用 v1 infohash，顺序必须确定。
+	for _, prefix := range []string{"urn:btih:", "urn:btmh:"} {
+		for _, raw := range xtValues {
 			xt := strings.TrimSpace(raw)
-			lower := strings.ToLower(xt)
-			switch {
-			case strings.HasPrefix(lower, "urn:btih:"):
-				encoded := strings.TrimSpace(xt[len("urn:btih:"):])
+			if !strings.HasPrefix(strings.ToLower(xt), prefix) {
+				continue
+			}
+			encoded := strings.TrimSpace(xt[len(prefix):])
+			if prefix == "urn:btih:" {
 				switch len(encoded) {
 				case 40, 64:
 					if _, err := hex.DecodeString(encoded); err == nil {
@@ -527,13 +533,13 @@ func hashFromMagnet(link string) string {
 						return hex.EncodeToString(decoded)
 					}
 				}
-			case strings.HasPrefix(lower, "urn:btmh:"):
-				// multihash 0x12 0x20 表示 SHA-256，后续恰好 32 字节。
-				encoded := strings.TrimSpace(xt[len("urn:btmh:"):])
-				if len(encoded) == 68 && strings.EqualFold(encoded[:4], "1220") {
-					if decoded, err := hex.DecodeString(encoded[4:]); err == nil && len(decoded) == 32 {
-						return strings.ToLower(encoded[4:])
-					}
+				continue
+			}
+
+			// multihash 0x12 0x20 表示 SHA-256，后续恰好 32 字节。
+			if len(encoded) == 68 && strings.EqualFold(encoded[:4], "1220") {
+				if decoded, err := hex.DecodeString(encoded[4:]); err == nil && len(decoded) == 32 {
+					return strings.ToLower(encoded[4:])
 				}
 			}
 		}
