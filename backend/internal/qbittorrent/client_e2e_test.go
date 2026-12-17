@@ -3,6 +3,7 @@ package qbittorrent
 import (
 	"context"
 	"crypto/sha1"
+	"encoding/base32"
 	"encoding/hex"
 	"io"
 	"net/http"
@@ -546,17 +547,23 @@ func TestE2ECompat4xFallbacks(t *testing.T) {
 		}
 	}
 
-	// 磁力添加：4.x 回 "Ok." 纯文本 → 从磁力 btih 回退定位新种子
+	// 磁力添加：4.x 回 "Ok." 纯文本 → 从 Base32 BTIH 回退定位新种子。
+	// 很多客户端复制出来的 magnet 使用 32 位 Base32，而不是 40 位 hex。
 	hash := strings.Repeat("cd", 20)
-	magnet := "magnet:?xt=urn:btih:" + hash + "&dn=e2e-4x"
+	hashBytes, err := hex.DecodeString(hash)
+	if err != nil {
+		t.Fatalf("测试 hash 无效: %v", err)
+	}
+	base32Hash := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(hashBytes)
+	magnet := "magnet:?xt=urn:btih:" + base32Hash + "&dn=e2e-4x"
 	added, err := c.AddTorrentByURL(ctx, magnet, "", false, nil, nil)
 	if err != nil {
-		t.Fatalf("AddTorrentByURL(4.x 回退): %v", err)
+		t.Fatalf("AddTorrentByURL(4.x Base32 回退): %v", err)
 	}
 	if added <= 0 {
-		t.Fatalf("4.x 磁力添加返回非法 ID: %d", added)
+		t.Fatalf("4.x Base32 磁力添加返回非法 ID: %d", added)
 	}
 	if got := findByHash(t, refresh(t, c), hash); got.ID != added {
-		t.Errorf("4.x 添加后列表 ID = %d, 返回 %d", got.ID, added)
+		t.Errorf("4.x Base32 添加后列表 ID = %d, 返回 %d", got.ID, added)
 	}
 }
