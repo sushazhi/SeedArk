@@ -32,6 +32,7 @@ type batchTask struct {
 
 type batchTaskExecutor func(context.Context, string, int64) error
 
+// batchTaskManager keeps transient MCP tasks in memory; restarting SeedArk clears task history.
 type batchTaskManager struct {
 	mu      sync.RWMutex
 	tasks   map[string]*batchTask
