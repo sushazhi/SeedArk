@@ -236,6 +236,7 @@ var statusText = map[int64]string{
 	3: "downloadWait", 4: "downloading", 5: "seedWait", 6: "seeding",
 }
 
+// listTorrents 按过滤条件统计总数，并仅返回 offset/limit 指定的窗口，控制 MCP 响应体积。
 func (s *Server) listTorrents(ctx context.Context, _ *mcp.CallToolRequest, in listTorrentsIn) (*mcp.CallToolResult, any, error) {
 	status := strings.ToLower(strings.TrimSpace(in.Status))
 	if status != "" && status != "finished" && status != "error" && statusGroups[status] == nil {
