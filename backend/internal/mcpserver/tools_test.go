@@ -68,7 +68,7 @@ func TestToolsFollowCapabilities(t *testing.T) {
 
 	// 两种下载器都该有的核心工具（防止清单整体塌成空集让下面的差异断言失去意义）
 	for _, name := range []string{
-		"list_torrents", "get_torrent", "get_stats", "add_torrent", "remove_torrents",
+		"list_torrents", "get_torrent", "preview_torrent_operation", "get_stats", "add_torrent", "remove_torrents",
 		"get_free_space", "get_session_config", "set_session_config", "set_torrent_limits",
 		"set_torrent_labels", "move_torrents", "queue_move", "rename_file", "execute_seed_policy",
 		// 只读诊断：排障入口，两种下载器下都必须有
@@ -139,7 +139,7 @@ func TestServerReusesInstancePerDriver(t *testing.T) {
 }
 
 // ptToolNames 保种台的只读工具
-var ptToolNames = []string{"pt_seed_ledger", "pt_release_calendar", "pt_vault_search", "pt_content_matrix"}
+var ptToolNames = []string{"pt_seed_ledger", "pt_release_calendar", "pt_vault_search", "pt_content_matrix", "pt_site_registry"}
 
 // toolsForServer 用给定的 Server 注册一份工具清单（处理器不会被调用）
 func toolsForServer(t *testing.T, s *Server, sig driverSig) map[string]string {
