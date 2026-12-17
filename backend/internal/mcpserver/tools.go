@@ -211,6 +211,7 @@ type listTorrentsIn struct {
 	Status string `json:"status,omitempty" jsonschema:"状态过滤：downloading(下载中) / seeding(做种中) / paused(已暂停) / checking(校验中) / finished(已完成) / error(出错)"`
 	Site   string `json:"site,omitempty" jsonschema:"按 tracker 主机名过滤，大小写不敏感子串匹配"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"最多返回条数，默认 50，上限 500"`
+	Offset int    `json:"offset,omitempty" jsonschema:"跳过匹配结果数量，用于分页；从 0 开始"
 }
 
 // statusGroups 状态过滤到 Transmission 状态码的映射
@@ -243,6 +244,13 @@ func (s *Server) listTorrents(ctx context.Context, _ *mcp.CallToolRequest, in li
 	if limit > 500 {
 		limit = 500
 	}
+	offset := in.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > 1_000_000 {
+		return nil, nil, errors.New("offset 不能超过 1000000")
+	}
 	search := strings.ToLower(strings.TrimSpace(in.Search))
 	siteNeedle := strings.ToLower(strings.TrimSpace(in.Site))
 	total := 0
@@ -251,14 +259,19 @@ func (s *Server) listTorrents(ctx context.Context, _ *mcp.CallToolRequest, in li
 		if t == nil || !torrentMatches(t, status, search, siteNeedle) {
 			continue
 		}
-		total++
-		if len(briefs) < limit {
+		if total >= offset && len(briefs) < limit {
 			briefs = append(briefs, torrentBrief(t))
 		}
+		total++
 	}
-	out := map[string]any{"total": total, "returned": len(briefs), "torrents": briefs}
-	if total > len(briefs) {
-		out["note"] = fmt.Sprintf("匹配 %d 条，仅返回前 %d 条；可用 search/status 收窄或调大 limit", total, limit)
+	matched := total
+	if offset > matched {
+		briefs = briefs[:0]
+	}
+	out := map[string]any{"total": matched, "offset": offset, "returned": len(briefs), "torrents": briefs}
+	if offset+len(briefs) < matched {
+		out["nextOffset"] = offset + len(briefs)
+		out["note"] = fmt.Sprintf("共匹配 %d 条，当前返回第 %d-%d 条；继续查询请传 offset=%d", matched, offset+1, offset+len(briefs), offset+len(briefs))
 	}
 	return nil, out, nil
 }
@@ -468,29 +481,56 @@ func (s *Server) readTorrentFile(path string) ([]byte, error) {
 // ---- start / stop / remove ----
 
 type idsIn struct {
-	IDs []int64 `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents）"`
+	IDs []int64 `json:"ids" jsonschema:"种子 ID 列表（来自 list_torrents），单次最多 100 个"`
+}
+
+const maxBatchTorrentIDs = 100
+
+// normalizeTorrentIDs 校验并去重批量种子 ID，避免无效 ID 与超大批量请求。
+func normalizeTorrentIDs(ids []int64) ([]int64, error) {
+	if len(ids) == 0 {
+		return nil, errors.New("缺少 ids")
+	}
+	if len(ids) > maxBatchTorrentIDs {
+		return nil, fmt.Errorf("单次最多操作 %d 颗种子", maxBatchTorrentIDs)
+	}
+	seen := make(map[int64]struct{}, len(ids))
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, fmt.Errorf("种子 ID 必须为正整数: %d", id)
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 func (s *Server) startTorrents(ctx context.Context, _ *mcp.CallToolRequest, in idsIn) (*mcp.CallToolResult, any, error) {
-	if len(in.IDs) == 0 {
-		return nil, nil, errors.New("缺少 ids")
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := s.manager.StartTorrents(ctx, in.IDs); err != nil {
+	if err := s.manager.StartTorrents(ctx, ids); err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
 	s.bump()
-	return nil, map[string]any{"ids": in.IDs, "action": "started"}, nil
+	return nil, map[string]any{"ids": ids, "action": "started"}, nil
 }
 
 func (s *Server) stopTorrents(ctx context.Context, _ *mcp.CallToolRequest, in idsIn) (*mcp.CallToolResult, any, error) {
-	if len(in.IDs) == 0 {
-		return nil, nil, errors.New("缺少 ids")
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := s.manager.StopTorrents(ctx, in.IDs); err != nil {
+	if err := s.manager.StopTorrents(ctx, ids); err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
 	s.bump()
-	return nil, map[string]any{"ids": in.IDs, "action": "stopped"}, nil
+	return nil, map[string]any{"ids": ids, "action": "stopped"}, nil
 }
 
 type removeTorrentsIn struct {
@@ -499,18 +539,19 @@ type removeTorrentsIn struct {
 }
 
 func (s *Server) removeTorrents(ctx context.Context, _ *mcp.CallToolRequest, in removeTorrentsIn) (*mcp.CallToolResult, any, error) {
-	if !s.allowDelete.Load() {
+	if s.allowDelete == nil || !s.allowDelete.Load() {
 		return nil, nil, errors.New("删除功能未开放：需在本产品的设置界面开启「允许通过 MCP 删除种子」")
 	}
-	if len(in.IDs) == 0 {
-		return nil, nil, errors.New("缺少 ids")
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := s.manager.RemoveTorrents(ctx, in.IDs, in.DeleteData); err != nil {
+	if err := s.manager.RemoveTorrents(ctx, ids, in.DeleteData); err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
 	s.bump()
-	slog.Info("MCP 删除种子", "ids", in.IDs, "deleteData", in.DeleteData)
-	return nil, map[string]any{"ids": in.IDs, "deleted": true, "deleteData": in.DeleteData}, nil
+	slog.Info("MCP 删除种子", "ids", ids, "deleteData", in.DeleteData)
+	return nil, map[string]any{"ids": ids, "deleted": true, "deleteData": in.DeleteData}, nil
 }
 
 // ---- get_free_space ----
@@ -613,25 +654,27 @@ func (s *Server) getTorrentSites(ctx context.Context, _ *mcp.CallToolRequest, _ 
 // ---- verify / reannounce ----
 
 func (s *Server) verifyTorrents(ctx context.Context, _ *mcp.CallToolRequest, in idsIn) (*mcp.CallToolResult, any, error) {
-	if len(in.IDs) == 0 {
-		return nil, nil, errors.New("缺少 ids")
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := s.manager.VerifyTorrents(ctx, in.IDs); err != nil {
+	if err := s.manager.VerifyTorrents(ctx, ids); err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
 	s.bump()
-	return nil, map[string]any{"ids": in.IDs, "action": "verify"}, nil
+	return nil, map[string]any{"ids": ids, "action": "verify"}, nil
 }
 
 func (s *Server) reannounceTorrents(ctx context.Context, _ *mcp.CallToolRequest, in idsIn) (*mcp.CallToolResult, any, error) {
-	if len(in.IDs) == 0 {
-		return nil, nil, errors.New("缺少 ids")
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := s.manager.ReannounceTorrents(ctx, in.IDs); err != nil {
+	if err := s.manager.ReannounceTorrents(ctx, ids); err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
 	s.bump()
-	return nil, map[string]any{"ids": in.IDs, "action": "reannounce"}, nil
+	return nil, map[string]any{"ids": ids, "action": "reannounce"}, nil
 }
 
 // ---- set_torrent_labels ----
@@ -869,7 +912,7 @@ func anyFieldSet(v any) bool {
 
 // requireDangerous 校验高危操作开关；返回空串表示放行
 func (s *Server) requireDangerous() error {
-	if !s.allowDangerous.Load() {
+	if s.allowDangerous == nil || !s.allowDangerous.Load() {
 		return errors.New("高危操作未开放：需在本产品的设置界面开启「允许通过 MCP 执行高危操作」")
 	}
 	return nil
@@ -885,8 +928,9 @@ func (s *Server) moveTorrents(ctx context.Context, _ *mcp.CallToolRequest, in mo
 	if err := s.requireDangerous(); err != nil {
 		return nil, nil, err
 	}
-	if len(in.IDs) == 0 {
-		return nil, nil, errors.New("缺少 ids")
+	ids, err := normalizeTorrentIDs(in.IDs)
+	if err != nil {
+		return nil, nil, err
 	}
 	if strings.TrimSpace(in.Location) == "" {
 		return nil, nil, errors.New("缺少 location")
@@ -896,15 +940,14 @@ func (s *Server) moveTorrents(ctx context.Context, _ *mcp.CallToolRequest, in mo
 		move = *in.Move
 	}
 	failed := make([]int64, 0)
-	for _, id := range in.IDs {
+	for _, id := range ids {
 		if err := s.manager.SetTorrentLocation(ctx, id, in.Location, move); err != nil {
 			slog.Warn("MCP 移动种子失败", "id", id, "err", err)
 			failed = append(failed, id)
 		}
 	}
 	s.bump()
-	slog.Info("MCP 移动种子", "ids", in.IDs, "location", in.Location, "move", move, "failed", failed)
-	out := map[string]any{"ids": in.IDs, "location": in.Location, "move": move, "failed": failed}
+	slog.Info("MCP 移动种子", "ids", ids, "location", in.Location, "move", move, "failed", failed)
 	if len(failed) > 0 {
 		out["note"] = "部分种子移动失败，见 failed 列表"
 	}
