@@ -607,4 +607,14 @@ func TestE2EAddHTTPURLOnLegacyWebAPI(t *testing.T) {
 	if !found {
 		t.Fatalf("返回的 ID %d 未出现在最新种子列表", id)
 	}
+
+	// 4.x 对重复磁力返回 HTTP 200 + "Fails."。不能因为 URL 中能提取
+	// infohash 就把服务器拒绝添加的请求误报为成功。
+	magnet := "magnet:?xt=urn:btih:" + strings.Repeat("cd", 20) + "&dn=legacy-duplicate"
+	if _, err := c.AddTorrentByURL(ctx, magnet, "", false, nil, nil); err != nil {
+		t.Fatalf("首次添加磁力链接失败: %v", err)
+	}
+	if _, err := c.AddTorrentByURL(ctx, magnet, "", false, nil, nil); err == nil {
+		t.Fatal("重复磁力链接收到 Fails. 后应返回错误，不能误报成功")
+	}
 }
