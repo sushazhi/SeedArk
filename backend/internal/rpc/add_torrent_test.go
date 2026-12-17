@@ -138,8 +138,20 @@ func TestAddTorrentByURLHandlesTransmissionAddResults(t *testing.T) {
 
 
 func TestAddTorrentByURLHandlesLegacyLabelsVersions(t *testing.T) {
-	for _, rpcVersion := range []int{16, 17} {
-		t.Run(fmt.Sprintf("rpc-%d", rpcVersion), func(t *testing.T) {
+	tests := []struct {
+		name            string
+		rpcVersion      int
+		result          string
+		wantAddLabels   bool
+		wantSetLabels   bool
+	}{
+		{name: "rpc-16", rpcVersion: 16, result: "success", wantSetLabels: true},
+		{name: "rpc-17", rpcVersion: 17, result: "success", wantAddLabels: true},
+		{name: "rpc-17 duplicate", rpcVersion: 17, result: "duplicate torrent", wantAddLabels: true, wantSetLabels: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
 			const sessionID = "labels-compat-session"
 			var addHasLabels, setHasLabels atomic.Bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -159,15 +171,21 @@ func TestAddTorrentByURLHandlesLegacyLabelsVersions(t *testing.T) {
 					return
 				}
 				arguments := map[string]any{}
+				result := "success"
 				switch request.Method {
 				case "session-get":
-					arguments["version"] = "4.0.x (test)"
-					arguments["rpc-version"] = rpcVersion
+					arguments["version"] = "test"
+					arguments["rpc-version"] = tc.rpcVersion
 				case "torrent-add":
 					if _, ok := request.Arguments["labels"]; ok {
 						addHasLabels.Store(true)
 					}
-					arguments["torrent-added"] = map[string]any{"id": 88, "name": "labels-test"}
+					key := "torrent-added"
+					if tc.result == "duplicate torrent" {
+						key = "torrent-duplicate"
+					}
+					arguments[key] = map[string]any{"id": 88, "name": "labels-test"}
+					result = tc.result
 				case "torrent-set":
 					if _, ok := request.Arguments["labels"]; ok {
 						setHasLabels.Store(true)
@@ -178,7 +196,7 @@ func TestAddTorrentByURLHandlesLegacyLabelsVersions(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"arguments": arguments,
-					"result":    "success",
+					"result":    result,
 					"tag":       request.Tag,
 				})
 			}))
@@ -202,16 +220,11 @@ func TestAddTorrentByURLHandlesLegacyLabelsVersions(t *testing.T) {
 			if id != 88 {
 				t.Fatalf("AddTorrentByURL ID = %d, want 88", id)
 			}
-			if rpcVersion >= 17 {
-				if !addHasLabels.Load() || setHasLabels.Load() {
-					t.Fatalf("RPC %d labels placement: torrent-add=%v torrent-set=%v, want add only",
-						rpcVersion, addHasLabels.Load(), setHasLabels.Load())
-				}
-			} else {
-				if addHasLabels.Load() || !setHasLabels.Load() {
-					t.Fatalf("RPC %d labels placement: torrent-add=%v torrent-set=%v, want set only",
-						rpcVersion, addHasLabels.Load(), setHasLabels.Load())
-				}
+			if got := addHasLabels.Load(); got != tc.wantAddLabels {
+				t.Errorf("torrent-add labels = %v, want %v", got, tc.wantAddLabels)
+			}
+			if got := setHasLabels.Load(); got != tc.wantSetLabels {
+				t.Errorf("torrent-set labels = %v, want %v", got, tc.wantSetLabels)
 			}
 		})
 	}
