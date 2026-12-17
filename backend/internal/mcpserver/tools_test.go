@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sushazhi/seedark/backend/internal/driver"
+	"github.com/sushazhi/seedark/backend/internal/models"
 	"github.com/sushazhi/seedark/backend/internal/pt"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
 )
@@ -228,5 +229,27 @@ func TestNormalizeTorrentIDs(t *testing.T) {
 	}
 	if _, err := normalizeTorrentIDs(tooMany); err == nil {
 		t.Errorf("超过 %d 个 ID 应被拒绝", maxBatchTorrentIDs)
+	}
+}
+
+func TestBuildTorrentOperationPreview(t *testing.T) {
+	torrents := []*models.Torrent{
+		{ID: 1, Name: "one", TotalSize: 100, Status: 4, PercentDone: 0.5},
+		{ID: 2, Name: "two", TotalSize: 200, Status: 6, PercentDone: 1},
+		nil,
+	}
+	got := buildTorrentOperationPreview(torrents, []int64{2, 1, 3}, "remove", true)
+	if got["matched"] != 2 || got["requested"] != 3 || got["totalSizeBytes"] != int64(300) {
+		t.Fatalf("预览汇总不正确: %#v", got)
+	}
+	missing, ok := got["missingIDs"].([]int64)
+	if !ok || !reflect.DeepEqual(missing, []int64{3}) {
+		t.Fatalf("缺失 ID 不正确: %#v", got["missingIDs"])
+	}
+	if got["deleteData"] != true {
+		t.Fatal("删除数据标记应保留")
+	}
+	if got["note"] == nil {
+		t.Fatal("预览必须明确声明不会执行操作")
 	}
 }
