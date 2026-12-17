@@ -271,8 +271,12 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
           try {
             await torrentApi.addUrl(u, downloadDir || undefined, paused, labels, priority, verify)
             ok++
-          } catch {
+          } catch (e) {
             fail++
+            if (!firstError) {
+              const err = e as { response?: { data?: { message?: string } }; message?: string }
+              firstError = err?.response?.data?.message || err?.message || ''
+            }
           }
         }
       }
