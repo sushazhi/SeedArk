@@ -44,7 +44,7 @@ cd backend
 go run ./cmd/perf --mode ws --url ws://127.0.0.1:8080/api/ws --header 'Authorization: Bearer TOKEN' --concurrency 100 --duration 60s
 ```
 
-每个 worker 建立一条连接并统计收到的消息数及消息间隔。WebSocket 握手参数、认证方式需按实际部署配置。
+每个 worker 建立一条连接并统计连接成功数、握手耗时、收到的消息数及消息间隔。`connect_latency` 是握手耗时；`message_interval` 是服务端推送间隔，不是网络往返延迟。WebSocket 握手参数、认证方式需按实际部署配置。
 
 ## 5. 手动 CI 与对比原则
 
