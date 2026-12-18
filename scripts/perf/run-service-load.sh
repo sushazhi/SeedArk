@@ -106,7 +106,7 @@ run_version() {
     SA_DATA_DIR="$data_dir" \
     POLL_INTERVAL=1s \
     LOG_LEVEL=error \
-    "$server_bin"
+    exec "$server_bin"
   ) > "$log_file" 2>&1 &
   local server_pid=$!
   active_pids+=("$server_pid")
