@@ -22,7 +22,7 @@ on:
       load_duration:
         description: Duration for each local HTTP and WebSocket load test
         required: true
-        default: "20s"
+        default: "60s"
       load_concurrency:
         description: Concurrent clients per service
         required: true
@@ -69,7 +69,7 @@ jobs:
       HEAD_REF: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
       BENCH_COUNT: ${{ inputs.count || '5' }}
       BENCH_TIME: ${{ inputs.benchtime || '2s' }}
-      LOAD_DURATION: ${{ inputs.load_duration || '20s' }}
+      LOAD_DURATION: ${{ inputs.load_duration || '60s' }}
       LOAD_CONCURRENCY: ${{ inputs.load_concurrency || '25' }}
       PERF_SEED_COUNT: ${{ inputs.seed_count || '5000' }}
       BASELINE_HTTP_URL: ${{ inputs.baseline_http_url || '' }}
@@ -184,7 +184,7 @@ jobs:
 
       - name: Build and load-test both SeedArk versions
         env:
-          PERF_LOAD_DURATION: ${{ inputs.load_duration || '20s' }}
+          PERF_LOAD_DURATION: ${{ inputs.load_duration || '60s' }}
           PERF_LOAD_CONCURRENCY: ${{ inputs.load_concurrency || '25' }}
           PERF_SEED_COUNT: ${{ inputs.seed_count || '5000' }}
         run: |
