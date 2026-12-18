@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"sort"
@@ -26,6 +28,8 @@ type result struct {
 	errors uint64
 	messages uint64
 	statusCodes map[int]uint64
+	errorReasons map[string]uint64
+	connections uint64
 	mu sync.Mutex
 }
 func (r *result) addLatency(d time.Duration) { r.mu.Lock(); r.latencies=append(r.latencies,d); r.mu.Unlock() }
@@ -33,6 +37,12 @@ func (r *result) addStatus(code int) {
 	r.mu.Lock()
 	if r.statusCodes == nil { r.statusCodes = make(map[int]uint64) }
 	r.statusCodes[code]++
+	r.mu.Unlock()
+}
+func (r *result) addErrorReason(reason string) {
+	r.mu.Lock()
+	if r.errorReasons == nil { r.errorReasons = make(map[string]uint64) }
+	r.errorReasons[reason]++
 	r.mu.Unlock()
 }
 func percentile(values []time.Duration, p float64) time.Duration {
@@ -77,16 +87,27 @@ func main() {
 	sort.Ints(codes)
 	statusCounts:=make(map[int]uint64,len(out.statusCodes))
 	for code,count:=range out.statusCodes { statusCounts[code]=count }
+	errorReasons:=make(map[string]uint64,len(out.errorReasons))
+	for reason,count:=range out.errorReasons { errorReasons[reason]=count }
+	connections:=out.connections
 	out.mu.Unlock()
 	sort.Slice(latencies,func(i,j int)bool{return latencies[i]<latencies[j]})
 	requests,errors:=atomic.LoadUint64(&out.requests),atomic.LoadUint64(&out.errors)
 	fmt.Printf("mode=%s duration=%s concurrency=%d\n",*mode,elapsed.Round(time.Millisecond),*concurrency)
-	fmt.Printf("operations=%d errors=%d throughput=%.2f ops/s messages=%d\n",requests,errors,float64(requests)/elapsed.Seconds(),atomic.LoadUint64(&out.messages))
+	fmt.Printf("operations=%d errors=%d throughput=%.2f ops/s messages=%d connections=%d\n",requests,errors,float64(requests)/elapsed.Seconds(),atomic.LoadUint64(&out.messages),connections)
 	fmt.Printf("latency p50=%s p90=%s p95=%s p99=%s max=%s samples=%d\n",percentile(latencies,.50),percentile(latencies,.90),percentile(latencies,.95),percentile(latencies,.99),percentile(latencies,1),len(latencies))
 	if *mode == "http" {
 		parts := make([]string, 0, len(codes))
 		for _, code := range codes { parts = append(parts, fmt.Sprintf("%d:%d", code, statusCounts[code])) }
 		fmt.Printf("http_statuses=%s\n", strings.Join(parts, ","))
+	}
+	if len(errorReasons) > 0 {
+		keys := make([]string, 0, len(errorReasons))
+		for reason := range errorReasons { keys = append(keys, reason) }
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, reason := range keys { parts = append(parts, fmt.Sprintf("%q:%d", reason, errorReasons[reason])) }
+		fmt.Printf("error_reasons=%s\n", strings.Join(parts, ","))
 	}
 	if errors>0 { os.Exit(1) }
 }
@@ -97,14 +118,15 @@ func runHTTP(ctx context.Context,client *http.Client,target,method,body string,h
 	for ctx.Err()==nil {
 		start:=time.Now()
 		req,err:=http.NewRequestWithContext(ctx,method,target,strings.NewReader(body))
-		if err!=nil { atomic.AddUint64(&out.errors,1); return }
+		if err!=nil { atomic.AddUint64(&out.errors,1); out.addErrorReason("request_build: "+err.Error()); return }
 		applyHeaders(req,headers)
 		resp,err:=client.Do(req)
-		if err!=nil { if ctx.Err()==nil { atomic.AddUint64(&out.errors,1) }; continue }
+		if err!=nil { if ctx.Err()==nil { atomic.AddUint64(&out.errors,1); out.addErrorReason("http_request: "+err.Error()) }; continue }
 		out.addStatus(resp.StatusCode)
 		_,copyErr:=io.Copy(io.Discard,resp.Body); _=resp.Body.Close()
 		out.addLatency(time.Since(start)); atomic.AddUint64(&out.requests,1)
-		if copyErr!=nil || resp.StatusCode<200 || resp.StatusCode>=400 { atomic.AddUint64(&out.errors,1) }
+		if copyErr!=nil { atomic.AddUint64(&out.errors,1); out.addErrorReason("http_body: "+copyErr.Error()) }
+		if resp.StatusCode<200 || resp.StatusCode>=400 { atomic.AddUint64(&out.errors,1); out.addErrorReason(fmt.Sprintf("http_status: %d",resp.StatusCode)) }
 	}
 }
 func runWS(ctx context.Context,target string,headers []string,timeout time.Duration,out *result) {
@@ -112,13 +134,23 @@ func runWS(ctx context.Context,target string,headers []string,timeout time.Durat
 	for _,v:=range headers { if k,val,ok:=strings.Cut(v,":"); ok { h.Set(strings.TrimSpace(k),strings.TrimSpace(val)) } }
 	d:=websocket.Dialer{HandshakeTimeout:timeout}
 	conn,_,err:=d.DialContext(ctx,target,h)
-	if err!=nil { atomic.AddUint64(&out.errors,1); return }
+	if err!=nil { atomic.AddUint64(&out.errors,1); out.addErrorReason("websocket_dial: "+err.Error()); return }
+	out.mu.Lock(); out.connections++; out.mu.Unlock()
 	defer conn.Close()
 	if deadline,ok:=ctx.Deadline(); ok { _=conn.SetReadDeadline(deadline) }
 	for {
 		start:=time.Now()
 		_,_,err:=conn.ReadMessage()
-		if err!=nil { if ctx.Err()==nil { atomic.AddUint64(&out.errors,1) }; return }
+		if err!=nil {
+			if ctx.Err()==nil {
+				var netErr net.Error
+				if !errors.As(err, &netErr) || !netErr.Timeout() {
+					atomic.AddUint64(&out.errors,1)
+					out.addErrorReason("websocket_read: "+err.Error())
+				}
+			}
+			return
+		}
 		out.addLatency(time.Since(start)); atomic.AddUint64(&out.messages,1); atomic.AddUint64(&out.requests,1)
 	}
 }
