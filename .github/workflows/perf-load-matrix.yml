@@ -30,6 +30,7 @@ jobs:
       BASE_REF: master
       HEAD_REF: ${{ github.sha }}
       PERF_LOAD_DURATION: 30s
+      PERF_LOAD_REPETITIONS: 3
       PERF_LOAD_CONCURRENCY: ${{ matrix.concurrency }}
       PERF_SEED_COUNT: 5000
     steps:
