@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	trpc "github.com/hekmon/transmissionrpc/v3"
+	"github.com/sushazhi/seedark/backend/internal/driver"
+	seedrpc "github.com/sushazhi/seedark/backend/internal/rpc"
 )
 
 // TestLibCompat 用后端同款 hekmon/transmissionrpc 客户端直连 mock，
@@ -163,5 +165,85 @@ func TestLibCompat(t *testing.T) {
 	}
 	if len(sess.DefaultTrackers) != len(trackers) {
 		t.Fatalf("default-trackers 往返异常: %v", sess.DefaultTrackers)
+	}
+}
+
+// TestSeedArkDriverCompat415 用 SeedArk 自己的 Transmission 驱动直连 4.1.5 形状的 mock，
+// 覆盖版本探测、顺序下载、带宽组与种子分组等 4.1.x 协议字段。
+func TestSeedArkDriverCompat415(t *testing.T) {
+	httpSrv := httptest.NewServer(NewServer(NewStore(3), "", "", true))
+	defer httpSrv.Close()
+
+	c, err := seedrpc.New(httpSrv.URL+"/transmission/rpc", "", "")
+	if err != nil {
+		t.Fatalf("seedrpc.New: %v", err)
+	}
+	ctx := context.Background()
+
+	sess, err := c.GetSession(ctx)
+	if err != nil {
+		t.Fatalf("GetSession: %v", err)
+	}
+	if sess.Version != "4.1.5 (trmock)" || sess.RPCVersion != 19 {
+		t.Fatalf("版本信息异常: version=%q rpc=%d", sess.Version, sess.RPCVersion)
+	}
+
+	list, err := c.GetTorrentsFresh(ctx)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("GetTorrentsFresh: n=%d err=%v", len(list), err)
+	}
+	id := list[0].ID
+	seq := true
+	groups := []string{"slow"}
+	if err := c.SetTorrentFlags(ctx, []int64{id}, driver.TorrentFlagPatch{
+		SequentialDownload: &seq,
+		Groups:             groups,
+	}); err != nil {
+		t.Fatalf("SetTorrentFlags: %v", err)
+	}
+	list, err = c.GetTorrentsFresh(ctx)
+	if err != nil {
+		t.Fatalf("刷新列表: %v", err)
+	}
+	var got *seedrpc.Torrent
+	for _, item := range list {
+		if item.ID == id {
+			got = item
+			break
+		}
+	}
+	if got == nil || !got.SequentialDownload || len(got.Groups) != 1 || got.Groups[0] != "slow" {
+		t.Fatalf("顺序下载/分组未生效: %+v", got)
+	}
+	detail, err := c.GetTorrentDetail(ctx, id)
+	if err != nil || !detail.SequentialDownload || len(detail.Groups) != 1 || detail.Groups[0] != "slow" {
+		t.Fatalf("详情字段未生效: detail=%+v err=%v", detail, err)
+	}
+
+	if err := c.SetSessionGroup(ctx, "slow", map[string]any{
+		"speed-limit-down":         int64(100),
+		"speed-limit-up":           int64(50),
+		"speed-limit-down-enabled": true,
+		"speed-limit-up-enabled":   true,
+		"honorsSessionLimits":      false,
+	}); err != nil {
+		t.Fatalf("SetSessionGroup: %v", err)
+	}
+	groupsOut, err := c.GetSessionGroups(ctx)
+	if err != nil || len(groupsOut) != 1 {
+		t.Fatalf("GetSessionGroups: groups=%+v err=%v", groupsOut, err)
+	}
+	g := groupsOut[0]
+	if g.Name != "slow" || g.DownKB != 100 || g.UpKB != 50 || !g.DownEnabled || !g.UpEnabled || g.HonorsSessionLimits {
+		t.Fatalf("带宽组字段异常: %+v", g)
+	}
+
+	empty := []string{}
+	if err := c.SetTorrentFlags(ctx, []int64{id}, driver.TorrentFlagPatch{Groups: empty}); err != nil {
+		t.Fatalf("清空分组: %v", err)
+	}
+	detail, err = c.GetTorrentDetail(ctx, id)
+	if err != nil || len(detail.Groups) != 0 {
+		t.Fatalf("清空分组未生效: groups=%v err=%v", detail.Groups, err)
 	}
 }

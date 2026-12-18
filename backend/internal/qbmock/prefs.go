@@ -2,7 +2,7 @@ package qbmock
 
 import "sync"
 
-// 偏好默认值：对齐 qBittorrent 5.2.3 的原生偏好键与出厂默认
+// 偏好默认值：对齐 qBittorrent 5.3.1 的原生偏好键与出厂默认
 // （src/base/preferences.h + appcontroller.cpp 的 app/preferences 响应）。
 //
 // 这里逐键补齐，是因为驱动的设置面板按「驱动自述的键清单」原样读写原生键：
@@ -14,22 +14,27 @@ import "sync"
 // 与 qbittorrent 包的自述表一一对应。
 
 // defaultPrefs 返回一份全新的默认偏好表（apiKey 回填到 web_ui_api_key，
-// 与真实实例把当前 API 密钥回报给界面的行为一致）
-func defaultPrefs(apiKey string) map[string]any {
-	return map[string]any{
+// 与真实实例把当前 API 密钥回报给界面的行为一致）。
+// legacy4=true 时模拟 4.x 的旧键名（export_dir / mail_notification_ssl_enabled 等）。
+func defaultPrefs(apiKey string, legacy4 bool) map[string]any {
+	prefs := map[string]any{
 		// ---- 行为 ----
-		"confirm_torrent_deletion":   false,
-		"confirm_torrent_recheck":    false,
-		"recheck_completed_torrents": false,
-		"performance_warning":        true,
-		"status_bar_external_ip":     false,
-		"file_log_enabled":           false,
-		"file_log_path":              "/config/qbittorrent/logs",
-		"file_log_backup_enabled":    true,
-		"file_log_max_size":          int64(65),
-		"file_log_delete_old":        false,
-		"file_log_age":               int64(1),
-		"file_log_age_type":          int64(0),
+		"confirm_torrent_deletion":                false,
+		"confirm_torrent_recheck":                 false,
+		"confirm_remove_all_tags":                 true,
+		"confirm_remove_tracker_from_all_torrents": true,
+		"recheck_completed_torrents":              false,
+		"performance_warning":                     true,
+		"status_bar_external_ip":                  false,
+		"store_search_jobs":                       false,
+		"store_search_job_results":                false,
+		"file_log_enabled":                        false,
+		"file_log_path":                           "/config/qbittorrent/logs",
+		"file_log_backup_enabled":                 true,
+		"file_log_max_size":                       int64(65),
+		"file_log_delete_old":                     false,
+		"file_log_age":                            int64(1),
+		"file_log_age_type":                       int64(0),
 
 		// ---- 下载 ----
 		"torrent_content_layout":            "Original",
@@ -47,18 +52,21 @@ func defaultPrefs(apiKey string) map[string]any {
 		"category_changed_tmm_enabled":      true,
 		"use_category_paths_in_manual_mode": false,
 		"save_path":                         "/downloads",
-		"temp_path_enabled":                 false,
-		"temp_path":                         "/downloads/.incomplete",
-		"export_dir":                        "",
-		"export_dir_fin":                    "",
-		"excluded_file_names_enabled":       false,
-		"excluded_file_names":               "",
-		"mail_notification_enabled":         false,
-		"mail_notification_sender":          "",
-		"mail_notification_email":           "",
-		"mail_notification_smtp":            "smtp.changeme.com",
-		"mail_notification_ssl_enabled":     false,
-		"mail_notification_auth_enabled":    false,
+		"temp_path_enabled":                   false,
+		"temp_path":                           "/downloads/.incomplete",
+		"torrent_files_backup_enabled":        false,
+		"torrent_files_backup_dir":            "",
+		"torrent_files_finished_backup_dir_enabled": false,
+		"torrent_files_finished_backup_dir":   "",
+		"remove_torrent_file_backup":          false,
+		"excluded_file_names_enabled":         false,
+		"excluded_file_names":                 "",
+		"mail_notification_enabled":           false,
+		"mail_notification_sender":            "",
+		"mail_notification_email":             "",
+		"mail_notification_smtp":              "smtp.changeme.com",
+		"mail_notification_encryption_type":   "SMTPS",
+		"mail_notification_auth_enabled":      false,
 		"mail_notification_username":        "",
 		"mail_notification_password":        "",
 		"autorun_on_torrent_added_enabled":  false,
@@ -78,10 +86,13 @@ func defaultPrefs(apiKey string) map[string]any {
 		"i2p_address":             "127.0.0.1",
 		"i2p_port":                int64(7656),
 		"i2p_mixed_mode":          false,
-		"i2p_inbound_quantity":    int64(2),
-		"i2p_outbound_quantity":   int64(2),
-		"i2p_inbound_length":      int64(3),
-		"i2p_outbound_length":     int64(3),
+		"i2p_pex_enabled":          true,
+		"i2p_inbound_quantity":     int64(2),
+		"i2p_outbound_quantity":    int64(2),
+		"i2p_inbound_length":       int64(3),
+		"i2p_outbound_length":      int64(3),
+		"i2p_inbound_length_variance":  int64(0),
+		"i2p_outbound_length_variance": int64(0),
 		"proxy_type":              "None",
 		"proxy_ip":                "",
 		"proxy_port":              int64(8080),
@@ -135,6 +146,7 @@ func defaultPrefs(apiKey string) map[string]any {
 		"max_inactive_seeding_time_enabled": false,
 		"max_inactive_seeding_time":         int64(-1),
 		"max_ratio_act":                     int64(0),
+		"share_limits_mode":                 "MatchAny",
 		"add_trackers_enabled":              false,
 		"add_trackers":                      defaultTrackers,
 		"add_trackers_from_url_enabled":     false,
@@ -167,6 +179,7 @@ func defaultPrefs(apiKey string) map[string]any {
 		"web_ui_max_auth_fail_count":             int64(5),
 		"web_ui_ban_duration":                    int64(3600),
 		"web_ui_session_timeout":                 int64(3600),
+		"web_ui_sessions_count_limit":            int64(15),
 		"alternative_webui_enabled":              false,
 		"alternative_webui_path":                 "/opt/qbittorrent/webui",
 		"web_ui_clickjacking_protection_enabled": true,
@@ -206,6 +219,8 @@ func defaultPrefs(apiKey string) map[string]any {
 		"mark_of_the_web":                       false,
 		"ignore_ssl_errors":                     false,
 		"python_executable_path":                "",
+		"start_paused":                          false,
+		"shutdown_timeout":                      int64(-1),
 		"bdecode_depth_limit":                   int64(100),
 		"bdecode_token_limit":                   int64(10000000),
 		"async_io_threads":                      int64(10),
@@ -236,6 +251,8 @@ func defaultPrefs(apiKey string) map[string]any {
 		"hostname_cache_ttl":                    int64(60),
 		"idn_support_enabled":                   true,
 		"enable_multi_connections_from_same_ip": false,
+		"enable_multi_connections_from_same_peer_id": false,
+		"seeding_outgoing_connections":          true,
 		"validate_https_tracker_certificate":    true,
 		"ssrf_mitigation":                       true,
 		"block_peers_on_privileged_ports":       false,
@@ -251,11 +268,19 @@ func defaultPrefs(apiKey string) map[string]any {
 		"peer_turnover_cutoff":                  int64(90),
 		"peer_turnover_interval":                int64(300),
 		"request_queue_size":                    int64(500),
+		"max_outstanding_block_requests":        int64(2000),
 		"dht_bootstrap_nodes":                   "dht.libtorrent.org:25401,router.bittorrent.com:6881,router.utorrent.com:6881,dht.transmissionbt.com:6881,dht.aelitis.com:6881",
-
-		// ---- 面板外仍被其它端点读取的键（会话映射用）----
-		"start_paused_enabled": false,
+		"webtorrent_stun_server":                "stun.l.google.com:19302",
 	}
+	if legacy4 {
+		// 4.x 旧键：设置面板在 4.x 下列出的是这些键
+		delete(prefs, "add_stopped_enabled")
+		prefs["start_paused_enabled"] = false
+		prefs["export_dir"] = ""
+		prefs["export_dir_fin"] = ""
+		prefs["mail_notification_ssl_enabled"] = false
+	}
+	return prefs
 }
 
 // defaultTrackers qBittorrent 出厂的内置 Tracker 列表（截取常用项）
@@ -271,19 +296,23 @@ const defaultSmartEpisodeFilters = "s(\\d+)e(\\d+)\n" +
 	"date.*(\\d{4}).*?(\\d{2}).*?(\\d{2})"
 
 // knownPrefKeys 键表：与 defaultPrefs 同步，setPreferences 只认识这里的键
-// （真实 qBittorrent 对未知键静默忽略）
-func knownPrefKeys() map[string]bool {
-	knownOnce.Do(func() {
-		prefs := defaultPrefs("")
-		knownKeys = make(map[string]bool, len(prefs))
-		for k := range prefs {
-			knownKeys[k] = true
-		}
-	})
-	return knownKeys
+// （真实 qBittorrent 对未知键静默忽略）；按 4.x / 5.x 分别缓存。
+func knownPrefKeys(legacy4 bool) map[string]bool {
+	knownMu.Lock()
+	defer knownMu.Unlock()
+	if keys, ok := knownKeys[legacy4]; ok {
+		return keys
+	}
+	prefs := defaultPrefs("", legacy4)
+	keys := make(map[string]bool, len(prefs))
+	for k := range prefs {
+		keys[k] = true
+	}
+	knownKeys[legacy4] = keys
+	return keys
 }
 
 var (
-	knownOnce sync.Once
-	knownKeys map[string]bool
+	knownMu   sync.Mutex
+	knownKeys = map[bool]map[string]bool{}
 )

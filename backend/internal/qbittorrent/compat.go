@@ -137,6 +137,53 @@ func (c *Client) webAPIAtLeast(ctx context.Context, major, minor int) (bool, err
 	return maj > major || (maj == major && min >= minor), nil
 }
 
+// parseMajorVersion 解析服务端版本号主版本："v5.3.1" → 5。
+func parseMajorVersion(s string) (int, error) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
+	head, _, _ := strings.Cut(s, ".")
+	if head == "" {
+		return 0, fmt.Errorf("版本号格式无效: %q", s)
+	}
+	major, err := strconv.Atoi(head)
+	if err != nil || major < 0 {
+		return 0, fmt.Errorf("版本号主版本无效: %q", s)
+	}
+	return major, nil
+}
+
+// noteServerMajor 记录已读到的服务端版本主版本（Ping / GetSession 共用）。
+func (c *Client) noteServerMajor(version string) {
+	major, err := parseMajorVersion(version)
+	if err != nil {
+		return
+	}
+	c.compatMu.Lock()
+	c.serverMajor, c.serverMajorKnown = major, true
+	c.compatMu.Unlock()
+}
+
+// serverMajorAtLeast 判断服务端主版本是否 >= major（缓存；用于 4.x / 5.x 偏好键差异）。
+func (c *Client) serverMajorAtLeast(ctx context.Context, major int) (bool, error) {
+	c.compatMu.Lock()
+	maj, known := c.serverMajor, c.serverMajorKnown
+	c.compatMu.Unlock()
+	if !known {
+		var raw string
+		if err := c.get(ctx, "app/version", nil, &raw); err != nil {
+			return false, err
+		}
+		parsed, err := parseMajorVersion(raw)
+		if err != nil {
+			return false, err
+		}
+		maj = parsed
+		c.compatMu.Lock()
+		c.serverMajor, c.serverMajorKnown = maj, true
+		c.compatMu.Unlock()
+	}
+	return maj >= major, nil
+}
+
 // parseWebAPIVersion 解析 "2.15.1" / "v2.15.1" → (2, 15)；补丁位不参与比较
 func parseWebAPIVersion(s string) (major, minor int, err error) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "v")

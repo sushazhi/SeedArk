@@ -522,7 +522,7 @@ func (s *Server) newAddedTorrent(hash, name string, paused bool, savePath string
 		AutoTMM:                  savePath == "",
 		Availability:             1,
 		Reannounce:               int64(300 + rng.Intn(1200)),
-		CreatedBy:                "qBittorrent v5.2.3",
+		CreatedBy:                "qBittorrent v5.3.1",
 		CreationDate:             now - int64(24*3600),
 		Comment:                  "added via qbmock",
 		MagnetURI:                "magnet:?xt=urn:btih:" + hash,
@@ -609,7 +609,7 @@ func (s *Server) buildMagnetMetadata(t *torrent) {
 	t.Size = guessSize(rng, t.Name)
 	t.HasMetadata = true
 	t.Availability = 0.6 + rng.Float64()*0.4
-	t.CreatedBy = "qBittorrent v5.2.3"
+	t.CreatedBy = "qBittorrent v5.3.1"
 	t.CreationDate = time.Now().Unix() - int64(30*24*3600)
 	t.Comment = "metadata resolved by qbmock"
 	site := seedSites[rng.Intn(len(seedSites))]
@@ -633,7 +633,7 @@ func genPeers(rng *rand.Rand, t *torrent, now int64) map[string]peer {
 	if n > 12 {
 		n = 12
 	}
-	clients := []string{"qBittorrent/5.2.3", "qBittorrent/4.6.5", "Transmission/4.0.6", "Deluge/2.1.1", "libtorrent/2.0.10"}
+	clients := []string{"qBittorrent/5.3.1", "qBittorrent/4.6.5", "Transmission/4.0.6", "Deluge/2.1.1", "libtorrent/2.0.10"}
 	countries := []string{"China", "United States", "Germany", "Japan", "Netherlands", "Brazil"}
 	out := make(map[string]peer, n)
 	for i := 0; i < n; i++ {

@@ -21,73 +21,120 @@ func rawPrefs(t *testing.T, c *Client) map[string]any {
 
 // TestSettingsSchemaShape 自述表的结构自检：键唯一、枚举自洽、范围合法
 func TestSettingsSchemaShape(t *testing.T) {
-	c, _ := New("http://127.0.0.1:1", "", "")
-	seen := map[string]string{} // key → 所在分节
-	sections := 0
-	for _, sec := range c.SettingsSchema() {
-		if sec.Key == "" || sec.Label == "" || sec.LabelEn == "" {
-			t.Errorf("分节缺少 Key/Label: %+v", sec)
+	for _, flavor := range []qbPrefFlavor{qbPrefFlavor4, qbPrefFlavor5Legacy, qbPrefFlavor53} {
+		seen := map[string]string{} // key → 所在分节
+		sections := 0
+		for _, sec := range qbSchemaFor(flavor) {
+			if sec.Key == "" || sec.Label == "" || sec.LabelEn == "" {
+				t.Errorf("[flavor=%d] 分节缺少 Key/Label: %+v", flavor, sec)
+			}
+			if len(sec.Fields) == 0 {
+				t.Errorf("[flavor=%d] 分节 %s 没有字段", flavor, sec.Key)
+			}
+			sections++
+			for _, f := range sec.Fields {
+				if f.Key == "" || f.Label == "" || f.LabelEn == "" {
+					t.Errorf("[flavor=%d][%s] 字段缺少 Key/Label: %+v", flavor, sec.Key, f)
+				}
+				if prev, dup := seen[f.Key]; dup {
+					t.Errorf("[flavor=%d] 字段键重复: %s（%s 与 %s）", flavor, f.Key, prev, sec.Key)
+				}
+				seen[f.Key] = sec.Key
+				switch f.Type {
+				case driver.FieldSelect:
+					if len(f.Options) == 0 {
+						t.Errorf("[flavor=%d][%s] 枚举 %s 没有可选项", flavor, sec.Key, f.Key)
+					}
+					optSeen := map[string]bool{}
+					for _, o := range f.Options {
+						if o.Value == "" && f.ValueType != driver.FieldInt {
+							t.Errorf("[flavor=%d][%s] 枚举 %s 有空值项", flavor, sec.Key, f.Key)
+						}
+						if optSeen[o.Value] {
+							t.Errorf("[flavor=%d][%s] 枚举 %s 取值重复: %q", flavor, sec.Key, f.Key, o.Value)
+						}
+						optSeen[o.Value] = true
+						if o.Label == "" || o.LabelEn == "" {
+							t.Errorf("[flavor=%d][%s] 枚举 %s 的取值 %q 缺少文案", flavor, sec.Key, f.Key, o.Value)
+						}
+					}
+					if f.ValueType != "" && f.ValueType != driver.FieldInt && f.ValueType != driver.FieldString && f.ValueType != driver.FieldBool {
+						t.Errorf("[flavor=%d][%s] 枚举 %s 的 ValueType = %q, 只允许空、int、string 或 bool", flavor, sec.Key, f.Key, f.ValueType)
+					}
+					// 布尔枚举只允许 true/false 两个取值，且必须成对出现
+					if f.ValueType == driver.FieldBool {
+						if len(f.Options) != 2 || !optSeen["true"] || !optSeen["false"] {
+							t.Errorf("[flavor=%d][%s] 布尔枚举 %s 必须恰好有 true/false 两个取值", flavor, sec.Key, f.Key)
+						}
+					}
+				case driver.FieldInt, driver.FieldFloat:
+					if f.Min != nil && f.Max != nil && *f.Min > *f.Max {
+						t.Errorf("[flavor=%d][%s] %s 的 min(%d) > max(%d)", flavor, sec.Key, f.Key, *f.Min, *f.Max)
+					}
+				}
+				if f.Scale != 0 && f.Scale != 1 && f.Type != driver.FieldInt {
+					t.Errorf("[flavor=%d][%s] %s 只有数值字段才允许换算，当前 type=%s scale=%d", flavor, sec.Key, f.Key, f.Type, f.Scale)
+				}
+				if f.ReadOnly && f.WriteOnly {
+					t.Errorf("[flavor=%d][%s] %s 不可能既只读又只写", flavor, sec.Key, f.Key)
+				}
+			}
 		}
-		if len(sec.Fields) == 0 {
-			t.Errorf("分节 %s 没有字段", sec.Key)
+		// 与官方 WebUI 的标签页对齐的 8 个分节
+		if sections != 8 {
+			t.Errorf("[flavor=%d] 分节数 = %d, 期望 8（行为/下载/连接/速度/BitTorrent/RSS/WebUI/高级）", flavor, sections)
 		}
-		sections++
-		for _, f := range sec.Fields {
-			if f.Key == "" || f.Label == "" || f.LabelEn == "" {
-				t.Errorf("[%s] 字段缺少 Key/Label: %+v", sec.Key, f)
-			}
-			if prev, dup := seen[f.Key]; dup {
-				t.Errorf("字段键重复: %s（%s 与 %s）", f.Key, prev, sec.Key)
-			}
-			seen[f.Key] = sec.Key
-			switch f.Type {
-			case driver.FieldSelect:
-				if len(f.Options) == 0 {
-					t.Errorf("[%s] 枚举 %s 没有可选项", sec.Key, f.Key)
-				}
-				optSeen := map[string]bool{}
-				for _, o := range f.Options {
-					if o.Value == "" && f.ValueType != driver.FieldInt {
-						t.Errorf("[%s] 枚举 %s 有空值项", sec.Key, f.Key)
-					}
-					if optSeen[o.Value] {
-						t.Errorf("[%s] 枚举 %s 取值重复: %q", sec.Key, f.Key, o.Value)
-					}
-					optSeen[o.Value] = true
-					if o.Label == "" || o.LabelEn == "" {
-						t.Errorf("[%s] 枚举 %s 的取值 %q 缺少文案", sec.Key, f.Key, o.Value)
-					}
-				}
-				if f.ValueType != "" && f.ValueType != driver.FieldInt && f.ValueType != driver.FieldString && f.ValueType != driver.FieldBool {
-					t.Errorf("[%s] 枚举 %s 的 ValueType = %q, 只允许空、int、string 或 bool", sec.Key, f.Key, f.ValueType)
-				}
-				// 布尔枚举只允许 true/false 两个取值，且必须成对出现
-				if f.ValueType == driver.FieldBool {
-					if len(f.Options) != 2 || !optSeen["true"] || !optSeen["false"] {
-						t.Errorf("[%s] 布尔枚举 %s 必须恰好有 true/false 两个取值", sec.Key, f.Key)
-					}
-				}
-			case driver.FieldInt, driver.FieldFloat:
-				if f.Min != nil && f.Max != nil && *f.Min > *f.Max {
-					t.Errorf("[%s] %s 的 min(%d) > max(%d)", sec.Key, f.Key, *f.Min, *f.Max)
-				}
-			}
-			if f.Scale != 0 && f.Scale != 1 && f.Type != driver.FieldInt {
-				t.Errorf("[%s] %s 只有数值字段才允许换算，当前 type=%s scale=%d", sec.Key, f.Key, f.Type, f.Scale)
-			}
-			if f.ReadOnly && f.WriteOnly {
-				t.Errorf("[%s] %s 不可能既只读又只写", sec.Key, f.Key)
+		// 虚拟时刻字段也在索引里（读写都要经过白名单）
+		for _, key := range []string{"schedule_from", "schedule_to"} {
+			if _, ok := qbPrefIndex(flavor)[key]; !ok {
+				t.Errorf("[flavor=%d] 索引缺少虚拟时刻字段 %s", flavor, key)
 			}
 		}
 	}
-	// 与官方 WebUI 的标签页对齐的 8 个分节
-	if sections != 8 {
-		t.Errorf("分节数 = %d, 期望 8（行为/下载/连接/速度/BitTorrent/RSS/WebUI/高级）", sections)
+}
+
+// TestQB53SchemaDiff 确认按版本返回的键名差异，避免 5.3 改名在面板上错位
+func TestQB53SchemaDiff(t *testing.T) {
+	keys := func(flavor qbPrefFlavor) map[string]bool {
+		out := map[string]bool{}
+		for _, sec := range qbSchemaFor(flavor) {
+			for _, f := range sec.Fields {
+				out[f.Key] = true
+			}
+		}
+		return out
 	}
-	// 虚拟时刻字段也在索引里（读写都要经过白名单）
-	for _, key := range []string{"schedule_from", "schedule_to"} {
-		if _, ok := qbPrefIndex()[key]; !ok {
-			t.Errorf("索引缺少虚拟时刻字段 %s", key)
+	k4, k52, k53 := keys(qbPrefFlavor4), keys(qbPrefFlavor5Legacy), keys(qbPrefFlavor53)
+	if !k4["start_paused_enabled"] || k4["add_stopped_enabled"] {
+		t.Error("4.x 应使用 start_paused_enabled 而非 add_stopped_enabled")
+	}
+	if k52["start_paused_enabled"] || !k52["add_stopped_enabled"] {
+		t.Error("5.0-5.2 应使用 add_stopped_enabled 而非 start_paused_enabled")
+	}
+	for _, oldKey := range []string{"export_dir", "export_dir_fin", "mail_notification_ssl_enabled"} {
+		if k53[oldKey] {
+			t.Errorf("5.3 不应再出现已改名旧键 %s", oldKey)
+		}
+		if !k52[oldKey] {
+			t.Errorf("5.2 旧键 %s 丢失", oldKey)
+		}
+	}
+	for _, newKey := range []string{
+		"torrent_files_backup_enabled", "torrent_files_backup_dir",
+		"torrent_files_finished_backup_dir_enabled", "torrent_files_finished_backup_dir",
+		"remove_torrent_file_backup", "mail_notification_encryption_type",
+		"share_limits_mode", "start_paused", "shutdown_timeout",
+		"web_ui_sessions_count_limit", "confirm_remove_all_tags",
+		"confirm_remove_tracker_from_all_torrents", "store_search_jobs", "store_search_job_results",
+		"i2p_pex_enabled", "i2p_inbound_length_variance", "i2p_outbound_length_variance",
+		"enable_multi_connections_from_same_peer_id", "seeding_outgoing_connections",
+		"max_outstanding_block_requests", "webtorrent_stun_server",
+	} {
+		if !k53[newKey] {
+			t.Errorf("5.3 缺少新增键 %s", newKey)
+		}
+		if k52[newKey] {
+			t.Errorf("5.2 不应出现 5.3 新增键 %s", newKey)
 		}
 	}
 }
@@ -100,7 +147,7 @@ func TestSettingsSchemaCoveredByMock(t *testing.T) {
 	c, _ := New(url, "", "")
 	raw := rawPrefs(t, c)
 
-	for _, sec := range c.SettingsSchema() {
+	for _, sec := range c.SettingsSchema(context.Background()) {
 		for _, f := range sec.Fields {
 			if f.Type == driver.FieldTime {
 				// 时刻字段由 hour/min 四键合成
@@ -133,7 +180,7 @@ func TestQBReadNormalization(t *testing.T) {
 
 	// 键集合 = 自述键（只写字段不回显，故排除）
 	wantKeys := map[string]bool{}
-	for key, f := range qbPrefIndex() {
+	for key, f := range qbPrefIndex(qbPrefFlavor53) {
 		if f.WriteOnly {
 			continue
 		}
@@ -348,5 +395,108 @@ func TestQBPairedSwitches(t *testing.T) {
 	}
 	if sess.QB["max_seeding_time_enabled"] != false {
 		t.Errorf("显式关闭被覆盖: %v", sess.QB["max_seeding_time_enabled"])
+	}
+}
+
+// TestQB53PreferencesRoundTrip 5.3 改名/新增键的读写与校验
+func TestQB53PreferencesRoundTrip(t *testing.T) {
+	url := startMock(t, qbmock.Options{Seed: 1})
+	c, _ := New(url, "", "")
+	ctx := context.Background()
+
+	patch := map[string]any{
+		"torrent_files_backup_enabled":              true,
+		"torrent_files_backup_dir":                  "/backup/torrents",
+		"torrent_files_finished_backup_dir_enabled": true,
+		"torrent_files_finished_backup_dir":         "/backup/finished",
+		"remove_torrent_file_backup":                true,
+		"mail_notification_encryption_type":         "STARTTLS",
+		"share_limits_mode":                         "MatchAll",
+		"start_paused":                              true,
+		"shutdown_timeout":                          int64(30),
+		"web_ui_sessions_count_limit":               int64(5),
+		"confirm_remove_all_tags":                   false,
+		"confirm_remove_tracker_from_all_torrents":  false,
+		"store_search_jobs":                         true,
+		"store_search_job_results":                  true,
+		"i2p_pex_enabled":                           false,
+		"i2p_inbound_length_variance":               int64(-3),
+		"i2p_outbound_length_variance":              int64(3),
+		"enable_multi_connections_from_same_peer_id": true,
+		"seeding_outgoing_connections":              false,
+		"max_outstanding_block_requests":            int64(500),
+		"webtorrent_stun_server":                    "stun.example.com:3478",
+	}
+	if err := c.SetSession(ctx, driver.SessionPatch{QB: patch}); err != nil {
+		t.Fatalf("SetSession: %v", err)
+	}
+	sess, err := c.GetSession(ctx)
+	if err != nil {
+		t.Fatalf("GetSession: %v", err)
+	}
+	for key, want := range patch {
+		if got := sess.QB[key]; got != want {
+			t.Errorf("回读 %s = %#v, 期望 %#v", key, got, want)
+		}
+	}
+	raw := rawPrefs(t, c)
+	if _, exists := raw["export_dir"]; exists {
+		t.Error("5.3 mock 不应再有旧键 export_dir")
+	}
+	for _, tc := range []struct {
+		key   string
+		value any
+	}{
+		{"mail_notification_encryption_type", "SSL"},
+		{"share_limits_mode", "MatchSome"},
+	} {
+		err := c.SetSession(ctx, driver.SessionPatch{QB: map[string]any{tc.key: tc.value}})
+		if !errors.Is(err, driver.ErrInvalid) {
+			t.Errorf("%s=%v 应报 ErrInvalid, 得到 %v", tc.key, tc.value, err)
+		}
+	}
+}
+
+// TestQBStartAddedKeyByVersion 添加后暂停：4.x 用 start_paused_enabled，5.x 用 add_stopped_enabled
+func TestQBStartAddedKeyByVersion(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name     string
+		compat   string
+		wantKey  string
+		oldKey   string
+	}{
+		{"5.3", "", "add_stopped_enabled", "start_paused_enabled"},
+		{"4.x", "4.x", "start_paused_enabled", "add_stopped_enabled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			url := startMock(t, qbmock.Options{Seed: 1, Compat: tc.compat})
+			c, _ := New(url, "", "")
+			sess, err := c.GetSession(ctx)
+			if err != nil {
+				t.Fatalf("GetSession: %v", err)
+			}
+			if !sess.StartAdded {
+				t.Error("默认 StartAdded 应为 true")
+			}
+			want := false
+			if err := c.SetSession(ctx, driver.SessionPatch{StartAdded: &want}); err != nil {
+				t.Fatalf("SetSession: %v", err)
+			}
+			raw := rawPrefs(t, c)
+			if raw[tc.wantKey] != true {
+				t.Errorf("上游 %s = %#v, 期望 true", tc.wantKey, raw[tc.wantKey])
+			}
+			if _, exists := raw[tc.oldKey]; exists {
+				t.Errorf("该版本 mock 不应存在旧键 %s", tc.oldKey)
+			}
+			sess, err = c.GetSession(ctx)
+			if err != nil {
+				t.Fatalf("GetSession: %v", err)
+			}
+			if sess.StartAdded {
+				t.Error("StartAdded 回读应为 false")
+			}
+		})
 	}
 }

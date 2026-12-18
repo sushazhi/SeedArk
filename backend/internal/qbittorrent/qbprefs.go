@@ -1,6 +1,7 @@
 package qbittorrent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -13,7 +14,7 @@ import (
 
 // qBittorrent 偏好字段自述。
 //
-// 键名、类型、枚举取值对齐 qBittorrent 5.x 的 app/preferences（GET）与
+// 键名、类型、枚举取值对齐 qBittorrent 5.x（含 5.3 改名）的 app/preferences（GET）与
 // app/setPreferences（POST），分节对齐官方 WebUI Options 的标签页。
 // 界面只做「按类型渲染 + 按原生键读写」，不硬编码任何一条键：
 // 上游增删字段时改本文件即可，前端无需跟着改。
@@ -25,12 +26,13 @@ import (
 //     独立接口）、random_port（读为 listen_port==0，写只认 true 表示随机）、
 //     ssl_enabled / ssl_listen_port（BT over SSL 已废弃）
 //
-// 版本边界（本表按已发布的 5.2.3 及更早版本的键名收录）：
+// 版本边界（按远端版本选择自述表 / 索引，不把新旧同名含义的键混在一张表里）：
 // 5.3 起上游改名了 export_dir / export_dir_fin → torrent_files_backup_*、
 // mail_notification_ssl_enabled → mail_notification_encryption_type，并新增
-// start_paused、shutdown_timeout、web_ui_sessions_count_limit 等键。届时按
-// compat.go 的版本门控模式接入，不要在表里同时挂新旧两套键——旧服务器下发
-// 不认识的键会被白名单丢弃，界面会出现永远空着的重复项。
+// share_limits_mode、start_paused、shutdown_timeout、web_ui_sessions_count_limit 等键。
+// 4.x 的「添加后暂停」是 start_paused_enabled，5.x 改为 add_stopped_enabled。
+// 这里只用 static 的 qbSchema 作为旧版基线，5.3 在 qbSchemaFor 里按版本推导字段，
+// 避免旧服务器下发不认识的键被白名单丢弃、界面出现永远空着的重复项。
 
 // ---- 枚举取值 ----
 
@@ -559,41 +561,162 @@ var qbSchema = []driver.SettingsSection{
 	},
 }
 
+// qbPrefFlavor 远端 qBittorrent 偏好键的版本形态。
+type qbPrefFlavor int
+
+const (
+	qbPrefFlavor4       qbPrefFlavor = iota // 4.x：start_paused_enabled；5.3 改名前的键
+	qbPrefFlavor5Legacy                     // 5.0 - 5.2：add_stopped_enabled；5.3 改名前的键
+	qbPrefFlavor53                          // 5.3+（WebAPI 2.16+）：新备份/SMTP/分享限制等键
+)
+
+// prefFlavor 判定远端偏好键形态；探测失败时回退旧版（保守写旧键，避免误写新键）。
+func (c *Client) prefFlavor(ctx context.Context) qbPrefFlavor {
+	if ok, err := c.webAPIAtLeast(ctx, 2, 16); err == nil && ok {
+		return qbPrefFlavor53
+	}
+	if ok, err := c.serverMajorAtLeast(ctx, 5); err == nil && ok {
+		return qbPrefFlavor5Legacy
+	}
+	return qbPrefFlavor4
+}
+
+// qbSchemaFor 返回指定版本形态的设置自述表：以 qbSchema（旧版基线）为模板，
+// 按需替换 / 追加字段；不会修改全局 qbSchema。
+func qbSchemaFor(flavor qbPrefFlavor) []driver.SettingsSection {
+	out := make([]driver.SettingsSection, 0, len(qbSchema))
+	for _, sec := range qbSchema {
+		fields := make([]driver.SettingsField, 0, len(sec.Fields)+6)
+		for _, f := range sec.Fields {
+			if flavor == qbPrefFlavor4 && f.Key == "add_stopped_enabled" {
+				f.Key = "start_paused_enabled"
+				fields = append(fields, f)
+				continue
+			}
+			if flavor != qbPrefFlavor53 {
+				fields = append(fields, f)
+				continue
+			}
+			switch f.Key {
+			case "export_dir":
+				fields = append(fields,
+					fb("torrent_files_backup_enabled", "保存备份 .torrent 文件", "Store backup .torrent files"),
+					fpath("torrent_files_backup_dir", "备份保存目录", "Store backup in"),
+				)
+			case "export_dir_fin":
+				fields = append(fields,
+					fb("torrent_files_finished_backup_dir_enabled", "种子完成后移动备份到", "When torrent finished move backup to"),
+					fpath("torrent_files_finished_backup_dir", "已完成种子备份目录", "Finished torrent backup directory"),
+					fb("remove_torrent_file_backup", "删除种子时移除备份", "Remove backup when removing torrent"),
+				)
+			case "mail_notification_ssl_enabled":
+				fields = append(fields, fenumStr("mail_notification_encryption_type", "SMTP 加密方式", "SMTP encryption",
+					optStr("None", "无", "None"),
+					optStr("STARTTLS", "STARTTLS", "STARTTLS"),
+					optStr("SMTPS", "SMTPS", "SMTPS")))
+			default:
+				fields = append(fields, f)
+			}
+		}
+		if flavor == qbPrefFlavor53 {
+			switch sec.Key {
+			case "behavior":
+				fields = insertAfterKey(fields, "confirm_torrent_recheck",
+					fb("confirm_remove_all_tags", "移除所有标签时提示确认", "Confirm removal of all tags"),
+					fb("confirm_remove_tracker_from_all_torrents", "从所有种子移除 Tracker 时提示确认", "Confirm removal of tracker from all torrents"),
+					fb("store_search_jobs", "保存搜索标签页", "Save search tabs"),
+					fb("store_search_job_results", "同时保存搜索结果", "Also save search results"),
+				)
+			case "connection":
+				fields = insertAfterKey(fields, "i2p_mixed_mode",
+					fb("i2p_pex_enabled", "I2P 种子启用 Peer 交换（PeX）", "Enable I2P PEX"))
+				fields = insertAfterKey(fields, "i2p_outbound_length",
+					rng(fi("i2p_inbound_length_variance", "I2P 入站隧道长度波动", "I2P inbound length variance", ""), -7, 7),
+					rng(fi("i2p_outbound_length_variance", "I2P 出站隧道长度波动", "I2P outbound length variance", ""), -7, 7),
+				)
+			case "bittorrent":
+				fields = insertAfterKey(fields, "max_ratio_act",
+					fenumStr("share_limits_mode", "做种上限匹配方式", "Share limits mode",
+						optStr("MatchAny", "满足任一上限", "Any of the above"),
+						optStr("MatchAll", "满足全部上限", "All the above")))
+			case "webui":
+				fields = insertAfterKey(fields, "web_ui_session_timeout",
+					hint(rng(fi("web_ui_sessions_count_limit", "WebUI 会话数量上限", "Sessions count limit", ""), 0, 1<<20),
+						"0 表示不限制", "0 means unlimited"))
+			case "advanced":
+				fields = insertAfterKey(fields, "enable_multi_connections_from_same_ip",
+					fb("enable_multi_connections_from_same_peer_id", "允许同一 Peer ID 建立多条连接", "Allow multiple connections from the same Peer ID"),
+					fb("seeding_outgoing_connections", "做种时允许发起传出连接", "Allow outgoing connections when seeding"))
+				fields = insertAfterKey(fields, "request_queue_size",
+					rng(fi("max_outstanding_block_requests", "单个 Peer 的最大未完成块请求数", "Maximum outstanding block requests from a peer", ""), 1, 1<<20))
+				fields = insertAfterKey(fields, "python_executable_path",
+					fb("start_paused", "启动时暂停 BitTorrent 会话", "Start BitTorrent session in paused state"),
+					hint(rng(fi("shutdown_timeout", "会话关闭等待超时", "BitTorrent session shutdown timeout", "sec"), -1, 1<<20),
+						"-1 表示不限制", "-1 means unlimited"))
+				fields = insertAfterKey(fields, "dht_bootstrap_nodes",
+					fs("webtorrent_stun_server", "WebTorrent NAT 穿透的 STUN 服务器", "STUN server for WebTorrent NAT traversal"))
+			}
+		}
+		sec.Fields = fields
+		out = append(out, sec)
+	}
+	return out
+}
+
+func insertAfterKey(fields []driver.SettingsField, after string, extra ...driver.SettingsField) []driver.SettingsField {
+	for i, f := range fields {
+		if f.Key != after {
+			continue
+		}
+		out := make([]driver.SettingsField, 0, len(fields)+len(extra))
+		out = append(out, fields[:i+1]...)
+		out = append(out, extra...)
+		out = append(out, fields[i+1:]...)
+		return out
+	}
+	return append(fields, extra...)
+}
+
 // ---- 索引与校验 ----
 
 var (
-	qbIndexOnce sync.Once
-	qbIndex     map[string]driver.SettingsField
+	prefIndexMu sync.Mutex
+	prefIndexes = map[qbPrefFlavor]map[string]driver.SettingsField{}
 )
 
 // qbPrefIndex Key → 字段描述（读取过滤 / 写入白名单都以此为准）
-func qbPrefIndex() map[string]driver.SettingsField {
-	qbIndexOnce.Do(func() {
-		qbIndex = make(map[string]driver.SettingsField)
-		for _, sec := range qbSchema {
-			for _, f := range sec.Fields {
-				qbIndex[f.Key] = f
-			}
+func qbPrefIndex(flavor qbPrefFlavor) map[string]driver.SettingsField {
+	prefIndexMu.Lock()
+	defer prefIndexMu.Unlock()
+	if idx, ok := prefIndexes[flavor]; ok {
+		return idx
+	}
+	idx := make(map[string]driver.SettingsField)
+	for _, sec := range qbSchemaFor(flavor) {
+		for _, f := range sec.Fields {
+			idx[f.Key] = f
 		}
-		// 虚拟时刻字段：原生键是 4 个「时 / 分」整数，这里按一个控件提交
-		// （见 readQBPreferences / applyQBPreferences 的转换）
-		qbIndex["schedule_from"] = driver.SettingsField{Key: "schedule_from", Type: driver.FieldTime, ValueType: driver.FieldInt}
-		qbIndex["schedule_to"] = driver.SettingsField{Key: "schedule_to", Type: driver.FieldTime, ValueType: driver.FieldInt}
-	})
-	return qbIndex
+	}
+	// 虚拟时刻字段：原生键是 4 个「时 / 分」整数，这里按一个控件提交
+	// （见 readQBPreferences / applyQBPreferences 的转换）
+	idx["schedule_from"] = driver.SettingsField{Key: "schedule_from", Type: driver.FieldTime, ValueType: driver.FieldInt}
+	idx["schedule_to"] = driver.SettingsField{Key: "schedule_to", Type: driver.FieldTime, ValueType: driver.FieldInt}
+	prefIndexes[flavor] = idx
+	return idx
 }
 
-// SettingsSchema 设置界面字段自述（qBittorrent 完整偏好清单）
-func (c *Client) SettingsSchema() []driver.SettingsSection {
-	return qbSchema
+// SettingsSchema 设置界面字段自述（qBittorrent 完整偏好清单，按远端版本选键名）
+func (c *Client) SettingsSchema(ctx context.Context) []driver.SettingsSection {
+	return qbSchemaFor(c.prefFlavor(ctx))
 }
 
 // readQBPreferences 从 app/preferences 原始响应里取出自述覆盖的字段，
 // 并把取值规整成界面约定的类型与单位（限速换算为 KiB/s、时刻合并为 HH:MM）。
 // 未收录的键原样丢弃：界面上不存在的东西不该被回显，写入时也会被白名单拦住。
-func readQBPreferences(raw map[string]any) map[string]any {
-	out := make(map[string]any, len(qbIndex))
-	for key, f := range qbPrefIndex() {
+func readQBPreferences(raw map[string]any, flavor qbPrefFlavor) map[string]any {
+	idx := qbPrefIndex(flavor)
+	out := make(map[string]any, len(idx))
+	for key, f := range idx {
 		if strings.HasPrefix(key, "schedule_") {
 			continue // 时刻字段来自 hour/min 四键，单独处理
 		}
@@ -714,8 +837,8 @@ func optionValue(f driver.SettingsField, o driver.SettingsOption) any {
 // applyQBPreferences 校验并归一写入补丁，返回可直接投给 app/setPreferences 的
 // 原生键值表。未知键与只读键直接报错——界面永远不会提交它们，提交了说明
 // 调用方有问题，静默忽略只会让「设置没生效」变得难查。
-func applyQBPreferences(patch map[string]any) (map[string]any, error) {
-	idx := qbPrefIndex()
+func applyQBPreferences(patch map[string]any, flavor qbPrefFlavor) (map[string]any, error) {
+	idx := qbPrefIndex(flavor)
 	// 键名排序遍历：报错信息稳定，便于测试与排查
 	keys := make([]string, 0, len(patch))
 	for k := range patch {

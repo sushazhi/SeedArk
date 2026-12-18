@@ -134,8 +134,10 @@ func (t *mockTorrent) field(raw string) (any, bool) {
 		return t.UploadLimit, true
 	case "honorsessionlimits":
 		return t.HonorsSessionLimits, true
-	case "sequentialdownload":
+	case "sequential_download":
 		return t.Sequential, true
+	case "group":
+		return t.Group, true
 	case "recheckprogress":
 		return t.RecheckProgress, true
 	case "files":
@@ -300,9 +302,9 @@ func piecesBase64(t *mockTorrent) string {
 // 都是换行拼接的字符串（hekmon 库与真实 Transmission 均如此），此处归一。
 func sessionWire(s *mockSession, extra map[string]any, sessionID string) map[string]any {
 	wire := map[string]any{
-		"version":                      "4.0.5 (trmock)",
-		"rpc-version":                  17,
-		"rpc-version-semver":           "5.3.0",
+		"version":                      "4.1.5 (trmock)",
+		"rpc-version":                  19,
+		"rpc-version-semver":           "6.0.1",
 		"rpc-version-minimum":          14,
 		"session-id":                   sessionID,
 		"config-dir":                   "/config/transmission",

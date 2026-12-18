@@ -39,7 +39,9 @@ func (m *Manager) Kind() driver.Kind { return m.Client().Kind() }
 func (m *Manager) Capabilities() driver.Capabilities { return m.Client().Capabilities() }
 
 // SettingsSchema 当前活动下载器的设置字段自述（未提供自述的驱动返回 nil）
-func (m *Manager) SettingsSchema() []driver.SettingsSection { return m.Client().SettingsSchema() }
+func (m *Manager) SettingsSchema(ctx context.Context) []driver.SettingsSection {
+	return m.Client().SettingsSchema(ctx)
+}
 
 // Ping 检测活动下载器连通性
 func (m *Manager) Ping(ctx context.Context) (string, error) { return m.Client().Ping(ctx) }

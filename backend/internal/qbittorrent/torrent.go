@@ -66,6 +66,8 @@ type torrentInfo struct {
 	SeedingTimeLimit         int64   `json:"seeding_time_limit"`
 	SeenComplete             int64   `json:"seen_complete"`
 	SequentialDownload       bool    `json:"seq_dl"`
+	ShareLimitAction         string  `json:"share_limit_action"`
+	ShareLimitsMode          string  `json:"share_limits_mode"`
 	Size                     int64   `json:"size"`
 	State                    string  `json:"state"`
 	SuperSeeding             bool    `json:"super_seeding"`
@@ -493,29 +495,30 @@ func (c *Client) applyFileSelection(ctx context.Context, hash string, wanted, un
 	return nil
 }
 
-// AddTorrentByURL 以 http(s) 链接 / 磁力链接添加
+// AddTorrentByURL 以 http(s) 链接 / 磁力链接添加。
+// HTTP 链接由 qBittorrent 异步下载种子文件：已确认接受但等待窗口内还没出现在
+// 列表中时返回 (0, nil)，表示已提交、ID 待列表刷新后可见，调用方不要当作失败。
 func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
 	// qBittorrent 5.2 / WebAPI 2.15 会在 Accept: application/json 时回传
 	// added_torrent_ids；旧版（包括 4.x）只回 "Ok."。磁力可从 BTIH/BTMH
-	// 计算 hash，但 HTTP .torrent URL 没有可推导的 infohash，因此旧版需要
-	// 在提交前记录现有 hash，提交后用列表差集定位新种子，不能把已成功添加
-	// 的请求误报成失败。
+	// 计算 hash，但 HTTP .torrent URL 没有可推导的 infohash，而且 qBittorrent
+	// 对 HTTP 链接是异步下载种子文件的：5.2 会立即返回 pending_count>0 且
+	// added_torrent_ids 为空，种子要等下载完成后才出现在列表里。因此无论
+	// WebAPI 版本，提交前都要记录现有 hash，提交后按列表差集定位新种子；
+	// 处于 pending 时轮询等待其出现，不能把已成功提交的请求误报成失败。
 	var previousHashes map[string]struct{}
 	if hashFromMagnet(link) == "" {
-		structured, versionErr := c.webAPIAtLeast(ctx, 2, 15)
-		if versionErr != nil || !structured {
-			before, err := c.GetTorrentsFresh(ctx)
-			if err != nil {
-				return 0, fmt.Errorf("添加 HTTP 种子前读取现有列表失败: %w", err)
-			}
-			previousHashes = make(map[string]struct{}, len(before))
-			for _, torrent := range before {
-				if torrent != nil && torrent.HashString != "" {
-					previousHashes[torrent.HashString] = struct{}{}
-				}
+		before, err := c.GetTorrentsFresh(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("添加 HTTP 种子前读取现有列表失败: %w", err)
+		}
+		previousHashes = make(map[string]struct{}, len(before))
+		for _, torrent := range before {
+			if torrent != nil && torrent.HashString != "" {
+				previousHashes[torrent.HashString] = struct{}{}
 			}
 		}
 	}
@@ -555,29 +558,62 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 		c.syncIDs([]string{hash})
 		return c.IDFor(hash), nil
 	}
-	if previousHashes != nil {
+	if previousHashes == nil {
+		return 0, fmt.Errorf("qBittorrent 未返回 HTTP 种子的标识；请刷新列表确认是否已添加")
+	}
+	// HTTP 链接的种子文件由 qBittorrent 异步下载：结构化响应可能只给出
+	// pending_count（success/pending>0 但 added_torrent_ids 为空），旧版则
+	// 返回纯文本 "Ok."。两种情况下都按提交前后的列表差集找回新增种子；
+	// 种子可能晚一点才出现在列表里，轮询等待一段时间。
+	// 轮询结束仍未出现时返回 (0, nil)：qBittorrent 已经接受了链接，只是种子
+	// 尚未落进列表，不能误报添加失败（否则用户重试会重复插入）。
+	attempts := httpAddPollAttempts
+	var added []*models.Torrent
+	for i := 0; i < attempts; i++ {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				// 请求已被 qBittorrent 接受，上下文结束只影响本次等待，不算添加失败
+				return 0, nil
+			case <-time.After(httpAddPollInterval):
+			}
+		}
 		after, err := c.GetTorrentsFresh(ctx)
 		if err != nil {
-			return 0, fmt.Errorf("HTTP 种子链接已提交，但刷新列表确认种子 ID 失败: %w", err)
+			continue
 		}
-		var added []*models.Torrent
-		for _, torrent := range after {
-			if torrent == nil || torrent.HashString == "" {
-				continue
-			}
-			if _, existed := previousHashes[torrent.HashString]; !existed {
-				added = append(added, torrent)
-			}
+		added = newTorrentsSince(previousHashes, after)
+		if len(added) > 0 {
+			break
 		}
-		if len(added) == 1 {
-			return added[0].ID, nil
-		}
-		if len(added) == 0 {
-			return 0, fmt.Errorf("qBittorrent 已接受 HTTP 种子链接，但列表中未发现新增种子；请刷新列表确认，避免重复提交")
-		}
-		return 0, fmt.Errorf("HTTP 种子链接已提交，但检测到 %d 个并发新增种子，无法安全确定对应 ID；请刷新列表确认", len(added))
 	}
-	return 0, fmt.Errorf("qBittorrent 未返回 HTTP 种子的标识；请刷新列表确认是否已添加")
+	if len(added) == 1 {
+		return added[0].ID, nil
+	}
+	// 0 个（仍在异步下载/入列）或多个（并发新增无法安全对应 ID）都按
+	// 「已提交，待列表确认」处理，由列表刷新后展示真实种子
+	return 0, nil
+}
+
+// httpAddPollInterval / httpAddPollAttempts：HTTP 种子链接提交后
+// 轮询列表寻找新种子的间隔与次数（合计约 9 秒，含在 60 秒添加超时内）。
+var (
+	httpAddPollInterval = 300 * time.Millisecond
+	httpAddPollAttempts = 30
+)
+
+// newTorrentsSince 返回 after 中不在 previous 里的种子（按 hash 比对）
+func newTorrentsSince(previous map[string]struct{}, after []*models.Torrent) []*models.Torrent {
+	var added []*models.Torrent
+	for _, torrent := range after {
+		if torrent == nil || torrent.HashString == "" {
+			continue
+		}
+		if _, existed := previous[torrent.HashString]; !existed {
+			added = append(added, torrent)
+		}
+	}
+	return added
 }
 
 // checkLegacyAddFailure handles the plain-text response used by older qBittorrent
@@ -800,58 +836,52 @@ func (c *Client) SetTorrent(ctx context.Context, ids []int64, patch driver.Torre
 	// 必须用用户填的具体数值（下面 SeedRatioLimit 分支会覆盖它），若这里先把
 	// case 1 也写成 -1，一旦前端没带 limit 就会静默变成「不限」——用户以为设了
 	// 目标，实际永不停止做种。
-	if patch.SeedRatioLimit != nil || patch.SeedRatioMode != nil {
-		ratio := -2.0
-		seeding := int64(-2)
-		if patch.SeedRatioMode != nil && *patch.SeedRatioMode == 2 {
-			ratio = -1
-			seeding = -1
+	//
+	// torrents/setShareLimits 是整体覆盖接口，且各版本要求的必填参数在收紧：
+	//   - 4.6.x：hashes + ratioLimit + seedingTimeLimit + inactiveSeedingTimeLimit
+	//   - 5.2.x：额外必填 shareLimitAction
+	//   - 5.3.x：额外必填 shareLimitsMode（MatchAny / MatchAll）
+	// 因此无论只改哪一项，都要先读回完整的现有设置，未修改的字段原样带回；
+	// 读不回时宁可失败，也不能用默认值覆盖掉用户已有的做种目标。
+	if patch.SeedRatioLimit != nil || patch.SeedRatioMode != nil ||
+		patch.SeedIdleLimitMin != nil || patch.SeedIdleMode != nil {
+		cur, ok := c.currentShareLimits(ctx, hashes)
+		if !ok {
+			return fmt.Errorf("qBittorrent 读取分享率设置失败，无法在保留现有设置的前提下修改做种限制")
 		}
-		if patch.SeedRatioLimit != nil && *patch.SeedRatioLimit > 0 {
-			ratio = *patch.SeedRatioLimit
-			// 单种覆盖：时长仍跟随全局（QB 没有单种时长独立入口时保持 -2）
+		ratio, seeding, idle := cur.Ratio, cur.Seeding, cur.Inactive
+		if patch.SeedRatioLimit != nil || patch.SeedRatioMode != nil {
+			ratio = -2
+			seeding = -2
 			if patch.SeedRatioMode != nil && *patch.SeedRatioMode == 2 {
+				ratio = -1
 				seeding = -1
+			}
+			if patch.SeedRatioLimit != nil && *patch.SeedRatioLimit > 0 {
+				ratio = *patch.SeedRatioLimit
+				// 单种覆盖：时长仍跟随全局（QB 没有单种时长独立入口时保持 -2）
+				if patch.SeedRatioMode != nil && *patch.SeedRatioMode == 2 {
+					seeding = -1
+				}
+			}
+		}
+		if patch.SeedIdleLimitMin != nil || patch.SeedIdleMode != nil {
+			idle = -2
+			if patch.SeedIdleLimitMin != nil && *patch.SeedIdleLimitMin > 0 {
+				idle = *patch.SeedIdleLimitMin
+			} else if patch.SeedIdleMode != nil && *patch.SeedIdleMode == 2 {
+				idle = -1
 			}
 		}
 		if err := c.post(ctx, "torrents/setShareLimits", url.Values{
-			"hashes":           {hashes},
-			"ratioLimit":       {strconv.FormatFloat(ratio, 'f', 2, 64)},
-			"seedingTimeLimit": {strconv.FormatInt(seeding, 10)},
-		}); err != nil {
-			return err
-		}
-	}
-	// 空闲做种上限：qBittorrent 的 setShareLimits 只认整体设置，没有只改一个
-	// 字段的接口，所以必须把当前值一并带回去。
-	//
-	// 早前这里硬编码 ratioLimit=-1 / seedingTimeLimit=-1，会把手动设置分享率
-	// 的那一步刚写进去的值直接覆盖成「不限」——用户在同一个面板里同时设了
-	// 分享率和做种空闲上限，分享率就静默失效了。改为：先读回当前值，只替换
-	// inactiveSeedingTimeLimit。
-	if patch.SeedIdleLimitMin != nil || patch.SeedIdleMode != nil {
-		idle := int64(-2)
-		if patch.SeedIdleLimitMin != nil && *patch.SeedIdleLimitMin > 0 {
-			idle = *patch.SeedIdleLimitMin
-		} else if patch.SeedIdleMode != nil && *patch.SeedIdleMode == 2 {
-			idle = -1
-		}
-		curRatio, curSeeding, ok := c.currentShareLimits(ctx, hashes)
-		if !ok {
-			// 读不回当前值时不能拿 -1 顶上：那等于把用户的分享率改成「不限」。
-			// 宁可明确失败，也不静默破坏用户已有的做种目标。
-			return fmt.Errorf("qBittorrent 读取分享率设置失败，无法在保留现有分享率的前提下设置空闲做种上限")
-		}
-		if err := c.post(ctx, "torrents/setShareLimits", url.Values{
 			"hashes":                   {hashes},
-			"ratioLimit":               {strconv.FormatFloat(curRatio, 'f', 2, 64)},
-			"seedingTimeLimit":         {strconv.FormatInt(curSeeding, 10)},
+			"ratioLimit":               {strconv.FormatFloat(ratio, 'f', 2, 64)},
+			"seedingTimeLimit":         {strconv.FormatInt(seeding, 10)},
 			"inactiveSeedingTimeLimit": {strconv.FormatInt(idle, 10)},
+			"shareLimitAction":         {cur.Action},
+			"shareLimitsMode":          {cur.Mode},
 		}); err != nil {
-			// 旧版 qBittorrent（< 4.3）没有 inactiveSeedingTimeLimit 参数，
-			// 这里明确报错而不是静默跳过：用户以为设上了、实际没生效，
-			// 种子的做种时长会无限增长。
-			return fmt.Errorf("qBittorrent 设置空闲做种上限失败（需 4.3+）: %w", err)
+			return fmt.Errorf("qBittorrent 设置分享率/做种上限失败: %w", err)
 		}
 	}
 	if patch.QueuePosition != nil {
@@ -1124,15 +1154,40 @@ func (c *Client) QueueMove(ctx context.Context, ids []int64, direction string) e
 	return nil
 }
 
-// currentShareLimits 读回种子的当前分享率 / 做种时长限制。
+// shareLimitsState 种子当前的分享率/做种上限原始设置。
+// share_limit_action 从 5.2 起出现在 torrents/info；share_limits_mode 从 5.3 起出现，
+// 旧版本响应里没有对应字段，回退为 Default（由 qBittorrent 忽略或取全局默认）。
+type shareLimitsState struct {
+	Ratio    float64
+	Seeding  int64
+	Inactive int64
+	Action   string
+	Mode     string
+}
+
+// currentShareLimits 读回种子的当前分享率 / 做种时长限制（原始值而非生效值）。
 // qBittorrent 的 setShareLimits 是整体覆盖，改一个字段必须把其余字段原值带回，
 // 否则会把用户已有的设置抹掉。ok=false 表示没读到，调用方不能拿默认值顶上。
-func (c *Client) currentShareLimits(ctx context.Context, hashes string) (ratio float64, seeding int64, ok bool) {
+func (c *Client) currentShareLimits(ctx context.Context, hashes string) (shareLimitsState, bool) {
 	var raw []torrentInfo
 	if err := c.get(ctx, "torrents/info", url.Values{"hashes": {hashes}}, &raw); err != nil || len(raw) == 0 {
-		return 0, 0, false
+		return shareLimitsState{}, false
 	}
-	return raw[0].RatioLimit, raw[0].MaxSeedingTime, true
+	info := raw[0]
+	state := shareLimitsState{
+		Ratio:    info.RatioLimit,
+		Seeding:  info.SeedingTimeLimit,
+		Inactive: info.InactiveSeedingTimeLimit,
+		Action:   strings.TrimSpace(info.ShareLimitAction),
+		Mode:     strings.TrimSpace(info.ShareLimitsMode),
+	}
+	if state.Action == "" {
+		state.Action = "Default"
+	}
+	if state.Mode == "" {
+		state.Mode = "Default"
+	}
+	return state, true
 }
 
 // RenameFile 重命名种子内文件 / 目录。

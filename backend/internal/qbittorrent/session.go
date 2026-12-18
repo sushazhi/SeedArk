@@ -48,7 +48,8 @@ type appPreferences struct {
 	DiskCache             int64   `json:"disk_cache"`
 	AddTrackersEnabled    bool    `json:"add_trackers_enabled"`
 	AddTrackers           string  `json:"add_trackers"`
-	StartPausedEnabled    bool    `json:"start_paused_enabled"`
+	AddStoppedEnabled     bool    `json:"add_stopped_enabled"`    // 5.0+：添加后不自动开始
+	StartPausedEnabled    bool    `json:"start_paused_enabled"`   // 4.x：同义旧键
 	PreallocateAll        bool    `json:"preallocate_all"`
 	IncompleteFilesExt    bool    `json:"incomplete_files_ext"`
 	ProxyType             any     `json:"proxy_type"`
@@ -93,6 +94,14 @@ func (c *Client) GetSession(ctx context.Context) (*models.Session, error) {
 	version := ""
 	_ = c.get(ctx, "app/version", nil, &version)
 	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if version != "" {
+		c.noteServerMajor(version)
+	}
+	flavor := c.prefFlavor(ctx)
+	startPaused := prefs.AddStoppedEnabled
+	if flavor == qbPrefFlavor4 {
+		startPaused = prefs.StartPausedEnabled
+	}
 
 	sess := &models.Session{
 		Version:              version,
@@ -120,7 +129,7 @@ func (c *Client) GetSession(ctx context.Context) (*models.Session, error) {
 		UTPEnabled:              true, // qBittorrent 默认启用 uTP，偏好里无独立开关
 		Encryption:              mapEncryption(prefs.Encryption),
 		SeedRatioLimit:          prefs.MaxRatio,
-		StartAdded:              !prefs.StartPausedEnabled,
+		StartAdded:              !startPaused,
 		DownloadQueueSize:       prefs.MaxActiveDownloads,
 		DownloadQueueEnabled:    prefs.QueueingEnabled,
 		SeedQueueSize:           prefs.MaxActiveUploads,
@@ -130,7 +139,7 @@ func (c *Client) GetSession(ctx context.Context) (*models.Session, error) {
 		IdleSeedingLimitEnabled: prefs.MaxSeedingTimeEnabled,
 		IdleSeedingLimit:        prefs.MaxSeedingTime,
 		DefaultTrackers:         splitTrackers(prefs.AddTrackers),
-		Prefs:                   readQBPreferences(rawPrefs),
+		Prefs:                   readQBPreferences(rawPrefs, flavor),
 	}
 	// 兼容尚未迁移的调用方（既有测试走 Session.QB）
 	sess.QB = sess.Prefs
@@ -152,6 +161,10 @@ func (c *Client) SetSession(ctx context.Context, patch driver.SessionPatch) erro
 	defer cancel()
 	prefs := map[string]any{}
 	put := func(k string, v any) { prefs[k] = v }
+	flavor := qbPrefFlavor5Legacy
+	if patch.StartAdded != nil || len(patch.QB) > 0 {
+		flavor = c.prefFlavor(ctx)
+	}
 
 	if patch.DownloadDir != nil {
 		put("save_path", *patch.DownloadDir)
@@ -245,7 +258,11 @@ func (c *Client) SetSession(ctx context.Context, patch driver.SessionPatch) erro
 		put("max_seeding_time_enabled", *patch.IdleSeedingLimitEnabled)
 	}
 	if patch.StartAdded != nil {
-		put("start_paused_enabled", !*patch.StartAdded)
+		key := "add_stopped_enabled"
+		if flavor == qbPrefFlavor4 {
+			key = "start_paused_enabled"
+		}
+		put(key, !*patch.StartAdded)
 	}
 	if patch.DefaultTrackers != nil {
 		put("add_trackers", strings.Join(patch.DefaultTrackers, "\n"))
@@ -255,7 +272,7 @@ func (c *Client) SetSession(ctx context.Context, patch driver.SessionPatch) erro
 	// 未完成文件重命名、回收源文件、队列停滞、全局连接数等）
 	// QB 通道：设置面板直投的原生偏好键，逐个按键值校验（含枚举范围）后并入
 	if len(patch.QB) > 0 {
-		qbPrefs, err := applyQBPreferences(patch.QB)
+		qbPrefs, err := applyQBPreferences(patch.QB, flavor)
 		if err != nil {
 			return err
 		}

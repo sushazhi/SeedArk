@@ -130,7 +130,7 @@ export function SessionPanel() {
   )
 }
 
-// 带宽组管理（Transmission 4.x）：每组独立限速，种子可归属多个组
+// 带宽组管理（Transmission 4.x）：每组独立限速，每个种子仅可归属一个组
 function BandwidthGroupsPanel() {
   const { t } = useTranslation()
   const [groups, setGroups] = useState<BandwidthGroup[]>([])

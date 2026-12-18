@@ -59,7 +59,7 @@ func newCountingServer(t *testing.T, handlers map[string]func() (int, string), c
 func TestPostFallbackChain(t *testing.T) {
 	var counts map[string]*atomic.Int64
 	ts := newCountingServer(t, map[string]func() (int, string){
-		"app/version":  func() (int, string) { return 0, "v5.2.3" },
+		"app/version":  func() (int, string) { return 0, "v5.3.1" },
 		"new/action":   func() (int, string) { return http.StatusNotFound, "banned" },
 		"old/action":   nil,
 		"other/action": func() (int, string) { return 0, "" },
@@ -153,17 +153,17 @@ func TestPostFallbackNonVersionError(t *testing.T) {
 	}
 }
 
-// TestWebAPIAtLeast 版本判定：5.x mock 判 2.15 成立、2.16 不成立；
-// 4.x mock 判 2.15 不成立、2.11 成立；缓存生效只探测一次。
+// TestWebAPIAtLeast 版本判定：5.x mock 判 2.16 成立、2.17 不成立；
+// 4.x mock 判 2.16 不成立、2.11 成立；缓存生效只探测一次。
 func TestWebAPIAtLeast(t *testing.T) {
 	for _, tc := range []struct {
 		compat   string
 		maj, min int
 		want     bool
 	}{
-		{"5.x", 2, 15, true},
-		{"5.x", 2, 16, false},
-		{"4.x", 2, 15, false},
+		{"5.x", 2, 16, true},
+		{"5.x", 2, 17, false},
+		{"4.x", 2, 16, false},
 		{"4.x", 2, 11, true},
 	} {
 		ts := httptest.NewServer(qbmock.New(qbmock.Options{Compat: tc.compat}))

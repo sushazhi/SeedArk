@@ -89,10 +89,12 @@ type Client struct {
 	// endpointGone 记忆 404 端点避免重复浪费往返；webAPI* 缓存 WebAPI 版本判定
 	goneMu       sync.RWMutex
 	endpointGone map[string]time.Time
-	compatMu     sync.Mutex
-	webAPIMajor  int
-	webAPIMinor  int
-	webAPIKnown  bool
+	compatMu        sync.Mutex
+	webAPIMajor     int
+	webAPIMinor     int
+	webAPIKnown     bool
+	serverMajor     int
+	serverMajorKnown bool
 }
 
 // New 创建 qBittorrent 客户端
@@ -243,6 +245,7 @@ func (c *Client) Ping(ctx context.Context) (string, error) {
 	if version == "" {
 		return "", fmt.Errorf("qBittorrent 未返回版本信息")
 	}
+	c.noteServerMajor(version)
 	// 服务器可达且响应正常：端点缺失记忆可能源于网络抖动或对端升级，重置之
 	c.clearMissing()
 	return version, nil
@@ -291,7 +294,7 @@ func (c *Client) get(ctx context.Context, endpoint string, params url.Values, ou
 	if out == nil {
 		return nil
 	}
-	// app/version、app/webapiVersion 等端点返回纯文本（如 "v5.2.3"），
+	// app/version、app/webapiVersion 等端点返回纯文本（如 "v5.3.1"），
 	// 目标为 *string 时原样写入，其余场景仍要求 JSON
 	if s, ok := out.(*string); ok && !looksJSON(data) {
 		*s = string(data)

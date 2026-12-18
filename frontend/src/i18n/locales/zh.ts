@@ -212,6 +212,7 @@ export default {
   },
   addTorrent: {
     title: '添加种子',
+    targetServer: '添加到服务器',
     dropHint: '点击或拖拽 .torrent 文件到此处',
     pickFromNas: '从 NAS 添加',
     urlTab: '磁力链接 / URL',
@@ -532,6 +533,7 @@ export default {
     // 设置面板的目标标签与驱动自述面板（qBittorrent 设置）
     targetTitle: '设置目标',
     targetCurrent: '当前连接',
+    targetDoubleClickHint: '双击切换为当前活动服务器',
     targetNotActive: '正在编辑的不是当前活动服务器：改动只写到这台，仪表盘的数据源不变',
     targetConnHint: '连接地址、账号与轮询间隔属于「当前连接」，要改动请到下方「多服务器管理」里编辑该服务器',
     qbUnavailable: '未能读取该服务器的设置：请确认它已启用且可连接',

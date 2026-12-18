@@ -690,7 +690,12 @@ func (s *Server) addTorrent(ctx context.Context, _ *mcp.CallToolRequest, in addT
 	}
 	s.bump()
 	out := map[string]any{"id": id, "paused": paused}
-	if paused {
+	if id == 0 {
+		// qBittorrent 已接受 HTTP 链接但种子还在异步获取，暂时没有种子 ID
+		delete(out, "id")
+		out["pending"] = true
+		out["note"] = "种子链接已提交，下载器正在获取种子文件，稍后刷新列表可见"
+	} else if paused {
 		out["note"] = "种子已按暂停添加，需调用 start_torrents 启动"
 	}
 	return nil, out, nil

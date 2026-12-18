@@ -99,6 +99,37 @@ func (h *Handler) getTorrent(c *gin.Context) {
 	respond(c, t)
 }
 
+// addTarget 解析本次添加的目标下载器。
+// serverIndex 为空时使用当前活动连接（兼容旧客户端）；指定时直接落到该服务器的
+// 后端实例，不改变当前活动连接。返回的 encode 函数把该后端返回的本地种子 ID
+// 转成面板全局 ID：非活动服务器的种子按聚合约定编码，与列表里的 ID 保持一致。
+func (h *Handler) addTarget(serverIndex *int) (driver.Backend, func(int64) int64, error) {
+	if serverIndex == nil {
+		// 聚合模式下活动服务器也必须用成员实例：qBittorrent 的种子 ID 与实例的
+		// 内存映射绑定，用另一实例分配的 ID 去寻址会落空
+		return h.rpc.ActiveBackend(), func(id int64) int64 { return id }, nil
+	}
+	st := h.state.Get()
+	idx := *serverIndex
+	if idx == h.activeServerIndexIn(st) {
+		return h.rpc.ActiveBackend(), func(id int64) int64 { return id }, nil
+	}
+	b, err := h.memberBackendIn(idx, st)
+	if err != nil {
+		return nil, nil, err
+	}
+	return b, func(id int64) int64 { return rpc.EncodeID(idx, id) }, nil
+}
+
+// respondAddTargetError 把目标服务器解析失败转成明确的状态码与提示
+func respondAddTargetError(c *gin.Context, err error) {
+	status := http.StatusBadRequest
+	if errors.Is(err, errServerNotFound) {
+		status = http.StatusNotFound
+	}
+	respondError(c, status, err.Error())
+}
+
 // addTorrent 添加种子（multipart 文件上传 或 JSON url/magnet）
 func (h *Handler) addTorrent(c *gin.Context) {
 	defer h.hub.Bump()
@@ -137,18 +168,32 @@ func (h *Handler) addTorrent(c *gin.Context) {
 		if raw := c.PostForm("filesUnwanted"); raw != "" {
 			_ = json.Unmarshal([]byte(raw), &filesUnwanted)
 		}
-		id, err := h.rpc.AddTorrentByFile(ctx, data, downloadDir, paused, labels, priority, filesWanted, filesUnwanted)
+		var serverIndex *int
+		if raw := strings.TrimSpace(c.PostForm("serverIndex")); raw != "" {
+			v, err := strconv.Atoi(raw)
+			if err != nil {
+				respondError(c, http.StatusBadRequest, "无效的服务器索引")
+				return
+			}
+			serverIndex = &v
+		}
+		target, encodeID, terr := h.addTarget(serverIndex)
+		if terr != nil {
+			respondAddTargetError(c, terr)
+			return
+		}
+		id, err := target.AddTorrentByFile(ctx, data, downloadDir, paused, labels, priority, filesWanted, filesUnwanted)
 		if err != nil {
 			respondError(c, http.StatusBadGateway, "添加种子失败: "+err.Error())
 			return
 		}
 		if verify {
-			if err := h.rpc.VerifyTorrents(ctx, []int64{id}); err != nil {
+			if err := target.VerifyTorrents(ctx, []int64{id}); err != nil {
 				respondError(c, http.StatusBadGateway, "校验种子失败: "+err.Error())
 				return
 			}
 		}
-		respond(c, gin.H{"id": id})
+		respond(c, gin.H{"id": encodeID(id)})
 		return
 	}
 
@@ -162,9 +207,15 @@ func (h *Handler) addTorrent(c *gin.Context) {
 		Verify            bool     `json:"verify"`
 		Labels            []string `json:"labels"`
 		BandwidthPriority *int64   `json:"bandwidthPriority"`
+		ServerIndex       *int     `json:"serverIndex"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respondError(c, http.StatusBadRequest, "请求体无效，需要 multipart 文件或 JSON {url|magnet|path}")
+		return
+	}
+	target, encodeID, terr := h.addTarget(body.ServerIndex)
+	if terr != nil {
+		respondAddTargetError(c, terr)
 		return
 	}
 	if body.Path != "" {
@@ -179,18 +230,18 @@ func (h *Handler) addTorrent(c *gin.Context) {
 			respondErrorCode(c, http.StatusForbidden, models.ErrCodePathNotAllowed, "种子路径不可用")
 			return
 		}
-		id, err := h.rpc.AddTorrentByFile(ctx, data, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority, nil, nil)
+		id, err := target.AddTorrentByFile(ctx, data, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority, nil, nil)
 		if err != nil {
 			respondError(c, http.StatusBadGateway, "添加种子失败: "+err.Error())
 			return
 		}
 		if body.Verify {
-			if err := h.rpc.VerifyTorrents(ctx, []int64{id}); err != nil {
+			if err := target.VerifyTorrents(ctx, []int64{id}); err != nil {
 				respondError(c, http.StatusBadGateway, "校验种子失败: "+err.Error())
 				return
 			}
 		}
-		respond(c, gin.H{"id": id})
+		respond(c, gin.H{"id": encodeID(id)})
 		return
 	}
 	link := strings.TrimSpace(body.URL)
@@ -205,18 +256,23 @@ func (h *Handler) addTorrent(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "URL 仅支持 http(s) 链接或磁力链接")
 		return
 	}
-	id, err := h.rpc.AddTorrentByURL(ctx, link, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority)
+	id, err := target.AddTorrentByURL(ctx, link, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority)
 	if err != nil {
 		respondError(c, http.StatusBadGateway, "添加种子失败: "+err.Error())
 		return
 	}
-	if body.Verify {
-		if err := h.rpc.VerifyTorrents(ctx, []int64{id}); err != nil {
+	// id == 0：qBittorrent 已接受 HTTP 链接但种子还在异步获取/入列，本次跳过校验
+	if body.Verify && id > 0 {
+		if err := target.VerifyTorrents(ctx, []int64{id}); err != nil {
 			respondError(c, http.StatusBadGateway, "校验种子失败: "+err.Error())
 			return
 		}
 	}
-	respond(c, gin.H{"id": id})
+	if id <= 0 {
+		respond(c, gin.H{"id": 0, "pending": true})
+		return
+	}
+	respond(c, gin.H{"id": encodeID(id)})
 }
 
 // validTorrentLink 校验 URL/磁力链接的 scheme（实现见 rpc.ValidTorrentLink，
@@ -252,6 +308,7 @@ func (h *Handler) addTorrentBatch(c *gin.Context) {
 		Verify            bool     `json:"verify"`
 		Labels            []string `json:"labels"`
 		BandwidthPriority *int64   `json:"bandwidthPriority"`
+		ServerIndex       *int     `json:"serverIndex"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respondError(c, http.StatusBadRequest, "请求体无效")
@@ -261,11 +318,18 @@ func (h *Handler) addTorrentBatch(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "urls 不能为空")
 		return
 	}
+	target, encodeID, terr := h.addTarget(body.ServerIndex)
+	if terr != nil {
+		respondAddTargetError(c, terr)
+		return
+	}
 	type batchFailure struct {
 		URL   string `json:"url"`
 		Error string `json:"error"`
 	}
 	ids := make([]int64, 0, len(body.URLs))
+	localIDs := make([]int64, 0, len(body.URLs))
+	pending := 0
 	var failed []batchFailure
 	for _, raw := range body.URLs {
 		url := strings.TrimSpace(raw)
@@ -273,20 +337,29 @@ func (h *Handler) addTorrentBatch(c *gin.Context) {
 			failed = append(failed, batchFailure{URL: url, Error: "仅支持 http(s) 链接或磁力链接"})
 			continue
 		}
-		id, err := h.rpc.AddTorrentByURL(ctx, url, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority)
+		id, err := target.AddTorrentByURL(ctx, url, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority)
 		if err != nil {
 			failed = append(failed, batchFailure{URL: url, Error: rpc.SanitizeClientMsg(err.Error())})
 			continue
 		}
-		ids = append(ids, id)
+		if id <= 0 {
+			// 已提交但种子尚未出现在列表（qB 异步下载 HTTP 种子），计入成功
+			pending++
+			continue
+		}
+		localIDs = append(localIDs, id)
+		ids = append(ids, encodeID(id))
 	}
-	if body.Verify && len(ids) > 0 {
-		if err := h.rpc.VerifyTorrents(ctx, ids); err != nil {
+	if body.Verify && len(localIDs) > 0 {
+		if err := target.VerifyTorrents(ctx, localIDs); err != nil {
 			respondError(c, http.StatusBadGateway, "校验种子失败: "+err.Error())
 			return
 		}
 	}
 	out := gin.H{"ids": ids, "failed": failed}
+	if pending > 0 {
+		out["pending"] = pending
+	}
 	if len(failed) > 0 {
 		out["warning"] = strconv.Itoa(len(failed)) + " 个链接添加失败"
 	}

@@ -101,8 +101,8 @@ type TorrentPatch struct {
 }
 
 // TorrentFlagPatch 语义通用、但 Transmission RPC 库未封装的开关。
-// Groups 在 Transmission 里是带宽组（可多值）；qBittorrent 没有对应概念，
-// 映射为分类（单值，取第一个，空数组表示清空分类）。
+// Groups 在 Transmission 里是带宽组（每个种子仅归属单个组，取首个/空数组清空）；
+// qBittorrent 映射为分类（单值，取第一个，空数组表示清空分类）。
 type TorrentFlagPatch struct {
 	SequentialDownload *bool
 	Groups             []string
@@ -242,7 +242,9 @@ type Backend interface {
 
 	// AddTorrentByFile 以 .torrent 文件内容添加，返回种子 ID
 	AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64) (int64, error)
-	// AddTorrentByURL 以 http(s) 链接或磁力链接添加，返回种子 ID
+	// AddTorrentByURL 以 http(s) 链接或磁力链接添加，返回种子 ID。
+	// 下载器已接受链接但种子尚未出现在列表（如 qBittorrent 异步下载 HTTP 种子）时，
+	// 返回 ID 0 与 nil 错误，表示已提交、稍后刷新列表可见，调用方不得当作失败重试。
 	AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64) (int64, error)
 
 	StartTorrents(ctx context.Context, ids []int64) error
@@ -269,8 +271,10 @@ type Backend interface {
 	GetSession(ctx context.Context) (*models.Session, error)
 	SetSession(ctx context.Context, patch SessionPatch) error
 	// SettingsSchema 设置界面字段自述（见文件上方的说明）；
-	// 未提供自述的驱动返回 nil，界面回退到通用会话表单
-	SettingsSchema() []SettingsSection
+	// 未提供自述的驱动返回 nil，界面回退到通用会话表单。
+	// 带 ctx 是因为不同上游版本的偏好键名会变（如 qBittorrent 5.3 重命名了
+	// .torrent 备份与 SMTP 加密偏好），驱动需要按远端版本返回对应键清单。
+	SettingsSchema(ctx context.Context) []SettingsSection
 	GetSessionStats(ctx context.Context) (*models.SessionStats, error)
 	TestPort(ctx context.Context) (bool, error)
 	UpdateBlocklist(ctx context.Context) (int64, error)

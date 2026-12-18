@@ -76,7 +76,7 @@ func (h *Handler) saveGroup(c *gin.Context) {
 		fields["speed-limit-up-enabled"] = *body.UpEnabled
 	}
 	if body.HonorsSessionLimits != nil {
-		fields["honor-session-limits"] = *body.HonorsSessionLimits
+		fields["honorsSessionLimits"] = *body.HonorsSessionLimits
 	}
 	if err := h.rpc.SetSessionGroup(c.Request.Context(), body.Name, fields); err != nil {
 		respondBackendError(c, "保存带宽组失败", err)

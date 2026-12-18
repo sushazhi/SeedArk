@@ -704,3 +704,36 @@ func TestPeersEnvelope(t *testing.T) {
 		}
 	}
 }
+
+// 5.3.x：setShareLimits 缺少 shareLimitsMode / shareLimitAction 时必须像真实
+// 服务端一样返回 400，避免 mock 过宽掩盖驱动漏参数的适配问题。
+func TestSetShareLimitsRequiresAllParams(t *testing.T) {
+	c, _ := newCLI(t, Options{Seed: 1})
+	form := url.Values{
+		"hashes":                   {"all"},
+		"ratioLimit":               {"1.5"},
+		"seedingTimeLimit":         {"-2"},
+		"inactiveSeedingTimeLimit": {"-2"},
+		"shareLimitAction":         {"Default"},
+	}
+	status, body := c.doRaw(http.MethodPost, "torrents/setShareLimits", form)
+	if status != http.StatusBadRequest || !strings.Contains(body, "shareLimitsMode") {
+		t.Fatalf("缺少 shareLimitsMode 应返回 400: status=%d body=%q", status, body)
+	}
+	form.Set("shareLimitsMode", "Default")
+	if status, body := c.doRaw(http.MethodPost, "torrents/setShareLimits", form); status != http.StatusOK {
+		t.Fatalf("参数齐全应成功: status=%d body=%q", status, body)
+	}
+
+	// 4.x 模拟旧版：不要求 5.3 新增的两个枚举参数
+	c4, _ := newCLI(t, Options{Seed: 1, Compat: "4.x"})
+	legacy := url.Values{
+		"hashes":                   {"all"},
+		"ratioLimit":               {"1.5"},
+		"seedingTimeLimit":         {"-2"},
+		"inactiveSeedingTimeLimit": {"-2"},
+	}
+	if status, body := c4.doRaw(http.MethodPost, "torrents/setShareLimits", legacy); status != http.StatusOK {
+		t.Fatalf("4.x 兼容模式应接受旧参数集: status=%d body=%q", status, body)
+	}
+}

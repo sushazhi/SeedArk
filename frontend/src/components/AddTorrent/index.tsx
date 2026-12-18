@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, FolderOpen, Inbox, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { torrentApi } from '@/api/torrent'
+import { serverApi, sessionApi, torrentApi } from '@/api/torrent'
 import { usePlatform } from '@/platform'
 import { toast } from '@/lib/toast'
 import { TagInput } from '@/components/TagInput'
@@ -25,6 +25,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppStore } from '@/stores/appStore'
+import type { DownloaderCaps, ServerInfo } from '@/types'
 import { ClearDirHistory, DIR_HISTORY_KEY } from '@/components/DirHistory'
 import { formatBytes } from '@/utils/format'
 import { parseTorrentFile } from '@/utils/torrentParser'
@@ -49,8 +50,17 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
   const { t } = useTranslation()
   const { can, pickFiles, pickFolder } = usePlatform()
   const session = useAppStore((s) => s.session)
+  // 多服务器：可选目标服务器、当前连接索引，以及目标服务器的能力
+  const [serverOptions, setServerOptions] = useState<ServerInfo[]>([])
+  const [activeServerIdx, setActiveServerIdx] = useState<number | null>(null)
+  const [targetServer, setTargetServer] = useState<number | null>(null)
+  const [targetCaps, setTargetCaps] = useState<DownloaderCaps | null>(null)
+  const dirEditedRef = useRef(false)
+  // 仅多台可用服务器时提供目标选择，单台 / .env 直连保持原行为
+  const selectedServer = serverOptions.length > 1 && targetServer != null ? targetServer : undefined
+  const targetSessionCaps = selectedServer == null || selectedServer === activeServerIdx ? session?.caps : targetCaps ?? undefined
   // 当前下载器是否接受单种带宽优先级（qBittorrent 无此概念，见驱动 Capabilities）
-  const canBandwidthPriority = session?.caps?.perTorrentLimits !== false
+  const canBandwidthPriority = targetSessionCaps?.perTorrentLimits !== false
 
   const [tab, setTab] = useState<'file' | 'url'>('file')
   const [files, setFiles] = useState<File[]>([])
@@ -92,6 +102,9 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
     setSearches([])
     setExpanded([])
     setTab('file')
+    setTargetServer(null)
+    setTargetCaps(null)
+    dirEditedRef.current = false
   }
 
   // 打开时消费拖拽初始内容，并自动填充默认下载目录
@@ -108,6 +121,52 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
     setDownloadDir((cur) => cur || session?.downloadDir || dirHistory[0] || '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialFiles, initialText, session?.downloadDir])
+
+  // 打开时读取服务器列表：2 台及以上可用服务器才显示「添加到服务器」选择
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    serverApi.list().then((d) => {
+      if (cancelled) return
+      const eligible = (d.servers ?? [])
+        .map((s, i) => ({ ...s, index: s.index ?? i }))
+        .filter((s) => s.enabled && s.url.trim() !== '')
+      setServerOptions(eligible)
+      const active = eligible.find((s) => s.index === d.activeServer)?.index ?? eligible[0]?.index ?? null
+      setActiveServerIdx(active)
+      setTargetServer((prev) => (prev != null && eligible.some((s) => s.index === prev) ? prev : active))
+    }).catch(() => {
+      if (!cancelled) {
+        setServerOptions([])
+        setActiveServerIdx(null)
+        setTargetServer(null)
+      }
+    })
+    return () => { cancelled = true }
+  }, [open])
+
+  // 切换目标服务器时读取它自己的会话：默认下载目录与能力（如 qB 不支持带宽优先级）
+  // 都按目标服务器来，避免把活动连接的路径与选项套用到另一台
+  useEffect(() => {
+    if (!open) return
+    if (selectedServer == null || selectedServer === activeServerIdx) {
+      setTargetCaps(null)
+      if (!dirEditedRef.current) setDownloadDir(session?.downloadDir || dirHistory[0] || '')
+      return
+    }
+    let cancelled = false
+    setTargetCaps(null)
+    // 目标服务器的默认目录回来前先清空，避免误用上一台的路径
+    if (!dirEditedRef.current) setDownloadDir('')
+    sessionApi.getAt(selectedServer).then((res) => {
+      if (cancelled) return
+      setTargetCaps(res.session?.caps ?? null)
+      if (!dirEditedRef.current) setDownloadDir(res.session?.downloadDir || dirHistory[0] || '')
+    }).catch(() => {})
+    return () => { cancelled = true }
+    // 只在打开或切换目标服务器时同步默认目录，避免其它会话刷新冲掉用户输入
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, selectedServer, activeServerIdx])
 
   // 解析选中的 .torrent 文件（预览文件名/大小/文件数/Tracker）
   useEffect(() => {
@@ -243,6 +302,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
               files[i], downloadDir || undefined, paused, labels, priority, verify,
               allSelected ? undefined : wanted,
               allSelected ? undefined : unwanted,
+              selectedServer,
             )
             results[i] = true
             ok++
@@ -256,7 +316,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
         const failedPaths: string[] = []
         for (const p of torrentPaths) {
           try {
-            await torrentApi.addByPath(p, downloadDir || undefined, paused, labels, priority, verify)
+            await torrentApi.addByPath(p, downloadDir || undefined, paused, labels, priority, verify, selectedServer)
             ok++
           } catch {
             fail++
@@ -267,8 +327,8 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
       } else if (urls.length > 1) {
         // 批量接口逐条尝试并返回失败明细，一次调用即可拿到成败结果。
         // 不要在此失败后逐条重试：后端可能已成功添加了前几条，重试会插入重复种子
-        const res = await torrentApi.addUrls(urls, downloadDir || undefined, paused, labels, priority, verify)
-        ok += res?.ids?.length ?? 0
+        const res = await torrentApi.addUrls(urls, downloadDir || undefined, paused, labels, priority, verify, selectedServer)
+        ok += (res?.ids?.length ?? 0) + (res?.pending ?? 0)
         fail += res?.failed?.length ?? 0
         firstError = res.failed?.[0]?.error ?? ''
         if (res.failed?.length) {
@@ -279,7 +339,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
       } else {
         for (const u of urls) {
           try {
-            await torrentApi.addUrl(u, downloadDir || undefined, paused, labels, priority, verify)
+            await torrentApi.addUrl(u, downloadDir || undefined, paused, labels, priority, verify, selectedServer)
             ok++
           } catch (e) {
             fail++
@@ -317,6 +377,30 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
         </DialogHeader>
 
         <div className="-mr-1 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
+          {serverOptions.length > 1 && targetServer != null && (
+            <div className="flex items-center gap-2">
+              <span className="text-body text-gray-600 dark:text-gray-300 shrink-0">{t('addTorrent.targetServer')}</span>
+              <Select
+                value={String(targetServer)}
+                onValueChange={(v) => {
+                  // 用户主动换服务器：允许重新套用新服务器的默认目录
+                  dirEditedRef.current = false
+                  setTargetServer(Number(v))
+                }}
+              >
+                <SelectTrigger className="h-9 text-footnote flex-1 min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="glass-panel-solid">
+                  {serverOptions.map((s) => (
+                    <SelectItem key={s.index} value={String(s.index ?? 0)}>
+                      {`${s.name || `${t('session.multiServer.server')} ${(s.index ?? 0) + 1}`}${s.index === activeServerIdx ? ` · ${t('session.targetCurrent')}` : ''}`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <Tabs value={tab} onValueChange={(k) => setTab(k as 'file' | 'url')}>
             <TabsList className="grid grid-cols-2 w-full">
               <TabsTrigger value="file">{t('addTorrent.fileTab')} ({files.length})</TabsTrigger>
@@ -510,7 +594,10 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
               <Input
                 placeholder={t('addTorrent.downloadDir')}
                 value={downloadDir}
-                onChange={(e) => setDownloadDir(e.target.value)}
+                onChange={(e) => {
+                  dirEditedRef.current = true
+                  setDownloadDir(e.target.value)
+                }}
                 list="tm-dir-history"
                 className="flex-1 min-w-0"
               />
@@ -522,7 +609,10 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
                   className="shrink-0"
                   onClick={async () => {
                     const p = await pickFolder()
-                    if (p) setDownloadDir(p)
+                    if (p) {
+                      dirEditedRef.current = true
+                      setDownloadDir(p)
+                    }
                   }}
                 >
                   <FolderOpen className="w-4 h-4 mr-1.5" />

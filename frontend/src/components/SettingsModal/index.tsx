@@ -6,6 +6,7 @@ import {
   Info,
   Palette,
   Plug,
+  Plus,
   Server,
   SlidersHorizontal,
   Workflow,
@@ -726,6 +727,29 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
     } finally {
       setSwitching(false)
     }
+  }
+
+  // 顶部目标标签双击：把活动连接切到这台服务器，并重读该标签的会话/活动状态
+  const switchTargetServer = async (x: SettingsTarget) => {
+    const idx = x.index
+    if (idx == null) return
+    setTargetKey(x.key)
+    if (idx === currentServerIndex) return
+    await switchToServer(idx)
+    // 无论切换是否完全成功都回读：失败原因/失配状态要反映在标签下
+    await loadTargetSession(idx)
+  }
+
+  // 顶部「添加服务器」：与多服务器管理里的新增同一个保存通道，
+  // 新增后直接落到多服务器管理节，方便继续填名称与地址
+  const addServerFromTabs = () => {
+    const idx = serversRef.current.length
+    saveServers([
+      ...serversRef.current,
+      { name: '', type: 'transmission', url: defaultUrlFor('transmission'), user: '', pass: '', hasPass: false, enabled: true },
+    ])
+    setTargetKey(`srv-${idx}`)
+    setPane('multiServer')
   }
 
   const connectionPane = (
@@ -1491,7 +1515,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
           </div>
 
           {/* 设置目标标签：同时连接多台时一台一个标签，各读各写各的设置 */}
-          {targets.length > 1 && target && (
+          {serversLoaded && target && (
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t('session.targetTitle')}>
                 {targets.map((x) => (
@@ -1500,7 +1524,9 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
                     type="button"
                     role="tab"
                     aria-selected={x.key === target.key}
+                    title={x.index != null ? t('session.targetDoubleClickHint') : undefined}
                     onClick={() => setTargetKey(x.key)}
+                    onDoubleClick={() => void switchTargetServer(x)}
                     className={cn(
                       'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-footnote transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                       x.key === target.key
@@ -1512,6 +1538,16 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
                     <span className="text-caption1 opacity-70">{downloaderMeta(x.kind).short}</span>
                   </button>
                 ))}
+                <button
+                  type="button"
+                  title={t('session.multiServer.addServer')}
+                  aria-label={t('session.multiServer.addServer')}
+                  onClick={addServerFromTabs}
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-dashed border-gray-300 px-2.5 text-footnote text-gray-500 transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring dark:border-gray-600 dark:text-gray-400"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t('session.multiServer.addServer')}</span>
+                </button>
               </div>
               {!targetActive && (
                 <p className="text-caption1 text-amber-600 dark:text-amber-400">{t('session.targetNotActive')}</p>

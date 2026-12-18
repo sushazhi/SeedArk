@@ -270,7 +270,7 @@ dev/
 
 单独运行：`cd backend && go run ./cmd/trmock`（`127.0.0.1:9092`，`-h` 查看 `-seed` / `-tick` / `-static` 等选项）。
 
-qBittorrent 同样有对应的 mock（`backend/cmd/qbmock`），对齐 qBittorrent 5.2.3 / Web API v2.15.1（API Key 认证、CSRF 校验、`torrents/add` 的 JSON 响应等），并支持 `-compat 4.x` 模拟旧版本以验证驱动回退：
+qBittorrent 同样有对应的 mock（`backend/cmd/qbmock`），对齐 qBittorrent 5.3.1 / Web API v2.16.2（API Key 认证、CSRF 校验、`torrents/add` 的 JSON 响应等），并支持 `-compat 4.x` 模拟旧版本以验证驱动回退：
 
 ```bash
 cd backend && go run ./cmd/qbmock   # 127.0.0.1:8080，-h 查看 -user / -pass / -api-key / -compat 选项
@@ -555,7 +555,7 @@ seedark/
 │   ├── cmd/
 │   │   ├── server/                   # 入口（解析平台 + 组装服务）
 │   │   ├── trmock/                   # Transmission RPC 开发用 mock
-│   │   └── qbmock/                   # qBittorrent WebAPI 开发用 mock（5.2.3 / 4.x 兼容模式）
+│   │   └── qbmock/                   # qBittorrent WebAPI 开发用 mock（5.3.1 / 4.x 兼容模式）
 │   ├── internal/
 │   │   ├── api/                      # REST API + WebSocket Hub（宿主无关，含 GeoIP）
 │   │   ├── config/                   # 配置加载（环境变量/.env/config.yaml + 界面回写）

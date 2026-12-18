@@ -212,6 +212,7 @@ export default {
   },
   addTorrent: {
     title: 'Add Torrent',
+    targetServer: 'Add to server',
     dropHint: 'Click or drop a .torrent file here',
     pickFromNas: 'Add from NAS',
     urlTab: 'Magnet / URL',
@@ -534,6 +535,7 @@ export default {
     // Settings target tabs + driver-described panel (qBittorrent settings)
     targetTitle: 'Settings target',
     targetCurrent: 'Current connection',
+    targetDoubleClickHint: 'Double-click to switch the active server to this one',
     targetNotActive: 'You are editing a server that is not the active one: changes apply to this server only',
     targetConnHint: 'Address, credentials and poll interval belong to the active connection; edit this server in "Multi-server" below',
     qbUnavailable: 'Cannot read settings from this server: make sure it is enabled and reachable',

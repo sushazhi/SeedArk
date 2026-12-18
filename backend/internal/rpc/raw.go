@@ -100,9 +100,11 @@ func (c *Client) SetTorrentRawFields(ctx context.Context, ids []int64, fields ma
 	return err
 }
 
-// GetTorrentRawFields 读取库未实现的种子字段（sequentialDownload / groups）
+// GetTorrentRawFields 读取库未实现的种子字段。
+// 字段名按 Transmission 4.1.x 协议：sequential_download 仅 4.1+ 支持，
+// 旧版本会忽略未知字段；group 为单个组名字符串（每个种子仅归属一个带宽组）。
 func (c *Client) GetTorrentRawFields(ctx context.Context, ids []int64) (map[int64]map[string]any, error) {
-	args := map[string]any{"fields": []string{"id", "sequentialDownload", "groups"}}
+	args := map[string]any{"fields": []string{"id", "sequential_download", "group"}}
 	if len(ids) > 0 {
 		idsAny := make([]any, len(ids))
 		for i, id := range ids {
@@ -174,16 +176,18 @@ func (c *Client) SystemCommand(ctx context.Context, action string) error {
 	}
 }
 
-// GetSessionGroups 获取带宽组列表（Transmission 4.x group-get）
+// GetSessionGroups 获取带宽组列表（Transmission 4.x group-get）。
+// 返回体使用真实协议键名：数组键为 group，限速/继承开关为连字符旧键，
+// 继承会话限速的键为 honorsSessionLimits（不是 honor-session-limits）。
 func (c *Client) GetSessionGroups(ctx context.Context) ([]models.BandwidthGroup, error) {
 	out, err := c.RawCall(ctx, "group-get", map[string]any{
 		"fields": []string{"name", "speed-limit-down", "speed-limit-up",
-			"speed-limit-down-enabled", "speed-limit-up-enabled", "honor-session-limits"},
+			"speed-limit-down-enabled", "speed-limit-up-enabled", "honorsSessionLimits"},
 	})
 	if err != nil {
 		return nil, err
 	}
-	arr, _ := out["groups"].([]any)
+	arr, _ := out["group"].([]any)
 	groups := make([]models.BandwidthGroup, 0, len(arr))
 	for _, item := range arr {
 		m, ok := item.(map[string]any)
@@ -206,7 +210,7 @@ func (c *Client) GetSessionGroups(ctx context.Context) ([]models.BandwidthGroup,
 		if v, ok := m["speed-limit-up-enabled"].(bool); ok {
 			g.UpEnabled = v
 		}
-		if v, ok := m["honor-session-limits"].(bool); ok {
+		if v, ok := m["honorsSessionLimits"].(bool); ok {
 			g.HonorsSessionLimits = v
 		}
 		if g.Name == "" {
@@ -219,7 +223,7 @@ func (c *Client) GetSessionGroups(ctx context.Context) ([]models.BandwidthGroup,
 
 // SetSessionGroup 创建或更新带宽组（Transmission 4.x group-set）。
 // fields 仅允许 speed-limit-down / speed-limit-up / speed-limit-down-enabled /
-// speed-limit-up-enabled / honor-session-limits，其余键拒绝。
+// speed-limit-up-enabled / honorsSessionLimits，其余键拒绝。
 func (c *Client) SetSessionGroup(ctx context.Context, name string, fields map[string]any) error {
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("带宽组名不能为空")
@@ -229,7 +233,7 @@ func (c *Client) SetSessionGroup(ctx context.Context, name string, fields map[st
 		"speed-limit-up":           true,
 		"speed-limit-down-enabled": true,
 		"speed-limit-up-enabled":   true,
-		"honor-session-limits":     true,
+		"honorsSessionLimits":      true,
 	}
 	args := map[string]any{"name": strings.TrimSpace(name)}
 	for k, v := range fields {

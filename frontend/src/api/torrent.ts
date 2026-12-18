@@ -9,8 +9,9 @@ export const torrentApi = {
   sites: () => request<Record<number, string[]>>(client.get('/torrents/sites')),
   // 获取种子详情（含文件/Peers/Trackers）
   detail: (id: number) => request<Torrent>(client.get(`/torrents/${id}`)),
-  // 添加种子（文件；filesWanted/filesUnwanted 为文件索引，不传=全部下载）
-  addFile: (file: File, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, filesWanted?: number[], filesUnwanted?: number[]) => {
+  // 添加种子（文件；filesWanted/filesUnwanted 为文件索引，不传=全部下载）。
+  // serverIndex 指定目标服务器（多服务器时用），不传落到当前活动连接
+  addFile: (file: File, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, filesWanted?: number[], filesUnwanted?: number[], serverIndex?: number) => {
     const form = new FormData()
     form.append('file', file)
     if (downloadDir) form.append('downloadDir', downloadDir)
@@ -20,19 +21,20 @@ export const torrentApi = {
     if (priority != null) form.append('bandwidthPriority', String(priority))
     if (filesWanted?.length) form.append('filesWanted', JSON.stringify(filesWanted))
     if (filesUnwanted?.length) form.append('filesUnwanted', JSON.stringify(filesUnwanted))
+    if (serverIndex != null) form.append('serverIndex', String(serverIndex))
     return request<{ id: number }>(client.post('/torrents/add', form))
   },
-  // 添加种子（URL/磁力链接）
-  addUrl: (url: string, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false) =>
-    request<{ id: number }>(client.post('/torrents/add', { url, downloadDir, paused, verify, labels, bandwidthPriority: priority })),
+  // 添加种子（URL/磁力链接）。HTTP 链接可能返回 pending=true（已提交，种子稍后出现在列表）
+  addUrl: (url: string, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, serverIndex?: number) =>
+    request<{ id: number; pending?: boolean }>(client.post('/torrents/add', { url, downloadDir, paused, verify, labels, bandwidthPriority: priority, serverIndex })),
   // 添加种子（NAS 路径，飞牛文件选择器选中）
-  addByPath: (path: string, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false) =>
-    request<{ id: number }>(client.post('/torrents/add', { path, downloadDir, paused, verify, labels, bandwidthPriority: priority })),
+  addByPath: (path: string, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, serverIndex?: number) =>
+    request<{ id: number }>(client.post('/torrents/add', { path, downloadDir, paused, verify, labels, bandwidthPriority: priority, serverIndex })),
   // 批量添加多个URL/磁力链接。后端逐条尝试：失败的链接连同原因放在 failed 里返回，
   // 已成功的 id 照常返回，前端无需重试（重试会造成重复添加）
-  addUrls: (urls: string[], downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false) =>
-    request<{ ids: number[]; failed?: { url: string; error: string }[] }>(
-      client.post('/torrents/add-batch', { urls, downloadDir, paused, verify, labels, bandwidthPriority: priority }),
+  addUrls: (urls: string[], downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, serverIndex?: number) =>
+    request<{ ids: number[]; pending?: number; failed?: { url: string; error: string }[] }>(
+      client.post('/torrents/add-batch', { urls, downloadDir, paused, verify, labels, bandwidthPriority: priority, serverIndex }),
     ),
   // 启动/强制启动/暂停/校验/重新宣告
   start: (id: number) => request(client.post(`/torrents/${id}/start`)),

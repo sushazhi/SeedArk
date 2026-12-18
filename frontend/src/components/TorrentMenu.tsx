@@ -778,9 +778,7 @@ export function EditModals({ target, onClose }: { target: EditTarget | null; onC
                         <button
                           key={g}
                           type="button"
-                          onClick={() =>
-                            setTorrentGroups((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]))
-                          }
+                          onClick={() => setTorrentGroups((prev) => (prev.includes(g) ? [] : [g]))}
                           className={cn(
                             'px-2 py-0.5 text-footnote rounded-full border transition-colors',
                             active

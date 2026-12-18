@@ -146,6 +146,16 @@ func (s *Server) dispatch(method string, args map[string]any) (map[string]any, s
 	case "free-space":
 		p, _ := args["path"].(string)
 		return freeSpaceWire(p), ""
+	case "group-get":
+		name, _ := args["name"].(string)
+		return map[string]any{"group": s.store.GroupsWire(name)}, ""
+	case "group-set":
+		name, _ := args["name"].(string)
+		if strings.TrimSpace(name) == "" {
+			return nil, "No group name given"
+		}
+		s.store.SetGroup(name, args)
+		return map[string]any{}, ""
 	case "port-test":
 		return map[string]any{"port-is-open": true}, ""
 	case "blocklist-update":

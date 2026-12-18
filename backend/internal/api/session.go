@@ -30,7 +30,7 @@ func (h *Handler) getSession(c *gin.Context) {
 		caps := h.rpc.Capabilities()
 		sess.Caps = &caps
 		// 未提供自述的驱动（Transmission）留空，界面回退到通用会话表单
-		if schema := h.rpc.SettingsSchema(); len(schema) > 0 {
+		if schema := h.rpc.SettingsSchema(c.Request.Context()); len(schema) > 0 {
 			sess.Schema = schema
 		}
 	}
@@ -439,7 +439,7 @@ func (h *Handler) getServerSession(c *gin.Context) {
 		sess.Type = b.Kind().String()
 		caps := b.Capabilities()
 		sess.Caps = &caps
-		if schema := b.SettingsSchema(); len(schema) > 0 {
+		if schema := b.SettingsSchema(c.Request.Context()); len(schema) > 0 {
 			sess.Schema = schema
 		}
 	}

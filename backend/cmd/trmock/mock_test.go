@@ -206,15 +206,51 @@ func TestSequentialDownloadRoundTrip(t *testing.T) {
 	id := int64(args["torrents"].([]any)[0].(map[string]any)["id"].(float64))
 
 	call(t, s, "torrent-set", map[string]any{
-		"ids": []any{float64(id)}, "sequentialDownload": true,
+		"ids": []any{float64(id)}, "sequential_download": true,
 	}, 2)
 
 	got := call(t, s, "torrent-get", map[string]any{
-		"fields": []any{"id", "sequentialDownload"}, "ids": []any{float64(id)},
+		"fields": []any{"id", "sequential_download"}, "ids": []any{float64(id)},
 	}, 3)
 	first := got["torrents"].([]any)[0].(map[string]any)
-	if v, ok := first["sequentialDownload"].(bool); !ok || !v {
-		t.Fatalf("sequentialDownload 未生效: %v", first["sequentialDownload"])
+	if v, ok := first["sequential_download"].(bool); !ok || !v {
+		t.Fatalf("sequential_download 未生效: %v", first["sequential_download"])
+	}
+}
+
+func TestGroupRoundTrip(t *testing.T) {
+	s := newTestServer(t)
+	// group-set 使用真实 4.1.5 旧协议键名
+	call(t, s, "group-set", map[string]any{
+		"name":                     "slow",
+		"speed-limit-down":         100,
+		"speed-limit-up":           50,
+		"speed-limit-down-enabled": true,
+		"speed-limit-up-enabled":   true,
+		"honorsSessionLimits":      false,
+	}, 1)
+
+	got := call(t, s, "group-get", nil, 2)
+	arr, ok := got["group"].([]any)
+	if !ok || len(arr) != 1 {
+		t.Fatalf("group-get 应返回 group 数组且含 1 组: %v", got)
+	}
+	g := arr[0].(map[string]any)
+	if g["name"] != "slow" || g["speed-limit-down"].(float64) != 100 ||
+		g["speed-limit-up"].(float64) != 50 || g["honorsSessionLimits"].(bool) {
+		t.Fatalf("group-get 字段异常: %v", g)
+	}
+
+	// 种子归属单个组名字符串
+	args := call(t, s, "torrent-get", map[string]any{"fields": []any{"id"}}, 3)
+	id := int64(args["torrents"].([]any)[0].(map[string]any)["id"].(float64))
+	call(t, s, "torrent-set", map[string]any{"ids": []any{float64(id)}, "group": "slow"}, 4)
+	after := call(t, s, "torrent-get", map[string]any{
+		"fields": []any{"id", "group"}, "ids": []any{float64(id)},
+	}, 5)
+	first := after["torrents"].([]any)[0].(map[string]any)
+	if first["group"] != "slow" {
+		t.Fatalf("种子 group 未生效: %v", first["group"])
 	}
 }
 

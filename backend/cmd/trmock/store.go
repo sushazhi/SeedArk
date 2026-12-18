@@ -119,6 +119,7 @@ type mockTorrent struct {
 	Comment             string
 	PeerLimit           int64
 	Sequential          bool
+	Group               string
 	SeedIdleLimit       int64 // 分钟
 	SeedIdleMode        int64
 	SeedRatioLimit      float64
@@ -181,6 +182,16 @@ type mockSession struct {
 	Extra map[string]any
 }
 
+// mockBandwidthGroup 带宽组（Transmission 4.x group-get / group-set）。
+type mockBandwidthGroup struct {
+	Name                string
+	DownKB              int64
+	UpKB                int64
+	DownEnabled         bool
+	UpEnabled           bool
+	HonorsSessionLimits bool
+}
+
 type statsDetails struct {
 	DownloadedBytes int64
 	UploadedBytes   int64
@@ -193,6 +204,7 @@ type statsDetails struct {
 type Store struct {
 	mu         sync.Mutex
 	torrents   []*mockTorrent
+	groups     map[string]*mockBandwidthGroup
 	nextID     int64
 	session    mockSession
 	cumulative statsDetails
@@ -205,6 +217,7 @@ type Store struct {
 func NewStore(seedCount int) *Store {
 	s := &Store{
 		nextID:    1,
+		groups:    map[string]*mockBandwidthGroup{},
 		rng:       rand.New(rand.NewSource(time.Now().UnixNano())),
 		startedAt: time.Now(),
 	}
@@ -538,8 +551,11 @@ func (s *Store) Set(ids []int64, fields map[string]any) {
 		if v, ok := boolField(fields, "honorsSessionLimits"); ok {
 			t.HonorsSessionLimits = v
 		}
-		if v, ok := boolField(fields, "sequentialDownload"); ok {
+		if v, ok := boolField(fields, "sequential_download"); ok {
 			t.Sequential = v
+		}
+		if v, ok := strField(fields, "group"); ok {
+			t.Group = v
 		}
 		if v, ok := numField(fields, "peer-limit"); ok {
 			t.PeerLimit = v
@@ -557,6 +573,7 @@ func (s *Store) Set(ids []int64, fields map[string]any) {
 	}
 }
 
+// SetLocation 移动种子下载位置
 func (s *Store) SetLocation(ids []int64, location string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -690,6 +707,59 @@ func (s *Store) SetSession(fields map[string]any) {
 			continue
 		}
 		s.session.Extra[k] = v
+	}
+}
+
+// GroupsWire 返回 group-get 的 wire 列表（真实 4.1.5 键：group 数组 +
+// honorsSessionLimits / speed-limit-* 旧协议键）。
+func (s *Store) GroupsWire(name string) []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := make([]string, 0, len(s.groups))
+	for n := range s.groups {
+		if name == "" || name == n {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	out := make([]map[string]any, 0, len(names))
+	for _, n := range names {
+		g := s.groups[n]
+		out = append(out, map[string]any{
+			"name":                     g.Name,
+			"speed-limit-down":         g.DownKB,
+			"speed-limit-up":           g.UpKB,
+			"speed-limit-down-enabled": g.DownEnabled,
+			"speed-limit-up-enabled":   g.UpEnabled,
+			"honorsSessionLimits":      g.HonorsSessionLimits,
+		})
+	}
+	return out
+}
+
+// SetGroup 创建或更新带宽组；未传字段保持原值（新建组默认继承会话限速）。
+func (s *Store) SetGroup(name string, fields map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, ok := s.groups[name]
+	if !ok {
+		g = &mockBandwidthGroup{Name: name, HonorsSessionLimits: true}
+		s.groups[name] = g
+	}
+	if v, ok := numField(fields, "speed-limit-down"); ok {
+		g.DownKB = v
+	}
+	if v, ok := numField(fields, "speed-limit-up"); ok {
+		g.UpKB = v
+	}
+	if v, ok := boolField(fields, "speed-limit-down-enabled"); ok {
+		g.DownEnabled = v
+	}
+	if v, ok := boolField(fields, "speed-limit-up-enabled"); ok {
+		g.UpEnabled = v
+	}
+	if v, ok := boolField(fields, "honorsSessionLimits"); ok {
+		g.HonorsSessionLimits = v
 	}
 }
 

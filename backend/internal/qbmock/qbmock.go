@@ -1,11 +1,13 @@
 // Package qbmock 提供一个内存态的 qBittorrent WebAPI 模拟服务器，
-// 对齐 qBittorrent 5.2.3（Web API v2.15.1）：
+// 对齐 qBittorrent 5.3.1（Web API v2.16.2）：
 //   - API Key 认证（qbt_ 前缀，Authorization: Bearer；auth 端点拒绝 Bearer）
 //   - cookie 认证（POST /api/v2/auth/login 下发 SID；失败回 "Fails."）
 //   - CSRF 校验（POST 必须带与 Host 一致的 Referer/Origin，与 4.4+ 行为一致）
 //   - torrents/add 返回 {"added_torrent_ids":[...],"success_count":..}（5.2+ JSON 响应）
 //   - torrents/start|stop（5.0+）与 pause/resume/setForceStart（4.x 起）
-//   - setTags（5.1+）、toggleSequentialDownload、filePrio、setShareLimits 等
+//   - setTags（5.1+）、toggleSequentialDownload、filePrio 等
+//   - setShareLimits 按 5.3.x 校验必填参数（含 shareLimitAction / shareLimitsMode），
+//     与真实服务端一致，缺少参数时返回 400
 //
 // 数据与动态行为对齐 cmd/trmock：真实名称/站点池的种子样本、覆盖全部状态、
 // Step() 周期推进速率抖动/进度增长/完成转做种/校验恢复/磁力元数据到达，
@@ -36,14 +38,39 @@ import (
 	mrand "math/rand"
 )
 
+// pendingHTTPAdd 正在等待种子文件下载完成的 HTTP 添加项
+type pendingHTTPAdd struct {
+	torrent   *torrent
+	pollsLeft int // 还需经过几次 torrents/info 刷新才进入列表
+}
+
+// promotePendingHTTPLocked 推进挂起项；需持有 s.mu。
+func (s *Server) promotePendingHTTPLocked() {
+	if len(s.pendingHTTP) == 0 {
+		return
+	}
+	kept := s.pendingHTTP[:0]
+	for _, p := range s.pendingHTTP {
+		if p.pollsLeft > 0 {
+			p.pollsLeft--
+			kept = append(kept, p)
+			continue
+		}
+		if _, exists := s.torrents[p.torrent.Hash]; !exists {
+			s.torrents[p.torrent.Hash] = p.torrent
+		}
+	}
+	s.pendingHTTP = kept
+}
+
 // Options qbmock 配置
 type Options struct {
 	User    string // 空 = 不校验用户名
 	Pass    string // 空 = 不校验密码
 	APIKey  string // qbt_ 开头共 32 位；空 = 生成一个
 	Compat  string // "5.x"（默认）| "4.x"（隐藏 5.x 专属端点）
-	Version string // app/version 回显，默认 v5.2.3
-	WebAPI  string // webapiVersion 回显，默认 2.15.1
+	Version string // app/version 回显，默认 v5.3.1
+	WebAPI  string // webapiVersion 回显，默认 2.16.2
 	Seed    int    // 初始种子数量，默认 6
 }
 
@@ -112,6 +139,8 @@ type torrent struct {
 	RatioLimit               float64 // max_ratio，-2 = 全局 / -1 = 不限
 	SeedingTimeLimit         int64
 	InactiveSeedingTimeLimit int64
+	ShareLimitAction         string // Default / Stop / Remove / RemoveWithContent / EnableSuperSeeding
+	ShareLimitsMode          string // Default / MatchAny / MatchAll（5.3+）
 	Files                    []file
 	Trackers                 []tracker
 	Peers                    map[string]peer
@@ -149,10 +178,10 @@ type tracker struct {
 	Msg           string
 }
 
-// Version 返回模拟的 qBittorrent 版本（如 v5.2.3）
+// Version 返回模拟的 qBittorrent 版本（如 v5.3.1）
 func (s *Server) Version() string { return s.opts.Version }
 
-// WebAPIVersion 返回模拟的 WebAPI 版本（如 2.15.1）
+// WebAPIVersion 返回模拟的 WebAPI 版本（如 2.16.2）
 func (s *Server) WebAPIVersion() string { return s.opts.WebAPI }
 
 // APIKey 返回生效的 API Key（空 = 未启用）
@@ -168,6 +197,9 @@ type Server struct {
 	prefs    map[string]any
 	cats     map[string]string // 分类名 → 保存路径
 	sid      string
+	// 5.2 对 HTTP .torrent 链接异步下载种子文件：先挂起，经过若干次
+	// torrents/info 刷新后才出现在列表里（复现 pending_count 的真实行为）
+	pendingHTTP []*pendingHTTPAdd
 
 	// 统计（Step 累积；基线值模拟「开机以来」）
 	sessionDL, sessionUL int64
@@ -185,14 +217,14 @@ func New(opts Options) *Server {
 		if opts.Compat == "4.x" {
 			opts.Version = "v4.6.7"
 		} else {
-			opts.Version = "v5.2.3"
+			opts.Version = "v5.3.1"
 		}
 	}
 	if opts.WebAPI == "" {
 		if opts.Compat == "4.x" {
 			opts.WebAPI = "2.11.2"
 		} else {
-			opts.WebAPI = "2.15.1"
+			opts.WebAPI = "2.16.2"
 		}
 	}
 	// 调用方未显式提供任何凭据（含 API Key）时视为匿名模式，
@@ -215,7 +247,7 @@ func New(opts Options) *Server {
 		// 基线累计量：与旧版 mock 常量一致，保证 e2e 断言（200GiB）不漂移
 		alltimeDL: 200 * 1024 * 1024 * 1024,
 		alltimeUL: 80 * 1024 * 1024 * 1024,
-		prefs:     defaultPrefs(opts.APIKey),
+		prefs:     defaultPrefs(opts.APIKey, opts.Compat == "4.x"),
 	}
 	s.seedTorrents(n)
 	return s
@@ -416,7 +448,7 @@ func (s *Server) handleSetPreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	for k, v := range patch {
-		if knownPrefKeys()[k] {
+		if knownPrefKeys(s.opts.Compat == "4.x")[k] {
 			s.prefs[k] = v
 		}
 	}
@@ -494,6 +526,7 @@ func (s *Server) handleTorrentsInfo(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.promotePendingHTTPLocked()
 	list := make([]*torrent, 0, len(s.torrents))
 	for _, t := range s.torrents {
 		if len(want) > 0 && !want[strings.ToLower(t.Hash)] {
@@ -541,13 +574,13 @@ func matchFilter(filter string, t *torrent) bool {
 	return true
 }
 
-// torrentInfo 组装 torrents/info 单条记录（WebAPI 2.15 字段名）。需持有 s.mu。
+// torrentInfo 组装 torrents/info 单条记录（WebAPI 2.16 字段名）。需持有 s.mu。
 func (s *Server) torrentInfo(t *torrent) map[string]any {
 	amountLeft := t.Size - int64(float64(t.Size)*t.Progress)
 	if amountLeft < 0 {
 		amountLeft = 0
 	}
-	return map[string]any{
+	info := map[string]any{
 		"hash":                        t.Hash,
 		"infohash_v1":                 t.InfohashV1,
 		"infohash_v2":                 "",
@@ -604,6 +637,19 @@ func (s *Server) torrentInfo(t *torrent) map[string]any {
 		"trackers_count":              int64(len(t.Trackers)),
 		"tracker":                     primaryTrackerURL(t),
 	}
+	if s.opts.Compat != "4.x" {
+		action := t.ShareLimitAction
+		if action == "" {
+			action = "Default"
+		}
+		mode := t.ShareLimitsMode
+		if mode == "" {
+			mode = "Default"
+		}
+		info["share_limit_action"] = action
+		info["share_limits_mode"] = mode
+	}
+	return info
 }
 
 // primaryTrackerInfo 取首个非 DHT tracker 的 URL（qBittorrent 的 tracker 字段语义）
@@ -896,6 +942,18 @@ func (s *Server) handleHashAction(w http.ResponseWriter, r *http.Request, action
 			t.ULLimit = limit
 		}
 	case "setShareLimits":
+		// 与官方 requireParams 对齐：4.6 起必填 inactiveSeedingTimeLimit，
+		// 5.2 起必填 shareLimitAction，5.3 起必填 shareLimitsMode（API 2.16.2）。
+		required := []string{"ratioLimit", "seedingTimeLimit", "inactiveSeedingTimeLimit"}
+		if s.opts.Compat != "4.x" {
+			required = append(required, "shareLimitAction", "shareLimitsMode")
+		}
+		for _, key := range required {
+			if _, ok := r.Form[key]; !ok {
+				http.Error(w, "Missing required parameters: "+key, http.StatusBadRequest)
+				return
+			}
+		}
 		ratio := parseLimitF(r.Form.Get("ratioLimit"), -2)
 		seeding := parseLimit(r.Form.Get("seedingTimeLimit"))
 		if seeding == 0 {
@@ -905,10 +963,22 @@ func (s *Server) handleHashAction(w http.ResponseWriter, r *http.Request, action
 		if inactive == 0 {
 			inactive = -2
 		}
+		action := r.Form.Get("shareLimitAction")
+		if action == "" {
+			action = "Default"
+		}
+		mode := r.Form.Get("shareLimitsMode")
+		if mode == "" {
+			mode = "Default"
+		}
 		for _, t := range list {
 			t.RatioLimit = ratio
 			t.SeedingTimeLimit = seeding
 			t.InactiveSeedingTimeLimit = inactive
+			if s.opts.Compat != "4.x" {
+				t.ShareLimitAction = action
+				t.ShareLimitsMode = mode
+			}
 		}
 	case "filePrio":
 		prio, _ := strconv.ParseInt(r.Form.Get("priority"), 10, 64)
@@ -1132,9 +1202,10 @@ func (s *Server) handleAdd(w http.ResponseWriter, r *http.Request) {
 	category := form.Get("category")
 
 	added := []string{}
+	pending := 0
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !paused && prefBool(s.prefs, "start_paused_enabled") {
+	if !paused && (prefBool(s.prefs, "add_stopped_enabled") || prefBool(s.prefs, "start_paused_enabled")) {
 		paused = true
 	}
 	if savePath == "" && category != "" {
@@ -1165,10 +1236,19 @@ func (s *Server) handleAdd(w http.ResponseWriter, r *http.Request) {
 				// 磁力先停留在 metaDL（拿不到元数据前没有文件信息），
 				// 由 Step 模拟几秒后元数据到达转入下载
 				s.torrents[hash] = s.newMagnetTorrent(hash, name, paused, savePath, tags, category)
+				added = append(added, hash)
+			} else if s.opts.Compat != "4.x" {
+				// 5.2 的 HTTP .torrent 链接是异步下载种子文件：响应只报
+				// pending_count，不返回 added_torrent_ids，种子随后才出现在列表
+				s.pendingHTTP = append(s.pendingHTTP, &pendingHTTPAdd{
+					torrent:   s.newAddedTorrent(hash, name, paused, savePath, tags, category),
+					pollsLeft: 1,
+				})
+				pending++
 			} else {
 				s.torrents[hash] = s.newAddedTorrent(hash, name, paused, savePath, tags, category)
+				added = append(added, hash)
 			}
-			added = append(added, hash)
 		}
 	}
 	// .torrent 文件（mock 不解析 bencode，用文件内容哈希定位）
@@ -1191,13 +1271,13 @@ func (s *Server) handleAdd(w http.ResponseWriter, r *http.Request) {
 		resp := map[string]any{
 			"added_torrent_ids": added,
 			"success_count":     len(added),
-			"pending_count":     0,
+			"pending_count":     pending,
 			"failure_count":     0,
 		}
 		writeJSON(w, resp)
 		return
 	}
-	if len(added) == 0 {
+	if len(added) == 0 && pending == 0 {
 		_, _ = io.WriteString(w, "Fails.")
 		return
 	}

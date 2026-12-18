@@ -41,12 +41,12 @@ type Client struct {
 
 // torrentListFlight 合并同一客户端上重叠的列表刷新请求。
 type torrentListFlight struct {
-	done  chan struct{}
-	list  []*Torrent
-	err   error
-	fetch func(context.Context) ([]*Torrent, error)
+	done    chan struct{}
+	list    []*Torrent
+	err     error
+	fetch   func(context.Context) ([]*Torrent, error)
 	force   bool
-	waiters int // 由 listMu 保护，记录正在等待该 flight 的调用数
+	waiters int                // 由 listMu 保护，记录正在等待该 flight 的调用数
 	next    *torrentListFlight // 当前刷新完成后需要执行的合并强制刷新
 }
 
@@ -131,7 +131,7 @@ func (c *Client) Capabilities() driver.Capabilities {
 // SettingsSchema Transmission 的设置界面沿用既有通用会话表单
 // （session-* 字段与界面一一对应且数量不多），不提供字段自述；
 // 返回 nil 即表示前端回退到通用表单。
-func (c *Client) SettingsSchema() []driver.SettingsSection { return nil }
+func (c *Client) SettingsSchema(context.Context) []driver.SettingsSection { return nil }
 
 // Ping 检测连接是否可用并返回版本信息
 func (c *Client) Ping(ctx context.Context) (version string, err error) {
@@ -293,19 +293,17 @@ func (c *Client) fetchTorrentList(ctx context.Context) ([]*Torrent, error) {
 	return mapped, nil
 }
 
-// applyRawTorrent 将 raw RPC 取回的库外字段合并进 Torrent
+// applyRawTorrent 将 raw RPC 取回的库外字段合并进 Torrent。
+// 注意 Transmission 4.1.x 的字段名是 sequential_download / group（单个组名），
+// 且新字段不在旧协议别名表里，响应会原样返回 snake_case。
 func applyRawTorrent(t *Torrent, m map[string]any) {
-	if v, ok := m["sequentialDownload"].(bool); ok {
+	if v, ok := m["sequential_download"].(bool); ok {
 		t.SequentialDownload = v
 	}
-	if arr, ok := m["groups"].([]any); ok {
-		groups := make([]string, 0, len(arr))
-		for _, g := range arr {
-			if s, ok := g.(string); ok {
-				groups = append(groups, s)
-			}
-		}
-		t.Groups = groups
+	if group, ok := m["group"].(string); ok && group != "" {
+		t.Groups = []string{group}
+	} else if ok {
+		t.Groups = []string{}
 	}
 }
 
@@ -391,6 +389,15 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 	}
 	t, err := c.tr.TorrentAdd(ctx, payload)
 	if err != nil {
+		// Transmission 自己拉取种子链接失败（代理/DNS/TLS/对端屏蔽等）时，
+		// 改由 SeedArk 代为下载 .torrent 内容，再以文件方式提交给下载器。
+		if isHTTPTorrentLink(link) && isFetchURLFailure(err) {
+			data, fetchErr := c.fetchHTTPTorrent(ctx, link)
+			if fetchErr != nil {
+				return 0, fmt.Errorf("%w；由面板代为下载种子也失败: %v", err, fetchErr)
+			}
+			return c.AddTorrentByFile(ctx, data, downloadDir, paused, labels, priority, nil, nil)
+		}
 		return 0, err
 	}
 	if t.ID == nil {
@@ -511,18 +518,33 @@ func (c *Client) SetTorrent(ctx context.Context, ids []int64, patch driver.Torre
 }
 
 // SetTorrentFlags 设置顺序下载 / 带宽组（Transmission RPC 库未封装，走 raw 通道）。
-// 两者都是 Transmission 4.x 才有的字段，旧版本返回 unrecognized，
-// 由调用方（API 层）按告警降级处理。
+// 协议字段名：sequential_download（4.1+ / rpc-version >= 18）与 group（4.x，单个组名）；
+// 旧版本不支持顺序下载时仅跳过该字段，由调用方按告警降级处理。
 func (c *Client) SetTorrentFlags(ctx context.Context, ids []int64, flags driver.TorrentFlagPatch) error {
 	if flags.Empty() {
 		return nil
 	}
 	raw := map[string]any{}
 	if flags.SequentialDownload != nil {
-		raw["sequentialDownload"] = *flags.SequentialDownload
+		supported, err := c.RPCVersionAtLeast(ctx, 18)
+		if err != nil {
+			slog.Warn("Transmission：无法确认顺序下载支持版本，跳过该字段", "err", err)
+		} else if supported {
+			raw["sequential_download"] = *flags.SequentialDownload
+		} else {
+			slog.Warn("Transmission：当前 RPC 版本不支持顺序下载，跳过该字段")
+		}
 	}
 	if flags.Groups != nil {
-		raw["groups"] = flags.Groups
+		// Transmission 每个种子只能归属一个带宽组；空列表表示移出当前组
+		group := ""
+		if len(flags.Groups) > 0 {
+			group = flags.Groups[0]
+		}
+		raw["group"] = group
+	}
+	if len(raw) == 0 {
+		return nil
 	}
 	return c.SetTorrentRawFields(ctx, ids, raw)
 }
@@ -707,9 +729,10 @@ func (c *Client) GetSession(ctx context.Context) (*Session, error) {
 
 // ---- 版本兼容层 ----
 //
-// Transmission 的 RPC 协议长期稳定（rpc-version 14~18 字段只增不改），
-// 这里仅提供最小适配设施，未来 Transmission 5.x / rpc-version 19+ 出现
-// 行为差异时按两种模式扩展：
+// Transmission 的旧版 RPC 协议长期稳定（rpc-version 14~19 字段只增不改），
+// 4.1.x（rpc-version 18/19）新增 JSON-RPC 2.0 与 snake_case 协议，旧协议仍受支持，
+// 但新增字段（如 sequential_download）没有旧协议别名，需按真实字段名直传。
+// 未来进一步差异按两种模式扩展：
 //
 //  1. 版本门卫：新字段/新语义先用 RPCVersionAtLeast 判定再走新路径，
 //     旧版本保持现状——与本文件既有字段映射逻辑共存，不动老代码：

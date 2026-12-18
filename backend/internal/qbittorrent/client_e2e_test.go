@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"testing"
 
@@ -58,7 +59,7 @@ func refresh(t *testing.T, c *Client) []*models.Torrent {
 	return list
 }
 
-// ---- 5.x（qBittorrent 5.2.3 / WebAPI v2.15.1）链路 ----
+// ---- 5.x（qBittorrent 5.3.1 / WebAPI v2.16.2）链路 ----
 
 // cookie 登录 + 版本握手
 func TestE2ECookieLoginAndPing(t *testing.T) {
@@ -73,15 +74,15 @@ func TestE2ECookieLoginAndPing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Ping: %v", err)
 	}
-	if ver != "5.2.3" { // Ping 会去掉 v 前缀
-		t.Errorf("Ping 版本 = %q, 期望 5.2.3", ver)
+	if ver != "5.3.1" { // Ping 会去掉 v 前缀
+		t.Errorf("Ping 版本 = %q, 期望 5.3.1", ver)
 	}
 	wv, err := c.WebAPIVersion(ctx)
 	if err != nil {
 		t.Fatalf("WebAPIVersion: %v", err)
 	}
-	if wv != "2.15.1" {
-		t.Errorf("WebAPIVersion = %q, 期望 2.15.1", wv)
+	if wv != "2.16.2" {
+		t.Errorf("WebAPIVersion = %q, 期望 2.16.2", wv)
 	}
 	if c.Kind() != driver.KindQBittorrent {
 		t.Errorf("Kind = %v", c.Kind())
@@ -572,6 +573,37 @@ func TestE2ECompat4xFallbacks(t *testing.T) {
 }
 
 
+// qBittorrent 5.2 对 HTTP .torrent 链接异步下载种子文件：torrents/add 立即
+// 返回 pending_count>0、added_torrent_ids 为空，种子随后才出现在列表里。
+// 驱动必须轮询列表找回新增种子 ID，不能把已成功提交的请求误报为失败。
+func TestE2EAddHTTPURLPendingOnWebAPI215(t *testing.T) {
+	url := startMock(t, qbmock.Options{Seed: 1})
+	c, err := New(url, "", "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ctx := context.Background()
+
+	if before := refresh(t, c); len(before) != 1 {
+		t.Fatalf("初始种子数 = %d, 期望 1", len(before))
+	}
+	id, err := c.AddTorrentByURL(ctx, "https://example.com/torrents/demo/download.torrent", "/data/http", false, nil, nil)
+	if err != nil {
+		t.Fatalf("AddTorrentByURL(HTTP pending): %v", err)
+	}
+	if id <= 0 {
+		t.Fatalf("HTTP pending 添加返回非法 ID: %d", id)
+	}
+	after := refresh(t, c)
+	if len(after) != 2 {
+		t.Fatalf("添加后种子数 = %d, 期望 2", len(after))
+	}
+	found := findById(t, after, id)
+	if found.DownloadDir != "/data/http" {
+		t.Errorf("保存路径 = %q, 期望 /data/http", found.DownloadDir)
+	}
+}
+
 // qBittorrent 4.x 只对 torrents/add 返回 "Ok."，HTTP URL 本身没有 infohash。
 // 驱动必须通过提交前后的列表差集找回新增 ID，不能误报为添加失败。
 func TestE2EAddHTTPURLOnLegacyWebAPI(t *testing.T) {
@@ -619,5 +651,92 @@ func TestE2EAddHTTPURLOnLegacyWebAPI(t *testing.T) {
 	}
 	if _, err := c.AddTorrentByURL(ctx, magnet, "", false, nil, nil); err == nil {
 		t.Fatal("重复磁力链接收到 Fails. 后应返回错误，不能误报成功")
+	}
+}
+
+// qBittorrent 5.3.x（WebAPI 2.16.2）的 torrents/setShareLimits 必填
+// shareLimitAction / shareLimitsMode，且该接口是整体覆盖：只改分享率或空闲
+// 做种上限时必须原样保留另一项，否则会静默改掉用户已有设置。
+func TestE2EShareLimits531(t *testing.T) {
+	url := startMock(t, qbmock.Options{Seed: 1})
+	c, err := New(url, "", "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ctx := context.Background()
+	id := refresh(t, c)[0].ID
+
+	ratio, ratioMode := 2.5, int64(1)
+	if err := c.SetTorrent(ctx, []int64{id}, driver.TorrentPatch{
+		SeedRatioLimit: &ratio, SeedRatioMode: &ratioMode,
+	}); err != nil {
+		t.Fatalf("SetTorrent ratio: %v", err)
+	}
+	tr := findById(t, refresh(t, c), id)
+	if tr.SeedRatioMode != 1 || tr.SeedRatioLimit != ratio {
+		t.Fatalf("分享率未生效: mode=%d limit=%v", tr.SeedRatioMode, tr.SeedRatioLimit)
+	}
+
+	// 模拟用户在 qBittorrent WebUI 里设过自定义的动作/匹配模式，SeedArk 后续
+	// 只改空闲做种上限时必须原样保留，不能重置回 Default。
+	hash := c.HashFor(id)
+	if err := c.post(ctx, "torrents/setShareLimits", neturl.Values{
+		"hashes":                   {hash},
+		"ratioLimit":               {"2.50"},
+		"seedingTimeLimit":         {"-2"},
+		"inactiveSeedingTimeLimit": {"-2"},
+		"shareLimitAction":         {"Stop"},
+		"shareLimitsMode":          {"MatchAll"},
+	}); err != nil {
+		t.Fatalf("准备自定义 share limits: %v", err)
+	}
+
+	idle, idleMode := int64(45), int64(1)
+	if err := c.SetTorrent(ctx, []int64{id}, driver.TorrentPatch{
+		SeedIdleLimitMin: &idle, SeedIdleMode: &idleMode,
+	}); err != nil {
+		t.Fatalf("SetTorrent idle: %v", err)
+	}
+	tr = findById(t, refresh(t, c), id)
+	if tr.SeedRatioMode != 1 || tr.SeedRatioLimit != ratio {
+		t.Errorf("设置空闲做种后分享率被改写: mode=%d limit=%v", tr.SeedRatioMode, tr.SeedRatioLimit)
+	}
+	if tr.SeedIdleMode != 1 || tr.SeedIdleLimit != idle {
+		t.Errorf("空闲做种未生效: mode=%d limit=%d", tr.SeedIdleMode, tr.SeedIdleLimit)
+	}
+	var raw []torrentInfo
+	if err := c.get(ctx, "torrents/info", neturl.Values{"hashes": {hash}}, &raw); err != nil || len(raw) == 0 {
+		t.Fatalf("读取种子原始分享限制失败: %v", err)
+	}
+	if raw[0].ShareLimitAction != "Stop" || raw[0].ShareLimitsMode != "MatchAll" {
+		t.Errorf("分享限制动作/模式被改写: action=%q mode=%q", raw[0].ShareLimitAction, raw[0].ShareLimitsMode)
+	}
+}
+
+// 4.x 只要求比例/做种时间/空闲做种时间四个字段；驱动统一带全六参数时
+// （shareLimitAction / shareLimitsMode 被旧版忽略）仍应正常工作。
+func TestE2EShareLimitsLegacy4x(t *testing.T) {
+	url := startMock(t, qbmock.Options{Seed: 1, Compat: "4.x"})
+	c, err := New(url, "", "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ctx := context.Background()
+	id := refresh(t, c)[0].ID
+
+	ratio, ratioMode := 1.25, int64(1)
+	idle, idleMode := int64(60), int64(1)
+	if err := c.SetTorrent(ctx, []int64{id}, driver.TorrentPatch{
+		SeedRatioLimit: &ratio, SeedRatioMode: &ratioMode,
+		SeedIdleLimitMin: &idle, SeedIdleMode: &idleMode,
+	}); err != nil {
+		t.Fatalf("SetTorrent(4.x): %v", err)
+	}
+	tr := findById(t, refresh(t, c), id)
+	if tr.SeedRatioMode != 1 || tr.SeedRatioLimit != ratio {
+		t.Errorf("4.x 分享率 = (%d, %v)，期望 (1, %v)", tr.SeedRatioMode, tr.SeedRatioLimit, ratio)
+	}
+	if tr.SeedIdleMode != 1 || tr.SeedIdleLimit != idle {
+		t.Errorf("4.x 空闲做种 = (%d, %d)，期望 (1, %d)", tr.SeedIdleMode, tr.SeedIdleLimit, idle)
 	}
 }
