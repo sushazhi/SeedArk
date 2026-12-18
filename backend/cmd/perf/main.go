@@ -24,6 +24,7 @@ func (h *headerFlags) Set(v string) error { *h = append(*h, v); return nil }
 
 type result struct {
 	latencies []time.Duration
+	connectLatencies []time.Duration
 	requests uint64
 	errors uint64
 	messages uint64
@@ -33,6 +34,7 @@ type result struct {
 	mu sync.Mutex
 }
 func (r *result) addLatency(d time.Duration) { r.mu.Lock(); r.latencies=append(r.latencies,d); r.mu.Unlock() }
+func (r *result) addConnectLatency(d time.Duration) { r.mu.Lock(); r.connectLatencies=append(r.connectLatencies,d); r.mu.Unlock() }
 func (r *result) addStatus(code int) {
 	r.mu.Lock()
 	if r.statusCodes == nil { r.statusCodes = make(map[int]uint64) }
@@ -82,6 +84,7 @@ func main() {
 	elapsed:=time.Since(start)
 	out.mu.Lock()
 	latencies:=append([]time.Duration(nil),out.latencies...)
+	connectLatencies:=append([]time.Duration(nil),out.connectLatencies...)
 	codes:=make([]int,0,len(out.statusCodes))
 	for code:=range out.statusCodes { codes=append(codes,code) }
 	sort.Ints(codes)
@@ -92,6 +95,7 @@ func main() {
 	connections:=out.connections
 	out.mu.Unlock()
 	sort.Slice(latencies,func(i,j int)bool{return latencies[i]<latencies[j]})
+	sort.Slice(connectLatencies,func(i,j int)bool{return connectLatencies[i]<connectLatencies[j]})
 	requests,errors:=atomic.LoadUint64(&out.requests),atomic.LoadUint64(&out.errors)
 	fmt.Printf("mode=%s duration=%s concurrency=%d\n",*mode,elapsed.Round(time.Millisecond),*concurrency)
 	fmt.Printf("operations=%d errors=%d throughput=%.2f ops/s messages=%d connections=%d\n",requests,errors,float64(requests)/elapsed.Seconds(),atomic.LoadUint64(&out.messages),connections)
@@ -136,8 +140,10 @@ func runWS(ctx context.Context,target string,headers []string,timeout time.Durat
 	h:=http.Header{}
 	for _,v:=range headers { if k,val,ok:=strings.Cut(v,":"); ok { h.Set(strings.TrimSpace(k),strings.TrimSpace(val)) } }
 	d:=websocket.Dialer{HandshakeTimeout:timeout}
+	connectStart:=time.Now()
 	conn,_,err:=d.DialContext(ctx,target,h)
 	if err!=nil { atomic.AddUint64(&out.errors,1); out.addErrorReason("websocket_dial: "+err.Error()); return }
+	out.addConnectLatency(time.Since(connectStart))
 	out.mu.Lock(); out.connections++; out.mu.Unlock()
 	defer conn.Close()
 	if deadline,ok:=ctx.Deadline(); ok { _=conn.SetReadDeadline(deadline) }
