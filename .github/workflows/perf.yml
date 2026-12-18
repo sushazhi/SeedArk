@@ -30,7 +30,7 @@ on:
       seed_count:
         description: Synthetic Transmission torrents per mock service
         required: true
-        default: "1000"
+        default: "5000"
       baseline_http_url:
         description: Optional external baseline HTTP URL
         required: false
@@ -71,7 +71,7 @@ jobs:
       BENCH_TIME: ${{ inputs.benchtime || '2s' }}
       LOAD_DURATION: ${{ inputs.load_duration || '20s' }}
       LOAD_CONCURRENCY: ${{ inputs.load_concurrency || '25' }}
-      PERF_SEED_COUNT: ${{ inputs.seed_count || '1000' }}
+      PERF_SEED_COUNT: ${{ inputs.seed_count || '5000' }}
       BASELINE_HTTP_URL: ${{ inputs.baseline_http_url || '' }}
       OPTIMIZED_HTTP_URL: ${{ inputs.optimized_http_url || '' }}
       BASELINE_WS_URL: ${{ inputs.baseline_ws_url || '' }}
@@ -186,7 +186,7 @@ jobs:
         env:
           PERF_LOAD_DURATION: ${{ inputs.load_duration || '20s' }}
           PERF_LOAD_CONCURRENCY: ${{ inputs.load_concurrency || '25' }}
-          PERF_SEED_COUNT: ${{ inputs.seed_count || '1000' }}
+          PERF_SEED_COUNT: ${{ inputs.seed_count || '5000' }}
         run: |
           set -euo pipefail
           bash optimized/scripts/perf/run-service-load.sh baseline optimized performance.txt
