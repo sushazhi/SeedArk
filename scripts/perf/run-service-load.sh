@@ -182,13 +182,29 @@ run_version() {
 }
 
 echo "=== LOCAL SERVICE LOAD TEST CONFIG ===" | tee -a "$REPORT"
-echo "duration=$DURATION concurrency=$CONCURRENCY mock_seed_count=$SEED_COUNT" | tee -a "$REPORT"
+echo "duration=$DURATION concurrency=$CONCURRENCY mock_seed_count=$SEED_COUNT repetitions=${PERF_LOAD_REPETITIONS:-3}" | tee -a "$REPORT"
 
 build_version "$BASELINE_DIR"
 build_version "$OPTIMIZED_DIR"
 
-run_version baseline "$BASELINE_DIR" 18201 19201
-run_version optimized "$OPTIMIZED_DIR" 18202 19202
+REPETITIONS="${PERF_LOAD_REPETITIONS:-3}"
+if ! [[ "$REPETITIONS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "PERF_LOAD_REPETITIONS must be a positive integer" >&2
+  exit 2
+fi
+
+for round in $(seq 1 "$REPETITIONS"); do
+  echo "=== MATCHED LOAD ROUND $round/$REPETITIONS ===" | tee -a "$REPORT"
+  if (( round % 2 == 1 )); then
+    echo "order=baseline_then_optimized" | tee -a "$REPORT"
+    run_version baseline "$BASELINE_DIR" 18201 19201
+    run_version optimized "$OPTIMIZED_DIR" 18202 19202
+  else
+    echo "order=optimized_then_baseline" | tee -a "$REPORT"
+    run_version optimized "$OPTIMIZED_DIR" 18202 19202
+    run_version baseline "$BASELINE_DIR" 18201 19201
+  fi
+done
 
 grep -q '^=== baseline HTTP SERVICE LOAD ===$' "$REPORT"
 grep -q '^=== optimized HTTP SERVICE LOAD ===$' "$REPORT"
