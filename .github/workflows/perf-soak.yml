@@ -1,0 +1,128 @@
+name: Performance soak test
+
+on:
+  push:
+    branches:
+      - refactor/full-project-hardening
+    paths:
+      - '.github/workflows/perf-soak.yml'
+  workflow_dispatch:
+    inputs:
+      concurrency:
+        description: Concurrent HTTP requests and WebSocket connections
+        required: true
+        default: '200'
+        type: choice
+        options: ['100', '200']
+      duration:
+        description: Duration of each HTTP and WebSocket phase
+        required: true
+        default: '5m'
+        type: choice
+        options: ['3m', '5m', '10m']
+      repetitions:
+        description: Matched rounds (alternating baseline/optimized order)
+        required: true
+        default: '2'
+        type: choice
+        options: ['1', '2', '3']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-soak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  soak:
+    name: Matched HTTP and WebSocket soak
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BASE_REF: master
+      HEAD_REF: ${{ github.sha }}
+      PERF_LOAD_DURATION: ${{ inputs.duration || '5m' }}
+      PERF_LOAD_REPETITIONS: ${{ inputs.repetitions || '2' }}
+      PERF_LOAD_CONCURRENCY: ${{ inputs.concurrency || '200' }}
+      PERF_SEED_COUNT: 5000
+    steps:
+      - name: Checkout baseline
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_REF }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: Checkout optimized
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD_REF }}
+          path: optimized
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: optimized/backend/go.mod
+          cache-dependency-path: optimized/backend/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Install baseline frontend dependencies
+        working-directory: baseline/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Install optimized frontend dependencies
+        working-directory: optimized/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Build load-test helpers
+        working-directory: optimized/backend
+        run: |
+          set -euo pipefail
+          go build -o ../seedark-perf ./cmd/perf
+          go build -o ../seedark-trmock ./cmd/trmock
+
+      - name: Run matched sustained load tests
+        run: |
+          set -euo pipefail
+          {
+            echo "SeedArk sustained load comparison"
+            echo "baseline_ref=${BASE_REF}"
+            echo "baseline_sha=$(git -C baseline rev-parse HEAD)"
+            echo "optimized_ref=${HEAD_REF}"
+            echo "optimized_sha=$(git -C optimized rev-parse HEAD)"
+            echo "concurrency=${PERF_LOAD_CONCURRENCY}"
+            echo "duration=${PERF_LOAD_DURATION}"
+            echo "repetitions=${PERF_LOAD_REPETITIONS}"
+            echo "mock_seed_count=${PERF_SEED_COUNT}"
+            echo "runner=$(uname -a)"
+          } > performance-soak.txt
+          bash optimized/scripts/perf/run-service-load.sh baseline optimized performance-soak.txt
+
+      - name: Validate soak report
+        if: always()
+        run: |
+          set -euo pipefail
+          test -s performance-soak.txt
+          grep -q '^=== baseline HTTP SERVICE LOAD ===$' performance-soak.txt
+          grep -q '^=== optimized HTTP SERVICE LOAD ===$' performance-soak.txt
+          grep -q '^=== baseline WEBSOCKET SERVICE LOAD ===$' performance-soak.txt
+          grep -q '^=== optimized WEBSOCKET SERVICE LOAD ===$' performance-soak.txt
+          grep -q '^resource version=baseline ' performance-soak.txt
+          grep -q '^resource version=optimized ' performance-soak.txt
+
+      - name: Upload soak report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedark-performance-soak
+          path: performance-soak.txt
+          if-no-files-found: error
+          retention-days: 30
