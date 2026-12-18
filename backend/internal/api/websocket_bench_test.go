@@ -75,16 +75,16 @@ func BenchmarkMarshalTorrentBodies(b *testing.B) {
 			}
 			b.Run("baseline-marshal-all", func(b *testing.B) {
 				current := append([]*models.Torrent(nil), torrents...)
+				names := make([][2]string, n/100)
+				for j := range names {
+					names[j] = [2]string{current[j].Name, current[j].Name + " updated"}
+				}
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
 					for j := 0; j < n/100; j++ {
 						old := current[j]
-						name := fmt.Sprintf("benchmark torrent %06d", j)
-						if i%2 == 0 {
-							name += " updated"
-						}
-						current[j] = &models.Torrent{ID: old.ID, Name: name, TotalSize: old.TotalSize}
+						current[j] = &models.Torrent{ID: old.ID, Name: names[j][i%2], TotalSize: old.TotalSize}
 					}
 					if _, _, err := marshalTorrentBodiesBaseline(current); err != nil {
 						b.Fatal(err)
@@ -93,6 +93,10 @@ func BenchmarkMarshalTorrentBodies(b *testing.B) {
 			})
 			b.Run("optimized-reuse-unchanged", func(b *testing.B) {
 				current := append([]*models.Torrent(nil), torrents...)
+				names := make([][2]string, n/100)
+				for j := range names {
+					names[j] = [2]string{current[j].Name, current[j].Name + " updated"}
+				}
 				localByID, localPrev := byID, prev
 				b.ReportAllocs()
 				b.ResetTimer()
@@ -100,11 +104,7 @@ func BenchmarkMarshalTorrentBodies(b *testing.B) {
 					next := append([]*models.Torrent(nil), current...)
 					for j := 0; j < n/100; j++ {
 						old := next[j]
-						name := fmt.Sprintf("benchmark torrent %06d", j)
-						if i%2 == 0 {
-							name += " updated"
-						}
-						next[j] = &models.Torrent{ID: old.ID, Name: name, TotalSize: old.TotalSize}
+						next[j] = &models.Torrent{ID: old.ID, Name: names[j][i%2], TotalSize: old.TotalSize}
 					}
 					_, localByID, localPrev, err = marshalTorrentBodies(next, localByID, localPrev)
 					if err != nil {
