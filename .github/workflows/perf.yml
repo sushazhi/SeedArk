@@ -1,56 +1,151 @@
-name: Performance benchmarks
+name: Performance comparison
 
 on:
   workflow_dispatch:
     inputs:
+      base_ref:
+        description: Baseline Git ref
+        required: true
+        default: master
+      head_ref:
+        description: Optimized Git ref
+        required: true
+        default: refactor/full-project-hardening
       count:
-        description: Benchmark repetitions
+        description: Go benchmark repetitions
         required: true
         default: "5"
       benchtime:
-        description: Duration per benchmark
+        description: Duration per Go benchmark
         required: true
         default: "2s"
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/perf.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: performance-${{ github.ref }}
-  cancel-in-progress: true
+  group: performance-comparison
+  cancel-in-progress: false
 
 jobs:
-  benchmark:
-    name: Go and frontend performance benchmarks
+  compare:
+    name: Compare baseline and optimized frontend
     runs-on: ubuntu-latest
+    env:
+      BASE_REF: ${{ inputs.base_ref || 'master' }}
+      HEAD_REF: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
+      BENCH_COUNT: ${{ inputs.count || '5' }}
+      BENCH_TIME: ${{ inputs.benchtime || '2s' }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout baseline
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base_ref || 'master' }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: Checkout optimized version
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
+          path: optimized
+          fetch-depth: 1
+
       - uses: actions/setup-go@v5
         with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+          go-version-file: optimized/backend/go.mod
+          cache-dependency-path: optimized/backend/go.sum
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+
       - uses: pnpm/action-setup@v4
         with:
           version: 12
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: pnpm install --frozen-lockfile
-      - name: Run Go benchmarks
-        working-directory: backend
+
+      - name: Prepare shared frontend benchmark harness
+        shell: bash
         run: |
+          set -euo pipefail
+          test -f optimized/frontend/scripts/benchmark-filter.mjs
+          mkdir -p baseline/frontend/scripts
+          cp optimized/frontend/scripts/benchmark-filter.mjs baseline/frontend/scripts/benchmark-filter.mjs
+          {
+            echo "SeedArk performance comparison"
+            echo "baseline_ref=$BASE_REF"
+            echo "baseline_sha=$(git -C baseline rev-parse HEAD)"
+            echo "optimized_ref=$HEAD_REF"
+            echo "optimized_sha=$(git -C optimized rev-parse HEAD)"
+            echo "runner=$(uname -a)"
+            echo "go=$(go version)"
+            echo "node=$(node --version)"
+            echo "pnpm=$(pnpm --version)"
+            echo
+            echo "NOTE: Frontend results are directly comparable. Go microbenchmarks below are optimized-version diagnostics only; baseline does not contain equivalent benchmark functions."
+            echo
+          } | tee performance.txt
+
+      - name: Install baseline frontend dependencies
+        working-directory: baseline/frontend
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+
+      - name: Run baseline frontend benchmark
+        working-directory: baseline/frontend
+        run: |
+          set -euo pipefail
+          echo "=== BASELINE FRONTEND ===" | tee -a ../../performance.txt
+          pnpm exec node scripts/benchmark-filter.mjs | tee -a ../../performance.txt
+          grep -q '^frontend-filter ' ../../performance.txt
+
+      - name: Install optimized frontend dependencies
+        working-directory: optimized/frontend
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+
+      - name: Run optimized frontend benchmark
+        working-directory: optimized/frontend
+        run: |
+          set -euo pipefail
+          echo "=== OPTIMIZED FRONTEND ===" | tee -a ../../performance.txt
+          pnpm exec node scripts/benchmark-filter.mjs | tee -a ../../performance.txt
+          grep -q '^frontend-filter ' ../../performance.txt
+
+      - name: Run optimized Go microbenchmarks
+        working-directory: optimized/backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== OPTIMIZED GO MICROBENCHMARKS (NO BASELINE COMPARISON) ===" | tee -a ../../performance.txt
           go test ./internal/pt ./internal/api ./internal/rpc ./internal/qbittorrent \
             -run '^$' \
             -bench 'Benchmark(MeasuredBonusBySite|MarshalTorrentBodies|AggregateRefresh|TorrentListRefresh)$' \
-            -benchmem -benchtime='${{ inputs.benchtime }}' -count='${{ inputs.count }}' | tee performance.txt
-      - name: Run frontend filter benchmark
-        working-directory: frontend
-        run: pnpm exec node scripts/benchmark-filter.mjs | tee -a ../backend/performance.txt
-      - name: Upload benchmark report
+            -benchmem -benchtime="$BENCH_TIME" -count="$BENCH_COUNT" | tee -a ../../performance.txt
+          grep -q '^Benchmark' ../../performance.txt
+
+      - name: Validate report
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s performance.txt
+          grep -q '^=== BASELINE FRONTEND ===$' performance.txt
+          grep -q '^=== OPTIMIZED FRONTEND ===$' performance.txt
+          grep -q '^frontend-filter ' performance.txt
+          grep -q '^Benchmark' performance.txt
+          echo "Validated report:"
+          cat performance.txt
+
+      - name: Upload comparison report
         uses: actions/upload-artifact@v4
         with:
-          name: seedark-performance-${{ github.sha }}
-          path: backend/performance.txt
+          name: seedark-performance-comparison-${{ github.run_id }}
+          path: performance.txt
           if-no-files-found: error
+          retention-days: 30
