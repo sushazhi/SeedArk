@@ -138,14 +138,14 @@ run_version() {
   local http_output
   if http_output=$("$PERF_BIN" -mode http -url "http://127.0.0.1:$app_port/api/torrents" \
     -concurrency "$CONCURRENCY" -duration "$DURATION" 2>&1); then
-    printf '%s\\n' "$http_output" | tee -a "$REPORT"
+    printf '%s\n' "$http_output" | tee -a "$REPORT"
     if ! grep -Eq 'operations=[1-9][0-9]* errors=0' <<<"$http_output"; then
       echo "HTTP load produced no successful requests or reported errors" | tee -a "$REPORT"
       load_failures=$((load_failures + 1))
       version_failures=$((version_failures + 1))
     fi
   else
-    printf '%s\\n' "$http_output" | tee -a "$REPORT"
+    printf '%s\n' "$http_output" | tee -a "$REPORT"
     load_failures=$((load_failures + 1))
     version_failures=$((version_failures + 1))
   fi
@@ -154,14 +154,14 @@ run_version() {
   local ws_output
   if ws_output=$("$PERF_BIN" -mode ws -url "ws://127.0.0.1:$app_port/ws" \
     -concurrency "$CONCURRENCY" -duration "$DURATION" 2>&1); then
-    printf '%s\\n' "$ws_output" | tee -a "$REPORT"
+    printf '%s\n' "$ws_output" | tee -a "$REPORT"
     if ! grep -Eq 'messages=[1-9][0-9]* connections=[1-9][0-9]*' <<<"$ws_output"; then
       echo "WebSocket load did not receive any messages or establish connections" | tee -a "$REPORT"
       load_failures=$((load_failures + 1))
       version_failures=$((version_failures + 1))
     fi
   else
-    printf '%s\\n' "$ws_output" | tee -a "$REPORT"
+    printf '%s\n' "$ws_output" | tee -a "$REPORT"
     load_failures=$((load_failures + 1))
     version_failures=$((version_failures + 1))
   fi
