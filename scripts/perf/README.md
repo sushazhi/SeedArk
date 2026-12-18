@@ -56,4 +56,6 @@ master 上的 Performance comparison 工作流也支持可选黑盒压测：手�
 
 黑盒压测只能测到服务端对外响应，不能从 GitHub Runner 可靠测量远端服务的 CPU / 内存；这两项需要在两台服务所在主机同步采集，或在同一主机隔离容器后测量。当前 master 的 Performance comparison 工作流会在 GitHub Runner 上分别构建 baseline 与 optimized 两个版本，并使用相同的本地 Transmission mock（默认 1000 个合成种子）启动服务；随后对 `GET /api/torrents` 和 `/ws` 执行相同并发与持续时间的压力测试，同时从 /proc 采集服务进程 CPU 与 RSS。可在 workflow_dispatch 中调整 `seed_count`、`load_concurrency` 和 `load_duration`。这是可重复的服务端黑盒对比，不会连接真实下载器，也不会执行写操作。
 
+WebSocket 使用配置的 `poll_interval` 强制拉取最新快照；每次新快照同时更新下载器侧 TTL 缓存，因此 REST 读取可复用结果，但不会因 REST 缓存 TTL 而降低 WebSocket 推送频率。
+
 工作流另保留可选的远程 HTTP / WebSocket URL 输入，适合对隔离的部署实例复测。远程服务的 CPU / 内存无法从 GitHub Runner 可靠采集，需在服务主机侧另行监控。不要对生产环境执行高并发压测。
