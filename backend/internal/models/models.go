@@ -124,6 +124,7 @@ type Torrent struct {
 	// 也是批量操作用来路由回各自下载器的依据。
 	// 用指针而不是 int + omitempty：0 是合法索引（第一台服务器），
 	// 值类型会把 0 号当成「没有归属」而丢掉该字段，界面就分不出第一台了。
+	ServerKey   string `json:"-"` // 连接目标的不可逆身份摘要，仅供后端策略持久化归属
 	ServerIndex *int   `json:"serverIndex,omitempty"`
 	ServerName  string `json:"serverName,omitempty"`
 	Kind        string `json:"kind,omitempty"`

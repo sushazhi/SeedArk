@@ -3,12 +3,14 @@ package mcpserver
 import (
 	"context"
 	"maps"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sushazhi/seedark/backend/internal/driver"
+	"github.com/sushazhi/seedark/backend/internal/models"
 	"github.com/sushazhi/seedark/backend/internal/pt"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
 )
@@ -66,7 +68,7 @@ func TestToolsFollowCapabilities(t *testing.T) {
 
 	// 两种下载器都该有的核心工具（防止清单整体塌成空集让下面的差异断言失去意义）
 	for _, name := range []string{
-		"list_torrents", "get_torrent", "get_stats", "add_torrent", "remove_torrents",
+		"list_torrents", "get_torrent", "preview_torrent_operation", "get_torrent_operation_status", "start_torrent_batch_task", "get_torrent_batch_task", "cancel_torrent_batch_task", "get_stats", "add_torrent", "remove_torrents",
 		"get_free_space", "get_session_config", "set_session_config", "set_torrent_limits",
 		"set_torrent_labels", "move_torrents", "queue_move", "rename_file", "execute_seed_policy",
 		// 只读诊断：排障入口，两种下载器下都必须有
@@ -137,7 +139,7 @@ func TestServerReusesInstancePerDriver(t *testing.T) {
 }
 
 // ptToolNames 保种台的只读工具
-var ptToolNames = []string{"pt_seed_ledger", "pt_release_calendar", "pt_vault_search", "pt_content_matrix"}
+var ptToolNames = []string{"pt_seed_ledger", "pt_release_calendar", "pt_vault_search", "pt_content_matrix", "pt_site_registry"}
 
 // toolsForServer 用给定的 Server 注册一份工具清单（处理器不会被调用）
 func toolsForServer(t *testing.T, s *Server, sig driverSig) map[string]string {
@@ -174,5 +176,99 @@ func TestPTToolsGatedOnService(t *testing.T) {
 		if _, ok := on[name]; !ok {
 			t.Errorf("ptSvc 可用时应注册 %s", name)
 		}
+	}
+}
+func TestRedactSensitiveFields(t *testing.T) {
+	input := map[string]any{
+		"download-dir": "/downloads",
+		"rpc-password": "plain-secret",
+		"nested": map[string]any{"api_key": "key-secret", "enabled": true},
+		"items": []any{map[string]any{"Authorization": "Bearer secret"}},
+	}
+	got, ok := redactSensitiveFields(input).(map[string]any)
+	if !ok {
+		t.Fatal("脱敏结果类型错误")
+	}
+	if got["download-dir"] != "/downloads" {
+		t.Errorf("普通参数不应改变: %#v", got["download-dir"])
+	}
+	if got["rpc-password"] != "[已脱敏]" {
+		t.Errorf("密码未脱敏: %#v", got["rpc-password"])
+	}
+	nested := got["nested"].(map[string]any)
+	if nested["api_key"] != "[已脱敏]" {
+		t.Errorf("嵌套 API key 未脱敏: %#v", nested["api_key"])
+	}
+	items := got["items"].([]any)
+	if items[0].(map[string]any)["Authorization"] != "[已脱敏]" {
+		t.Error("数组中的 Authorization 未脱敏")
+	}
+	if input["rpc-password"] != "plain-secret" {
+		t.Error("脱敏函数不应修改原始参数")
+	}
+}
+
+func TestNormalizeTorrentIDs(t *testing.T) {
+	got, err := normalizeTorrentIDs([]int64{3, 2, 3, 1})
+	if err != nil {
+		t.Fatalf("合法 ID 应通过校验: %v", err)
+	}
+	want := []int64{3, 2, 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("应保留顺序并去重，得到 %v，期望 %v", got, want)
+	}
+
+	for _, ids := range [][]int64{nil, {0}, {-1}} {
+		if _, err := normalizeTorrentIDs(ids); err == nil {
+			t.Errorf("无效 ID 列表应被拒绝: %v", ids)
+		}
+	}
+	tooMany := make([]int64, maxBatchTorrentIDs+1)
+	for i := range tooMany {
+		tooMany[i] = int64(i + 1)
+	}
+	if _, err := normalizeTorrentIDs(tooMany); err == nil {
+		t.Errorf("超过 %d 个 ID 应被拒绝", maxBatchTorrentIDs)
+	}
+}
+
+func TestBuildTorrentOperationPreview(t *testing.T) {
+	torrents := []*models.Torrent{
+		{ID: 1, Name: "one", TotalSize: 100, Status: 4, PercentDone: 0.5},
+		{ID: 2, Name: "two", TotalSize: 200, Status: 6, PercentDone: 1},
+		nil,
+	}
+	got := buildTorrentOperationPreview(torrents, []int64{2, 1, 3}, "remove", true)
+	if got["matched"] != 2 || got["requested"] != 3 || got["totalSizeBytes"] != int64(300) {
+		t.Fatalf("预览汇总不正确: %#v", got)
+	}
+	missing, ok := got["missingIDs"].([]int64)
+	if !ok || !reflect.DeepEqual(missing, []int64{3}) {
+		t.Fatalf("缺失 ID 不正确: %#v", got["missingIDs"])
+	}
+	if got["deleteData"] != true {
+		t.Fatal("删除数据标记应保留")
+	}
+	if got["note"] == nil {
+		t.Fatal("预览必须明确声明不会执行操作")
+	}
+}
+
+func TestBuildTorrentOperationStatus(t *testing.T) {
+	torrents := []*models.Torrent{
+		{ID: 1, Status: 4},
+		{ID: 2, Status: 0},
+	}
+	start := buildTorrentOperationStatus(torrents, []int64{1, 2, 3}, "start")
+	if start["completed"] != 1 || start["pending"] != 2 {
+		t.Fatalf("开始状态汇总错误: %#v", start)
+	}
+	stop := buildTorrentOperationStatus(torrents, []int64{1, 2}, "stop")
+	if stop["completed"] != 1 || stop["pending"] != 1 {
+		t.Fatalf("暂停状态汇总错误: %#v", stop)
+	}
+	remove := buildTorrentOperationStatus(torrents, []int64{2, 3}, "remove")
+	if remove["completed"] != 1 || remove["pending"] != 1 {
+		t.Fatalf("删除状态汇总错误: %#v", remove)
 	}
 }

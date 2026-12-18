@@ -359,3 +359,29 @@ func TestMeasuredBonusLatestDrop(t *testing.T) {
 		t.Fatalf("最新一条下降应报 bonus-drop，得到 %q", m.Reason)
 	}
 }
+
+
+func TestMeasuredBonusBySiteGroupsHistoryWithoutChangingResults(t *testing.T) {
+	now := int64(1_800_000_000)
+	history := []SiteSnapshot{
+		{Site: "A", At: now - 2*3600, SourceAt: now - 3*3600, Bonus: 100},
+		{Site: "B", At: now - 2*3600, SourceAt: now - 3*3600, Bonus: 200},
+		{Site: "A", At: now, SourceAt: now - 3600, Bonus: 160},
+		{Site: "B", At: now, SourceAt: now - 3600, Bonus: 260},
+		{Site: "A", At: now + 1, Bonus: 0},
+	}
+	latest := map[string]SiteSnapshot{
+		"A": {Site: "A", Domain: "a.example", At: now + 1},
+		"B": {Site: "B", Domain: "b.example", At: now},
+	}
+	got := measuredBonusBySiteFromHistory(history, latest, nil)
+	for site := range latest {
+		want := measuredBonusOfSite(history, site)
+		if got[site] != want {
+			t.Errorf("%s measured result = %+v, want %+v", site, got[site], want)
+		}
+	}
+	if got["a.example"] != got["A"] || got["b.example"] != got["B"] {
+		t.Fatalf("domain aliases must retain the same measured result: %+v", got)
+	}
+}

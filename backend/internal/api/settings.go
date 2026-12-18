@@ -194,8 +194,12 @@ func (h *Handler) updateSettings(c *gin.Context) {
 	}
 	if err := config.SaveLocalSettings(h.dataDir, saved); err != nil {
 		// 内存连接已在上方热更新（Reconfigure 同时作废了聚合成员），
-		// 写盘失败也要把聚合成员建回来，不能因为整次保存报错就让聚合视图空掉
+		// 写盘失败也要把聚合成员建回来，不能因为整次保存报错就让聚合视图空掉。
+		// Reconfigure 已切换运行态连接，必须强制刷新 WebSocket，不能继续广播旧下载器缓存。
 		h.SyncAggregateTargets()
+		if body.URL != "" {
+			h.hub.Bump()
+		}
 		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -204,8 +208,12 @@ func (h *Handler) updateSettings(c *gin.Context) {
 	if pollInterval > 0 {
 		h.hub.SetPollInterval(pollInterval)
 	}
-	// 下载器类型可能已变，重新计算聚合成员
+	// 下载器类型可能已变，重新计算聚合成员。
+	// 普通 Signal 仍可能命中旧 TTL 列表；连接配置变更必须强制拉取新下载器数据。
 	h.SyncAggregateTargets()
+	if body.URL != "" {
+		h.hub.Bump()
+	}
 
 	// MCP 开关：落盘成功后统一应用，切换即时生效
 	h.mcp.Enabled.Store(targetEnabled)

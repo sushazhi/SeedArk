@@ -419,3 +419,90 @@ func TestServerGroups(t *testing.T) {
 		}
 	}
 }
+
+
+// 服务器列表保存必须按持久化 ID 保留身份，而不是按数组索引重建。
+func TestSaveServersPreservesIdentityAcrossReorderAndCredentialChanges(t *testing.T) {
+	f := newMemberFixture(t)
+	f.engine.GET("/api/servers", f.handler.listServers)
+	f.engine.PUT("/api/servers", f.handler.saveServers)
+
+	_, before := f.doJSON(t, "GET", "/api/servers", "")
+	data := before["data"].(map[string]any)
+	servers := data["servers"].([]any)
+	first := servers[0].(map[string]any)
+	second := servers[1].(map[string]any)
+	id0, id1 := first["id"].(string), second["id"].(string)
+	if id0 == "" || id1 == "" || id0 == id1 {
+		t.Fatalf("初始服务器 ID 无效: %v", servers)
+	}
+
+	payload := map[string]any{"servers": []any{
+		map[string]any{"id": id1, "name": "远端改名", "type": "qbittorrent", "url": f.mocks[1].URL + "/changed", "user": "new-user", "enabled": true},
+		map[string]any{"id": id0, "name": "本地改名", "type": "qbittorrent", "url": f.mocks[0].URL + "/changed", "user": "new-user", "enabled": true},
+	}}
+	body, err := json.Marshal(payload)
+	if err != nil { t.Fatal(err) }
+	code, resp := f.doJSON(t, "PUT", "/api/servers", string(body))
+	if code != http.StatusOK { t.Fatalf("保存服务器列表失败: status=%d resp=%v", code, resp) }
+
+	_, after := f.doJSON(t, "GET", "/api/servers", "")
+	got := after["data"].(map[string]any)["servers"].([]any)
+	got0 := got[0].(map[string]any)
+	got1 := got[1].(map[string]any)
+	if got0["id"] != id1 || got1["id"] != id0 {
+		t.Fatalf("重排/修改连接参数后身份发生变化: got=%v want=[%s %s]", got, id1, id0)
+	}
+}
+
+// 新增服务器由后端分配 ID；重复提交同一 ID 时也必须拆分成独立身份。
+func TestSaveServersAssignsUniqueIdentityToNewEntries(t *testing.T) {
+	f := newMemberFixture(t)
+	f.engine.PUT("/api/servers", f.handler.saveServers)
+	st := f.handler.state.Get()
+	firstID := st.Servers[0].ID
+	oldSecondID := st.Servers[1].ID
+	payload := map[string]any{"servers": []any{
+		map[string]any{"id": firstID, "name": "本地", "type": "qbittorrent", "url": f.mocks[0].URL, "enabled": true},
+		map[string]any{"id": "", "name": "插入的新服务器", "type": "qbittorrent", "url": f.mocks[1].URL + "/new", "enabled": true},
+		map[string]any{"id": oldSecondID, "name": "远端", "type": "qbittorrent", "url": f.mocks[1].URL, "enabled": true},
+	}}
+	body, err := json.Marshal(payload)
+	if err != nil { t.Fatal(err) }
+	code, resp := f.doJSON(t, "PUT", "/api/servers", string(body))
+	if code != http.StatusOK { t.Fatalf("保存服务器列表失败: status=%d resp=%v", code, resp) }
+	got := f.handler.state.Get().Servers
+	seen := make(map[string]bool, len(got))
+	for _, server := range got {
+		if server.ID == "" || seen[server.ID] { t.Fatalf("服务器 ID 为空或重复: %+v", got) }
+		seen[server.ID] = true
+	}
+	if len(got) != 3 { t.Fatalf("服务器数量 = %d, want 3", len(got)) }
+	if got[0].ID != firstID || got[2].ID != oldSecondID || got[1].ID == firstID || got[1].ID == oldSecondID {
+		t.Fatalf("中间插入新服务器时旧身份被覆盖: %+v", got)
+	}
+}
+
+func TestDeleteServerRefusesUnreleasedSpeedPolicyOwnership(t *testing.T) {
+	f := newMemberFixture(t)
+	f.engine.DELETE("/api/servers/:index", f.handler.deleteServer)
+	if err := f.handler.state.Update(func(st *state.State) {
+		st.Servers[1].ID = "stable-server-id-1"
+		st.SpeedPolicyApplied = map[int64]state.SpeedApplied{
+			123: {ServerKey: "stable-server-id-1", LocalID: 123, Down: 512},
+		}
+	}); err != nil {
+		t.Fatalf("写入测试状态失败: %v", err)
+	}
+
+	code, resp := f.doJSON(t, "DELETE", "/api/servers/1", "")
+	if code != http.StatusConflict {
+		t.Fatalf("删除仍有接管记录的服务器应返回 409，got=%d resp=%v", code, resp)
+	}
+	if !strings.Contains(resp["message"].(string), "限速接管记录") {
+		t.Fatalf("响应未说明阻止删除的原因: %v", resp)
+	}
+	if got := f.handler.state.Get().Servers; len(got) != 4 || got[1].ID != "stable-server-id-1" {
+		t.Fatalf("被保护的服务器不应被删除: %+v", got)
+	}
+}

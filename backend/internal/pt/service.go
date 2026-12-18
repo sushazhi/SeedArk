@@ -26,7 +26,8 @@ type Service struct {
 	// snaps 站点快照与考核目标（手工录入的站点侧数据）
 	snaps *snapStore
 
-	sampleMu sync.Mutex
+	sampleOnce sync.Once
+	sampleSem  chan struct{}
 
 	// 站点名映射缓存（与分组限速同源、同 TTL）
 	siteMu    sync.Mutex
@@ -45,6 +46,7 @@ func New(manager *rpc.Manager, st *state.Store, dataDir string) (*Service, error
 		store:   st,
 		local:   ls,
 		snaps:   newSnapStore(filepath.Join(dataDir, "pt")),
+		sampleSem: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -54,7 +56,9 @@ func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	for {
-		_, _ = s.Sample(ctx)
+		if _, err := s.Sample(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("PT 中心：采样失败", "err", err)
+		}
 		select {
 		case <-ctx.Done():
 			s.local.flush()
@@ -64,10 +68,31 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+// acquireSample 串行化采样，同时允许排队者响应 Context 取消。
+func (s *Service) acquireSample(ctx context.Context) error {
+	s.sampleOnce.Do(func() {
+		if s.sampleSem == nil {
+			s.sampleSem = make(chan struct{}, 1)
+		}
+	})
+	select {
+	case s.sampleSem <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-s.sampleSem
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Sample 采一次快照，返回本次采到的种子数（recordSample 的高水位更新数只用于内部节流）
 func (s *Service) Sample(ctx context.Context) (int, error) {
-	s.sampleMu.Lock()
-	defer s.sampleMu.Unlock()
+	if err := s.acquireSample(ctx); err != nil {
+		return 0, err
+	}
+	defer func() { <-s.sampleSem }()
 	torrents, err := s.manager.GetTorrents(ctx)
 	if err != nil {
 		return 0, err
@@ -620,8 +645,9 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 	sort.SliceStable(o.Upcoming, func(i, j int) bool { return o.Upcoming[i].Date < o.Upcoming[j].Date })
 
 	o.VaultCount, o.VaultBytes = s.local.vaultStats()
-	m, err := s.Matrix(ctx)
-	if err == nil && m != nil {
+	// refs 已由 buildRefs 计算，直接复用纯计算结果，避免再次读取下载器并重建台账。
+	m := matrixOf(refs)
+	if m != nil {
 		o.GroupCount = m.Summary.Groups
 		o.ReclaimableBytes = m.Summary.ReclaimableBytes
 		o.SharedGroups = m.Summary.SharedGroups

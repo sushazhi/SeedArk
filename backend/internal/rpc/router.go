@@ -95,7 +95,8 @@ func (m *Manager) AddTorrentByURL(ctx context.Context, link, downloadDir string,
 // GetSessionStats 会话统计。聚合模式下把各成员速率与计数相加，
 // 让用户看到「所有服务器合计」而不是只有活动服务器。
 func (m *Manager) GetSessionStats(ctx context.Context) (*models.SessionStats, error) {
-	if !m.AggregateEnabled() {
+	indexes, members, _ := m.aggregateSnapshot()
+	if len(indexes) == 0 {
 		return m.Client().GetSessionStats(ctx)
 	}
 	type res struct {
@@ -103,13 +104,10 @@ func (m *Manager) GetSessionStats(ctx context.Context) (*models.SessionStats, er
 		st  *models.SessionStats
 		err error
 	}
-	indexes := m.AggregateIndexes()
 	results := make([]res, len(indexes))
 	var wg sync.WaitGroup
 	for i, idx := range indexes {
-		m.mu.RLock()
-		mb, ok := m.members[idx]
-		m.mu.RUnlock()
+		mb, ok := members[idx]
 		if !ok {
 			continue
 		}
@@ -201,40 +199,124 @@ func (m *Manager) ActiveBackend() driver.Backend {
 
 // GetTorrents 种子列表（读缓存）。聚合模式下返回合并列表。
 func (m *Manager) GetTorrents(ctx context.Context) ([]*models.Torrent, error) {
-	if !m.AggregateEnabled() {
-		list, err := m.ActiveBackend().GetTorrents(ctx)
-		return m.tagSingle(list), err
-	}
 	m.mu.RLock()
+	aggregate := len(m.aggIndex) > 0
+	version := m.targetVersion
 	list, at := m.aggList, m.aggAt
 	m.mu.RUnlock()
+	if !aggregate {
+		fresh, err := m.ActiveBackend().GetTorrents(ctx)
+		tagged := m.tagSingle(fresh)
+		m.mu.RLock()
+		changed := m.targetVersion != version
+		m.mu.RUnlock()
+		if changed {
+			return nil, ErrTargetsChanged
+		}
+		return tagged, err
+	}
 	if len(list) > 0 && time.Since(at) < aggListTTL {
 		return list, nil
 	}
-	fresh, err := m.AggregateTorrents(ctx)
+	fresh, fetchedVersion, err := m.aggregateTorrentsWithFetch(ctx, version, m.aggregateTorrentsVersion)
 	if err != nil {
 		return fresh, err
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.targetVersion != fetchedVersion || fetchedVersion != version {
+		return nil, ErrTargetsChanged
+	}
 	m.aggList, m.aggAt = fresh, time.Now()
-	m.mu.Unlock()
 	return fresh, nil
 }
 
 // GetTorrentsFresh 强制刷新种子列表（写操作后的刷新必须走这里）
 func (m *Manager) GetTorrentsFresh(ctx context.Context) ([]*models.Torrent, error) {
-	if !m.AggregateEnabled() {
-		list, err := m.ActiveBackend().GetTorrentsFresh(ctx)
-		return m.tagSingle(list), err
+	m.mu.RLock()
+	aggregate := len(m.aggIndex) > 0
+	version := m.targetVersion
+	m.mu.RUnlock()
+	if !aggregate {
+		fresh, err := m.ActiveBackend().GetTorrentsFresh(ctx)
+		tagged := m.tagSingle(fresh)
+		m.mu.RLock()
+		changed := m.targetVersion != version
+		m.mu.RUnlock()
+		if changed {
+			return nil, ErrTargetsChanged
+		}
+		return tagged, err
 	}
-	fresh, err := m.AggregateTorrents(ctx)
+	fresh, fetchedVersion, err := m.aggregateTorrentsWithFetch(ctx, version, m.aggregateTorrentsVersion)
 	if err != nil {
 		return fresh, err
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.targetVersion != fetchedVersion || fetchedVersion != version {
+		return nil, ErrTargetsChanged
+	}
 	m.aggList, m.aggAt = fresh, time.Now()
-	m.mu.Unlock()
 	return fresh, nil
+}
+
+// aggregateTorrentsWithFetch 合并同一拓扑版本下的并发聚合刷新；调用方可独立取消等待。
+func (m *Manager) aggregateTorrentsWithFetch(
+	ctx context.Context,
+	version uint64,
+	fetch func(context.Context) ([]*models.Torrent, uint64, error),
+) ([]*models.Torrent, uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, version, err
+	}
+	m.mu.Lock()
+	if m.targetVersion != version {
+		m.mu.Unlock()
+		return nil, version, ErrTargetsChanged
+	}
+	flight := m.aggFlight
+	start := flight == nil || flight.version != version
+	if start {
+		flight = &aggregateListFlight{done: make(chan struct{}), version: version}
+		m.aggFlight = flight
+	} else {
+		flight.waiters++
+	}
+	m.mu.Unlock()
+
+	if start {
+		go func() {
+			requestCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			list, fetchedVersion, err := fetch(requestCtx)
+			cancel()
+			m.mu.Lock()
+			flight.list = list
+			flight.fetchedVersion = fetchedVersion
+			flight.err = err
+			if m.aggFlight == flight {
+				m.aggFlight = nil
+			}
+			close(flight.done)
+			m.mu.Unlock()
+		}()
+	}
+	select {
+	case <-ctx.Done():
+		if !start {
+			m.mu.Lock()
+			flight.waiters--
+			m.mu.Unlock()
+		}
+		return nil, version, ctx.Err()
+	case <-flight.done:
+		if !start {
+			m.mu.Lock()
+			flight.waiters--
+			m.mu.Unlock()
+		}
+		return flight.list, flight.fetchedVersion, flight.err
+	}
 }
 
 // tagSingle 给「非聚合（单服务器）」列表补上归属字段。
@@ -258,6 +340,7 @@ func (m *Manager) tagSingle(list []*models.Torrent) []*models.Torrent {
 		cp := *item
 		owner := idx
 		cp.ServerIndex = &owner
+		cp.ServerKey = targetIdentity(t)
 		cp.ServerName = t.Label()
 		cp.Kind = t.Kind.String()
 		out = append(out, &cp)
@@ -296,6 +379,7 @@ func (m *Manager) tagOne(t *models.Torrent, id int64) {
 	}
 	target := m.targetAt(idx)
 	t.ServerIndex = &idx
+	t.ServerKey = targetIdentity(target)
 	t.ServerName = target.Label()
 	t.Kind = target.Kind.String()
 }
@@ -304,18 +388,15 @@ func (m *Manager) tagOne(t *models.Torrent, id int64) {
 // ID 编码口径必须与 AggregateTorrents 的打标一致：活动服务器的 ID 不编码，
 // 否则前端按列表里的未编码 ID 查不到站点，活动服务器的种子会整列缺站点。
 func (m *Manager) GetTorrentSites(ctx context.Context) (map[int64][]string, error) {
-	if !m.AggregateEnabled() {
+	indexes, members, activeIdx := m.aggregateSnapshot()
+	if len(indexes) == 0 {
 		return m.ActiveBackend().GetTorrentSites(ctx)
 	}
-	indexes := m.AggregateIndexes()
-	activeIdx := m.activeIndex()
 	out := make(map[int64][]string, 256)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, idx := range indexes {
-		m.mu.RLock()
-		mb, ok := m.members[idx]
-		m.mu.RUnlock()
+		mb, ok := members[idx]
 		if !ok {
 			continue
 		}
@@ -491,18 +572,10 @@ func (m *Manager) eachIDs(ctx context.Context, ids []int64, fn func(driver.Backe
 
 // memberBackends 当前参与聚合的后端实例（有序）
 func (m *Manager) memberBackends() []driver.Backend {
-	// aggIndex 归 aggMu 管（见 SetTargets/Reconfigure），members 归 mu 管：
-	// 先拷索引再取成员，避免在同一临界区里跨两把锁
-	m.aggMu.RLock()
-	index := make([]int, len(m.aggIndex))
-	copy(index, m.aggIndex)
-	m.aggMu.RUnlock()
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	out := make([]driver.Backend, 0, len(index))
-	for _, idx := range index {
-		if mb, ok := m.members[idx]; ok && mb.backend != nil {
+	indexes, members, _ := m.aggregateSnapshot()
+	out := make([]driver.Backend, 0, len(indexes))
+	for _, idx := range indexes {
+		if mb, ok := members[idx]; ok && mb.backend != nil {
 			out = append(out, mb.backend)
 		}
 	}

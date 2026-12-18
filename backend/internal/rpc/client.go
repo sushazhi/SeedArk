@@ -168,9 +168,9 @@ func (c *Client) GetTorrents(ctx context.Context) ([]*Torrent, error) {
 	return c.getTorrents(ctx, false)
 }
 
-// GetTorrentsFresh 忽略 TTL 缓存强制拉取。
-// 写操作（添加/删除/改属性）之后的刷新必须走这里，否则会把变更前缓存的旧列表
-// 当作最新结果广播出去，界面最长 6 秒都看不到刚才的变更。
+// GetTorrentsFresh 忽略 TTL 缓存强制拉取，并把新快照写回共享缓存。
+// WebSocket 定时轮询与写操作后的刷新必须走这里，保证更新频率遵守 poll_interval；
+// REST 读取仍可复用本次刚拉取的快照，避免重复请求下载器。
 func (c *Client) GetTorrentsFresh(ctx context.Context) ([]*Torrent, error) {
 	return c.getTorrents(ctx, true)
 }

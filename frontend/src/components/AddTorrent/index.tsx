@@ -111,9 +111,13 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
 
   // 解析选中的 .torrent 文件（预览文件名/大小/文件数/Tracker）
   useEffect(() => {
+    let active = true
     if (files.length === 0) {
       setParsed([])
-      return
+      setParsedFiles([])
+      return () => {
+        active = false
+      }
     }
     const load = async () => {
       const results: ParsedTorrent[] = []
@@ -131,10 +135,16 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
           // 非 torrent 文件忽略（提交时仍会上传一次，由后端给出明确报错）
         }
       }
-      setParsed(results)
-      setParsedFiles(sources)
+      // 文件选择可能在解析期间变化；旧批次不能覆盖新批次的预览和勾选映射。
+      if (active) {
+        setParsed(results)
+        setParsedFiles(sources)
+      }
     }
     void load()
+    return () => {
+      active = false
+    }
   }, [files])
 
   // 解析结果变化时重置勾选状态为全选（默认下载全部文件），文件清单回到折叠态
@@ -200,7 +210,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
       .split('\n')
       .map((x) => x.trim())
       .filter(Boolean)
-    if (tab === 'file' && files.length === 0) {
+    if (tab === 'file' && files.length === 0 && torrentPaths.length === 0) {
       toast.warning(t('addTorrent.dropHint'))
       return
     }
@@ -271,8 +281,12 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
           try {
             await torrentApi.addUrl(u, downloadDir || undefined, paused, labels, priority, verify)
             ok++
-          } catch {
+          } catch (e) {
             fail++
+            if (!firstError) {
+              const err = e as { response?: { data?: { message?: string } }; message?: string }
+              firstError = err?.response?.data?.message || err?.message || ''
+            }
           }
         }
       }

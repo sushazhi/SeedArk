@@ -1,0 +1,117 @@
+name: Performance load matrix
+
+on:
+  push:
+    branches:
+      - refactor/full-project-hardening
+    paths:
+      - '.github/workflows/perf-load-matrix.yml'
+      - 'backend/**'
+      - 'frontend/**'
+      - 'scripts/perf/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-load-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  load:
+    name: HTTP and WebSocket load (concurrency ${{ matrix.concurrency }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        concurrency: [25, 50, 100, 200]
+    env:
+      BASE_REF: master
+      HEAD_REF: ${{ github.sha }}
+      PERF_LOAD_DURATION: 30s
+      PERF_LOAD_REPETITIONS: 3
+      PERF_LOAD_CONCURRENCY: ${{ matrix.concurrency }}
+      PERF_SEED_COUNT: 5000
+    steps:
+      - name: Checkout baseline
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_REF }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: Checkout optimized
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD_REF }}
+          path: optimized
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: optimized/backend/go.mod
+          cache-dependency-path: optimized/backend/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Install baseline frontend dependencies
+        working-directory: baseline/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Install optimized frontend dependencies
+        working-directory: optimized/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Build load-test helpers
+        working-directory: optimized/backend
+        run: |
+          set -euo pipefail
+          go build -o ../seedark-perf ./cmd/perf
+          go build -o ../seedark-trmock ./cmd/trmock
+
+      - name: Run matched baseline and optimized load tests
+        run: |
+          set -euo pipefail
+          {
+            echo "SeedArk concurrency matrix"
+            echo "baseline_ref=${BASE_REF}"
+            echo "baseline_sha=$(git -C baseline rev-parse HEAD)"
+            echo "optimized_ref=${HEAD_REF}"
+            echo "optimized_sha=$(git -C optimized rev-parse HEAD)"
+            echo "concurrency=${PERF_LOAD_CONCURRENCY}"
+            echo "duration=${PERF_LOAD_DURATION}"
+            echo "mock_seed_count=${PERF_SEED_COUNT}"
+            echo "runner=$(uname -a)"
+          } > performance.txt
+          bash optimized/scripts/perf/run-service-load.sh baseline optimized performance.txt
+
+      - name: Validate load report
+        if: always()
+        run: |
+          set -euo pipefail
+          test -s performance.txt
+          grep -q '^=== baseline HTTP SERVICE LOAD ===$' performance.txt
+          grep -q '^=== optimized HTTP SERVICE LOAD ===$' performance.txt
+          grep -q '^=== baseline WEBSOCKET SERVICE LOAD ===$' performance.txt
+          grep -q '^=== optimized WEBSOCKET SERVICE LOAD ===$' performance.txt
+          grep -q '^resource version=baseline ' performance.txt
+          grep -q '^resource version=optimized ' performance.txt
+          grep -q '^http_statuses=200:' performance.txt
+          grep -q '^connect_latency ' performance.txt
+          grep -q '^message_interval ' performance.txt
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedark-load-matrix-${{ matrix.concurrency }}
+          path: performance.txt
+          if-no-files-found: error
+          retention-days: 30

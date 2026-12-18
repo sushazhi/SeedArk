@@ -1,27 +1,22 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"mime"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	static "github.com/sushazhi/seedark/backend"
-	"github.com/sushazhi/seedark/backend/internal/api"
-	"github.com/sushazhi/seedark/backend/internal/automove"
 	"github.com/sushazhi/seedark/backend/internal/config"
 	"github.com/sushazhi/seedark/backend/internal/driver"
 	"github.com/sushazhi/seedark/backend/internal/mcpserver"
@@ -29,12 +24,7 @@ import (
 	"github.com/sushazhi/seedark/backend/internal/platform"
 	// 空导入即完成 fnOS 平台注册；不导入时服务自动降级为通用部署
 	_ "github.com/sushazhi/seedark/backend/internal/platform/fnos"
-	"github.com/sushazhi/seedark/backend/internal/pt"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
-	"github.com/sushazhi/seedark/backend/internal/seedpolicy"
-	"github.com/sushazhi/seedark/backend/internal/speedpolicy"
-	"github.com/sushazhi/seedark/backend/internal/state"
-	"github.com/sushazhi/seedark/backend/internal/traffic"
 )
 
 func main() {
@@ -61,6 +51,14 @@ func main() {
 
 	ctx, cancelCtx := context.WithCancel(context.Background())
 	defer cancelCtx()
+	var backgroundWG sync.WaitGroup
+	startBackground := func(run func()) {
+		backgroundWG.Add(1)
+		go func() {
+			defer backgroundWG.Done()
+			run()
+		}()
+	}
 
 	// 启动时检测连接
 	if version, err := manager.Ping(ctx); err != nil {
@@ -96,82 +94,41 @@ func main() {
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	r.Use(gin.Recovery(), middleware.Logger(), middleware.SecurityHeaders(plat), middleware.CORS(plat))
 
-	// GeoIP 服务：优先加载手动放置的 mmdb/GeoLite2-City.mmdb；缺失时后台自动
-	// 下载到数据目录（仅首次，约 60MB），下载完成前归属地显示为 -
-	geo := api.NewGeoService("mmdb/GeoLite2-City.mmdb")
-	go geo.EnsureAvailable(ctx, filepath.Join(cfg.DataDir, "mmdb", "GeoLite2-City.mmdb"))
-
-	// 持久化状态（多服务器/自动文件管理/做种策略）
-	store, err := state.Load(state.DefaultStatePath(cfg.DataDir))
+	services, err := newRuntimeServices(ctx, cfg, plat, manager, startBackground)
 	if err != nil {
-		slog.Error("加载状态文件失败", "err", err)
+		slog.Error("初始化应用服务失败", "err", err)
 		os.Exit(1)
 	}
-
-	// 注册 API 与 WebSocket
-	hub := api.NewHub(manager, cfg.PollInterval, plat)
-	moveSvc := automove.New(manager, store)
-	policySvc := seedpolicy.New(manager, store)
-	speedSvc := speedpolicy.New(manager, store)
-	// PT 中心：资产台账/释放日历/档案库/同内容。数据目录不可写等异常时
-	// 降级为 nil（面板其余功能不受影响），相关接口返回 503 而不是整体启动失败。
-	ptSvc, ptErr := pt.New(manager, store, cfg.DataDir)
-	if ptErr != nil {
-		slog.Warn("PT 中心服务初始化失败，相关接口将不可用", "err", ptErr)
-		ptSvc = nil
-	}
-	// 做种策略删种前先留档：批量的自动删种恰恰最需要「后悔药」。
-	// pt 服务不可用时留档能力为 nil，策略照常工作（只是不留档）。
-	if ptSvc != nil {
-		policySvc.SetArchiver(ptSvc)
-	}
-	// 历史流量（统计面板的上下行折线图）：与 PT 中心同样的降级方式，
-	// 数据目录不可写时置 nil、接口回 503，不影响其余功能
-	trafficSvc, trafficErr := traffic.New(manager, cfg.DataDir)
-	if trafficErr != nil {
-		slog.Warn("流量历史服务初始化失败，相关接口将不可用", "err", trafficErr)
-		trafficSvc = nil
-	}
-	// MCP 运行期开关：设置界面修改后即时生效，下次启动的初值来自配置
-	mcpCtl := &api.McpControl{}
-	mcpCtl.Enabled.Store(cfg.MCPEnabled)
-	mcpCtl.AllowDelete.Store(cfg.MCPAllowDelete)
-	mcpCtl.AllowDangerous.Store(cfg.MCPAllowDangerous)
-	if cfg.MCPToken != "" {
-		t := cfg.MCPToken
-		mcpCtl.Token.Store(&t)
-	}
-	handler := api.NewHandler(manager, hub, geo, store, moveSvc, policySvc, speedSvc, cfg, plat, mcpCtl, ptSvc, trafficSvc)
-	handler.Register(r, gatewayPrefix)
+	services.handler.Register(r, gatewayPrefix)
 	// 按持久化的服务器列表建立聚合成员：配置了 2 台以上启用服务器时，
 	// 面板进入聚合视图，Transmission 与 qBittorrent 可同时被管理
-	handler.SyncAggregateTargets()
-	hub.Start(ctx)
-	go moveSvc.Run(ctx)
-	go policySvc.Run(ctx)
-	go speedSvc.Run(ctx)
-	if ptSvc != nil {
-		go ptSvc.Run(ctx)
+	services.handler.SyncAggregateTargets()
+	services.hub.Start(ctx)
+	startBackground(func() { services.move.Run(ctx) })
+	startBackground(func() { services.policy.Run(ctx) })
+	startBackground(func() { services.speed.Run(ctx) })
+	if services.pt != nil {
+		startBackground(func() { services.pt.Run(ctx) })
 		// 数据源（MoviePilot）同步循环：未配置或未启用时每轮直接跳过，
 		// 因此常驻启动不会产生任何网络请求
-		go ptSvc.RunMPSource(ctx)
+		startBackground(func() { services.pt.RunMPSource(ctx) })
 	}
-	if trafficSvc != nil {
-		go trafficSvc.Run(ctx)
+	if services.traffic != nil {
+		startBackground(func() { services.traffic.Run(ctx) })
 	}
 
 	// MCP：把种子管理能力以工具形式暴露给 AI 客户端（streamable HTTP + 令牌鉴权）。
 	// 路由常驻注册，gate 在鉴权之前拦截关闭状态——按 404 处理，不暴露端点存在性；
 	// 接入令牌与 API_TOKEN 相互独立，仅作用于 /mcp，可在设置界面热更新
-	mcpHandler := mcpserver.New(manager, policySvc, store, plat, &mcpCtl.AllowDelete, &mcpCtl.AllowDangerous, hub.Bump, ptSvc).Handler()
+	mcpHandler := mcpserver.New(manager, services.policy, services.store, plat, &services.mcpControl.AllowDelete, &services.mcpControl.AllowDangerous, services.hub.Bump, services.pt).Handler()
 	mcpGuards := []gin.HandlerFunc{func(c *gin.Context) {
-		if !mcpCtl.Enabled.Load() {
+		if !services.mcpControl.Enabled.Load() {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
 		c.Next()
 	}, middleware.SameOriginWriteGuard(plat), middleware.DynamicAuth(func() string {
-		if t := mcpCtl.Token.Load(); t != nil {
+		if t := services.mcpControl.Token.Load(); t != nil {
 			return *t
 		}
 		return ""
@@ -254,7 +211,7 @@ func main() {
 		// 直连端口不经过宿主网关统一认证，其唯一边界就是接入令牌。
 		// 无令牌时不监听该端口（而不是拒绝启动整个服务，避免把面板一起锁死），
 		// 仅记错误日志给出指引，界面仍可用以便用户去补配令牌
-		if mcpCtl.Token.Load() == nil {
+		if services.mcpControl.Token.Load() == nil {
 			slog.Error("MCP 直连端口未开启：该端口必须配合令牌鉴权",
 				"addr", net.JoinHostPort(cfg.Host, cfg.MCPPort),
 				"hint", "请先在「设置 → 自动化 → MCP 服务」配置接入令牌，或清空 MCP_PORT")
@@ -264,7 +221,7 @@ func main() {
 			// 令牌可在设置界面被清空，故每次请求都要求令牌非空（而非仅在启动时检查一次）
 			directGuards := make([]gin.HandlerFunc, 0, len(mcpGuards)+1)
 			directGuards = append(directGuards, func(c *gin.Context) {
-				if t := mcpCtl.Token.Load(); t == nil || strings.TrimSpace(*t) == "" {
+				if t := services.mcpControl.Token.Load(); t == nil || strings.TrimSpace(*t) == "" {
 					c.AbortWithStatus(http.StatusForbidden)
 					return
 				}
@@ -295,11 +252,32 @@ func main() {
 	slog.Info("正在关闭服务...")
 	// 通知后台任务停止（WS 轮询 / 自动文件管理 / 做种策略）
 	cancelCtx()
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancelShutdown()
-	_ = srv.Shutdown(shutdownCtx)
+	serverShutdownCtx, cancelServerShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := srv.Shutdown(serverShutdownCtx); err != nil {
+		slog.Warn("HTTP 服务关闭未能在时限内完成", "err", err)
+	}
 	if mcpSrv != nil {
-		_ = mcpSrv.Shutdown(shutdownCtx)
+		if err := mcpSrv.Shutdown(serverShutdownCtx); err != nil {
+			slog.Warn("MCP 服务关闭未能在时限内完成", "err", err)
+		}
+	}
+	cancelServerShutdown()
+
+	// 服务监听器关闭与后台任务退出使用独立时限，避免 HTTP Shutdown 消耗完
+	// 共享 deadline 后，后台任务没有任何收尾时间。
+	waitCtx, cancelWait := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelWait()
+	waitDone := make(chan struct{})
+	go func() {
+		backgroundWG.Wait()
+		services.hub.Wait()
+		close(waitDone)
+	}()
+	select {
+	case <-waitDone:
+		slog.Info("后台任务已全部退出")
+	case <-waitCtx.Done():
+		slog.Warn("等待后台任务退出超时", "err", waitCtx.Err())
 	}
 }
 
@@ -338,93 +316,4 @@ func socketMode() fs.FileMode {
 		return 0o666
 	}
 	return fs.FileMode(v)
-}
-
-// serveStatic 通过 embed 提供前端静态文件，并支持 SPA 路由回退
-func serveStatic(r *gin.Engine, gatewayPrefix string) {
-	sub, err := fs.Sub(static.StaticFiles, "web/dist")
-	if err != nil {
-		slog.Error("内嵌静态资源加载失败", "err", err)
-		return
-	}
-	index, err := fs.ReadFile(sub, "index.html")
-	if err != nil {
-		slog.Error("读取 index.html 失败", "err", err)
-		return
-	}
-	// 网关模式：注入前端基础路径（API/WS 拼接前缀使用）并重写 HTML 中的资源路径。
-	// Vite base='./' 下 index.html 的 script/link 是相对路径（./assets/...），
-	// 一旦文档 URL 不带结尾斜杠（/app/transmission）浏览器就会解析到上一级导致 404，
-	// 因此两种写法（/assets 与 ./assets）都要显式拼上网关前缀。
-	if gatewayPrefix != "" {
-		// 前缀已在入口做过字符白名单校验，不可能出现引号/尖括号，故直接写入属性值
-		inject := `<meta name="app-base" content="` + gatewayPrefix + `">`
-		index = bytes.Replace(index, []byte("<head>"), []byte("<head>"+inject), 1)
-		for _, attr := range []string{`src="`, `href="`} {
-			// 顺序不可调换：先绝对路径再相对路径，否则后一轮会命中上一轮的产出而重复加前缀
-			for _, val := range []string{`/`, `./`} {
-				index = bytes.ReplaceAll(index, []byte(attr+val), []byte(attr+gatewayPrefix+`/`))
-			}
-		}
-	}
-	r.NoRoute(func(c *gin.Context) {
-		// 网关模式下静态资源/SPA 路径带前缀，剥离后再按 embed 文件处理
-		p := c.Request.URL.Path
-		if gatewayPrefix != "" && strings.HasPrefix(p, gatewayPrefix) {
-			p = strings.TrimPrefix(p, gatewayPrefix)
-			if p == "" {
-				p = "/"
-			}
-		}
-		// API 未命中返回 JSON 404（避免前端拿到 HTML 造成解析错误）
-		if strings.HasPrefix(p, "/api/") {
-			c.JSON(http.StatusNotFound, gin.H{"code": 1, "message": "接口不存在"})
-			return
-		}
-		path := strings.TrimPrefix(p, "/")
-		if path == "" {
-			path = "index.html"
-		}
-		// 首页 / SPA 回退：一律使用重写后的 index（网关模式已注入前缀），
-		// 否则会从 embed 返回原始文件导致资源路径无前缀而 404
-		if path == "index.html" {
-			c.Data(http.StatusOK, "text/html; charset=utf-8", index)
-			return
-		}
-		if data, err := fs.ReadFile(sub, path); err == nil {
-			ct := mime.TypeByExtension(filepath.Ext(path))
-			if strings.HasSuffix(path, ".webmanifest") {
-				ct = "application/manifest+json; charset=utf-8"
-			} else if ct == "" {
-				ct = "application/octet-stream"
-			}
-			c.Data(http.StatusOK, ct, data)
-			return
-		}
-		// 静态资源未命中必须返回真 404，绝不能落到下面的 SPA 回退。
-		//
-		// 这是移动端"刷新即白屏"的成因：发布新版本后 index.html 里的资源哈希
-		// 全部变化，持有旧 HTML 的客户端（SW 缓存 / HTTP 缓存 / 已装 PWA）仍会
-		// 请求已删除的 /assets/index-OLDHASH.js。若此处返回 200 + HTML，
-		// 浏览器把 HTML 当作 ES module 解析必然失败，#root 永远为空；
-		// 更糟的是 SW 会把这份 200 的 HTML 当作该 JS 的合法响应写进缓存
-		// （见 frontend/public/sw.js），此后即使服务端已修复，本地依然永久白屏。
-		if isStaticAssetPath(path) {
-			c.Status(http.StatusNotFound)
-			return
-		}
-		// SPA 路由回退：仅对"看起来像前端路由"的路径生效（如 /torrents/123）
-		c.Data(http.StatusOK, "text/html; charset=utf-8", index)
-	})
-}
-
-// isStaticAssetPath 判断路径是否属于构建产物（带哈希的资源、图标、清单等）。
-// 这类路径都是文件而非前端路由，未命中即为真 404，不能回退到 index.html。
-func isStaticAssetPath(p string) bool {
-	if strings.HasPrefix(p, "assets/") {
-		return true
-	}
-	// 其余带扩展名的请求同样按静态文件处理（favicon、sw.js、pwa-register.js…）；
-	// 前端路由不含扩展名，因此这个判据不会误伤 SPA 深链
-	return filepath.Ext(p) != ""
 }

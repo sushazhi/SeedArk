@@ -6,43 +6,10 @@ import { torrentApi } from '@/api/torrent'
 import { APP_BASE } from '@/platform/appBase'
 import { DEMO_MODE, DemoSocket } from '@/demo'
 import type { WsMessage } from '@/types'
+import { fallbackPollMs } from './webSocketPolling'
+import { retryDelayMs, retryLimit } from './webSocketRetry'
 
 export type WsStatus = 'connecting' | 'connected' | 'disconnected'
-
-// REST 兜底拉取间隔：优先跟随「设置 → 轮询间隔」（与后端 WS 推流节奏同源），
-// 未知或非法值时退回默认值。下限避免把间隔配成 0 造成请求洪水。
-const DEFAULT_FALLBACK_POLL_MS = 5000
-const MIN_FALLBACK_POLL_MS = 1000
-// 初次连接阶段的连续失败上限，达到后放弃重连，仅用 REST 轮询（内嵌 WebView 等环境 ws 不可用）
-const MAX_WS_RETRIES = 5
-// 已成功连接过说明环境支持 ws，此时放宽上限：后端开发态热重启（air）会频繁断开 ws，
-// 不应因重启期间的重试计数而永久退化到轮询
-const MAX_WS_RETRIES_AFTER_SUCCESS = 30
-
-// parseIntervalMs 解析 Go duration 风格的轮询间隔（如 "2s" / "500ms" / "1m"）。
-// 解析失败返回 0，由调用方回退到默认值。
-function parseIntervalMs(raw: string): number {
-  const m = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec((raw ?? '').trim())
-  if (!m) return 0
-  const n = Number(m[1])
-  if (!Number.isFinite(n) || n <= 0) return 0
-  switch (m[2]) {
-    case 'ms':
-      return n
-    case 's':
-      return n * 1000
-    case 'm':
-      return n * 60_000
-    default:
-      return n * 3_600_000
-  }
-}
-
-// fallbackPollMs 当前应使用的兜底轮询间隔
-function fallbackPollMs(): number {
-  const parsed = parseIntervalMs(useAppStore.getState().pollInterval)
-  return parsed > 0 ? Math.max(MIN_FALLBACK_POLL_MS, parsed) : DEFAULT_FALLBACK_POLL_MS
-}
 
 // WebSocket 连接管理（自动重连，指数退避）
 // 兜底策略：某些环境（如内嵌 WebView）会阻断 WebSocket，此时退化用 REST API 轮询，保证数据可显示
@@ -59,7 +26,7 @@ export function useWebSocket() {
     let fallbackInFlight = false
     let dataRevision = 0
     // 首次成功连接前用较小上限（快速判定环境是否支持 ws），之后放宽以便后端重启后自动恢复
-    const retryLimit = () => (everConnected ? MAX_WS_RETRIES_AFTER_SUCCESS : MAX_WS_RETRIES)
+    const getRetryLimit = () => retryLimit(everConnected)
 
     const store = useAppStore.getState()
 
@@ -93,7 +60,7 @@ export function useWebSocket() {
       pollTimer = window.setTimeout(() => {
         pollTimer = null
         void fetchFallback().finally(schedulePolling)
-      }, fallbackPollMs())
+      }, fallbackPollMs(useAppStore.getState().pollInterval))
     }
     const startPolling = () => {
       stopPolling()
@@ -112,7 +79,7 @@ export function useWebSocket() {
         window.clearTimeout(retryTimer)
         retryTimer = null
       }
-      if (retries >= retryLimit()) {
+      if (retries >= getRetryLimit()) {
         // ws 在此环境不可用，停止重连，仅用 REST 轮询
         setStatus('disconnected')
         store.setWsStatus('disconnected')
@@ -125,7 +92,12 @@ export function useWebSocket() {
       let handshake = ''
       const token = getAuthToken()
       if (token && !DEMO_MODE) {
-        const ticket = await fetchWsTicket()
+        let ticket: string | null = null
+        try {
+          ticket = await fetchWsTicket()
+        } catch {
+          // 换票服务暂时不可用时回退到兼容令牌握手，避免一次网络错误中断整个连接流程。
+        }
         if (closed || seq !== connectSeq) return
         handshake = ticket
           ? `?ticket=${encodeURIComponent(ticket)}`
@@ -144,9 +116,12 @@ export function useWebSocket() {
         }
       }
       ws = socket
+      // 只有当前连接实例可以改变页面状态；旧连接排队到达的事件不能覆盖新连接。
+      const isCurrentSocket = () => !closed && ws === socket
       setStatus('connecting')
       store.setWsStatus('connecting')
       socket.onopen = () => {
+        if (!isCurrentSocket()) return
         setStatus('connected')
         store.setWsStatus('connected')
         retries = 0
@@ -155,6 +130,7 @@ export function useWebSocket() {
         void fetchFallback() // 拉一次最新数据，覆盖连接期间的变更
       }
       socket.onmessage = (ev) => {
+        if (!isCurrentSocket()) return
         try {
           const msg = JSON.parse(ev.data) as WsMessage
           // data 必须是数组：异常负载缺 data 时直接写入会把 torrents 置为
@@ -176,14 +152,15 @@ export function useWebSocket() {
         }
       }
       socket.onclose = () => {
-        if (closed) return
+        if (!isCurrentSocket()) return
+        ws = null
         setStatus('disconnected')
         store.setWsStatus('disconnected')
-        retries = Math.min(retries + 1, retryLimit())
+        retries = Math.min(retries + 1, getRetryLimit())
         // 页面隐藏期间不启动定时轮询或重连；恢复可见时由 visibilitychange 统一续接。
         if (document.hidden) return
         startPolling() // ws 断开，REST 轮询兜底
-        retryTimer = window.setTimeout(() => void connect(), Math.min(1000 * retries, 30000))
+        retryTimer = window.setTimeout(() => void connect(), retryDelayMs(retries))
       }
       // 不在 onerror 中手动 close（避免在连接未打开时抛 "WebSocket closed without opened"），
       // 让浏览器自动触发 onclose 完成清理与重试
@@ -201,7 +178,7 @@ export function useWebSocket() {
         return
       }
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
-      if (retries >= retryLimit()) startPolling()
+      if (retries >= getRetryLimit()) startPolling()
       else void connect()
     }
 

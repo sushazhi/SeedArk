@@ -21,6 +21,7 @@ func (h *Handler) listServers(c *gin.Context) {
 	out := make([]map[string]any, 0, len(st.Servers))
 	for i, s := range st.Servers {
 		out = append(out, map[string]any{
+			"id":        s.ID,
 			"index":     i,
 			"name":      s.Name,
 			"type":      driver.NormalizeKind(s.Type).String(),
@@ -42,6 +43,7 @@ func (h *Handler) listServers(c *gin.Context) {
 // DiskTotal 同样用指针：列表接口虽会回传它，但缓存了旧版前端的客户端回传的列表里
 // 没有这个键，按零值落盘会把用户手填的总容量悄悄抹掉。
 type serverInput struct {
+	ID        string  `json:"id"`
 	Name      string  `json:"name"`
 	Type      string  `json:"type"`
 	URL       string  `json:"url"`
@@ -84,39 +86,70 @@ func (h *Handler) saveServers(c *gin.Context) {
 			return
 		}
 	}
+	// 新版客户端会回传已有服务器 ID；混合 ID 列表中的空 ID 表示新建项，
+	// 不能再按索引继承旧身份，否则在中间插入新服务器会把后续旧服务器的 ID 串走。
+	hasServerIDs := false
+	for i := range body.Servers {
+		if body.Servers[i].ID != "" {
+			hasServerIDs = true
+			break
+		}
+	}
 	err := h.state.Update(func(st *state.State) {
 		// 密码沿用采用两级匹配，兼顾两种编辑方式：
 		//  1) 地址+名称相同 —— 覆盖「仅调整顺序」的场景（纯按索引回填会在重排后串号）
 		//  2) 索引相同 —— 覆盖「改了地址或名称」的场景（此时按地址匹配必然落空）
-		byKey := make(map[string]string, len(st.Servers))
-		diskTotalByKey := make(map[string]int64, len(st.Servers))
+		byID := make(map[string]state.Server, len(st.Servers))
+		byKey := make(map[string][]state.Server, len(st.Servers))
 		for _, s := range st.Servers {
-			byKey[s.URL+"\x00"+s.Name] = s.Pass
-			diskTotalByKey[s.URL+"\x00"+s.Name] = s.DiskTotal
+			byID[s.ID] = s
+			key := s.URL + "\x00" + s.Name
+			byKey[key] = append(byKey[key], s)
 		}
+		// 同一个旧服务器只能被一行认领：请求里出现重复 ID，或多行匹配到同一连接参数时，
+		// 后续行必须生成新 ID，否则两行会共享身份导致聚合归属错位。
+		usedIDs := make(map[string]bool, len(body.Servers))
 		next := make([]state.Server, 0, len(body.Servers))
 		for i := range body.Servers {
 			in := &body.Servers[i]
 			s := state.Server{Name: in.Name, Type: driver.NormalizeKind(in.Type).String(), URL: in.URL, User: in.User, Enabled: in.Enabled}
-			switch {
-			case in.Pass != nil:
-				s.Pass = *in.Pass
-			default:
-				if pass, ok := byKey[in.URL+"\x00"+in.Name]; ok {
-					s.Pass = pass
-				} else if i < len(st.Servers) {
-					s.Pass = st.Servers[i].Pass
+			// 新版前端回传稳定 ID；旧版客户端不带 ID 时，按旧的 URL+名称及索引规则迁移。
+			old, matched := state.Server{}, false
+			if in.ID != "" && !usedIDs[in.ID] {
+				old, matched = byID[in.ID]
+			}
+			if !matched {
+				for _, cand := range byKey[in.URL+"\x00"+in.Name] {
+					if cand.ID != "" && !usedIDs[cand.ID] {
+						old, matched = cand, true
+						break
+					}
 				}
 			}
-			switch {
-			case in.DiskTotal != nil:
-				s.DiskTotal = *in.DiskTotal
-			default:
-				if total, ok := diskTotalByKey[in.URL+"\x00"+in.Name]; ok {
-					s.DiskTotal = total
-				} else if i < len(st.Servers) {
-					s.DiskTotal = st.Servers[i].DiskTotal
+			if !matched && !hasServerIDs && i < len(st.Servers) && !usedIDs[st.Servers[i].ID] {
+				// 仅旧版全量不带 ID 的客户端才按索引兼容迁移。
+				old, matched = st.Servers[i], true
+			}
+			if matched {
+				s.ID = old.ID
+			} else {
+				for {
+					s.ID = state.NewServerID()
+					if !usedIDs[s.ID] {
+						break
+					}
 				}
+			}
+			usedIDs[s.ID] = true
+			if in.Pass != nil {
+				s.Pass = *in.Pass
+			} else if matched {
+				s.Pass = old.Pass
+			}
+			if in.DiskTotal != nil {
+				s.DiskTotal = *in.DiskTotal
+			} else if matched {
+				s.DiskTotal = old.DiskTotal
 			}
 			next = append(next, s)
 		}
@@ -146,15 +179,36 @@ func (h *Handler) deleteServer(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "无效的服务器索引")
 		return
 	}
+	// 删除下载器会让 Manager 丢弃该成员的连接实例；若组内限速仍有接管记录，
+	// 后续将无法向已删除的下载器发送恢复限速的请求，可能留下引擎侧限速残留。
+	// 检查必须放在状态更新锁内，与限速接管记录的持久化更新串行化，避免检查后新增记录。
 	var (
-		deleted   bool
-		wasActive bool
-		next      rpc.Credentials
-		hasNext   bool
+		deleted         bool
+		deletionBlocked bool
+		wasActive       bool
+		next            rpc.Credentials
+		hasNext         bool
 	)
 	err = h.state.Update(func(st *state.State) {
 		if idx < 0 || idx >= len(st.Servers) {
 			return
+		}
+		server := st.Servers[idx]
+		for torrentID, applied := range st.SpeedPolicyApplied {
+			owned := applied.ServerKey != "" && applied.ServerKey == server.ID
+			if applied.ServerKey == "" {
+				if applied.ServerIndex != nil {
+					owned = *applied.ServerIndex == idx
+				} else if ownerIndex, _ := rpc.DecodeID(torrentID); ownerIndex >= 0 {
+					owned = ownerIndex == idx
+				} else {
+					owned = st.ActiveServer == idx
+				}
+			}
+			if owned {
+				deletionBlocked = true
+				return
+			}
 		}
 		wasActive = st.ActiveServer == idx
 		st.Servers = append(st.Servers[:idx], st.Servers[idx+1:]...)
@@ -175,6 +229,11 @@ func (h *Handler) deleteServer(c *gin.Context) {
 		}
 		deleted = true
 	})
+	if deletionBlocked {
+		respondError(c, http.StatusConflict,
+			"该服务器仍有组内限速接管记录，请先恢复该服务器的限速设置后再删除；服务器离线时请先恢复连接")
+		return
+	}
 	if !deleted {
 		respondError(c, http.StatusBadRequest, "服务器不存在")
 		return

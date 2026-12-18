@@ -348,6 +348,14 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
   // 多服务器管理
   const [servers, setServers] = useState<ServerInfo[]>([])
   const [currentServerIndex, setCurrentServerIndex] = useState(0)
+  // 服务器表单的本地编辑版本与最新快照：保存响应回来时只有本地未再改动才允许整表覆盖。
+  const serversRef = useRef<ServerInfo[]>([])
+  const serverRev = useRef(0)
+  const serverSaveChain = useRef<Promise<void>>(Promise.resolve())
+  const applyServers = (next: ServerInfo[]) => {
+    serversRef.current = next
+    setServers(next)
+  }
   const [openMove, setOpenMove] = useState(false)
   const [openPolicy, setOpenPolicy] = useState(false)
   const [openMcp, setOpenMcp] = useState(false)
@@ -469,7 +477,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
     // 加载多服务器列表（后端持久化）
     serverApi.list().then((d) => {
       if (cancelled) return
-      setServers(d.servers)
+      applyServers(d.servers)
       setCurrentServerIndex(d.activeServer)
       setServersLoaded(true)
     }).catch(() => { if (!cancelled) setServersLoaded(true) })
@@ -589,31 +597,69 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   // 服务器列表改一行就是整表 PUT：逐键直接发请求会形成请求洪水，且乱序返回会把旧列表
-  // 写回服务端；因此本地立即更新、请求按 400ms 防抖，只发最后一次
+  // 写回服务端；因此本地立即更新、请求按 400ms 防抖，只发最后一次。
+  // 保存请求串行执行；回读结果仅在本地没有更新编辑时整表覆盖，否则只按位置合入后端生成的 ID，
+  // 防止在两次 RTT 期间输入的字符被旧响应回填覆盖。
   const serverSaveTimer = useRef<number | null>(null)
-  const persistServers = async (next: ServerInfo[]) => {
+  const mergeServerIds = (latest: ServerInfo[], fromServer: ServerInfo[]): ServerInfo[] => {
+    const claimed = new Set(latest.map((s) => s.id).filter(Boolean))
+    return latest.map((row, i) => {
+      if (row.id) return row
+      let match: ServerInfo | undefined = fromServer.find(
+        (s) => s.id && !claimed.has(s.id) && s.url === row.url && s.name === row.name,
+      )
+      if (!match) {
+        const cand = fromServer[i]
+        if (cand && cand.id && !claimed.has(cand.id) && cand.url === row.url) match = cand
+      }
+      if (!match?.id) return row
+      claimed.add(match.id)
+      return { ...row, id: match.id }
+    })
+  }
+  const doPersistServers = async (next: ServerInfo[], rev: number) => {
     try {
       const res = await serverApi.save(next)
+      // 新增服务器的稳定 ID 由后端生成；保存后回读，确保后续重排/编辑始终携带 ID。
+      const list = await serverApi.list()
+      if (serverRev.current === rev) {
+        applyServers(list.servers)
+        setCurrentServerIndex(list.activeServer)
+      } else {
+        applyServers(mergeServerIds(serversRef.current, list.servers))
+      }
       if (res?.warning) toast.warning(res.warning)
       else toast.success(t('toast.updated'))
     } catch {
       // 拦截器已提示。保存被拒时以服务端为准回读，避免本地残留后端没有的幽灵行
-      // （幽灵行一删除就是「服务器不存在」）
+      // （幽灵行一删除就是「服务器不存在」）；但本地已有更新输入时不回填，交给后续保存。
+      if (serverRev.current !== rev) return
       try {
         const list = await serverApi.list()
-        setServers(list.servers)
-        setCurrentServerIndex(list.activeServer)
+        if (serverRev.current === rev) {
+          applyServers(list.servers)
+          setCurrentServerIndex(list.activeServer)
+        } else {
+          applyServers(mergeServerIds(serversRef.current, list.servers))
+        }
       } catch {
         // 拦截器已提示
       }
     }
   }
+  const persistServers = (next: ServerInfo[], rev: number) => {
+    const task = serverSaveChain.current.then(() => doPersistServers(next, rev))
+    serverSaveChain.current = task.catch(() => {})
+    return task
+  }
   const saveServers = (next: ServerInfo[]) => {
-    setServers(next)
+    serverRev.current += 1
+    const rev = serverRev.current
+    applyServers(next)
     if (serverSaveTimer.current) window.clearTimeout(serverSaveTimer.current)
     serverSaveTimer.current = window.setTimeout(() => {
       serverSaveTimer.current = null
-      void persistServers(next)
+      void persistServers(next, rev)
     }, 400)
   }
 
@@ -623,7 +669,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
     try {
       const res = await serverApi.remove(idx)
       const list = await serverApi.list()
-      setServers(list.servers)
+      applyServers(list.servers)
       setCurrentServerIndex(list.activeServer)
       // 后端可能只完成了部分动作（如删掉后切换备用服务器失败），必须显式告警
       if (res?.warning) toast.warning(res.warning)

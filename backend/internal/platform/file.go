@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,23 +57,78 @@ var ErrFileTooLarge = errors.New("文件超过大小上限")
 // 与 REST 上传分支共用同一个值：同一类文件走哪个入口不该有不同上限
 const MaxTorrentFileSize = 10 << 20
 
-// ReadFileCapped 走白名单校验后读取文件，并限制体积。
-// 「按路径添加种子」的 REST 与 MCP 两个入口共用，避免白名单与体积两份口径各自演化；
-// 上限的必要性：路径由宿主文件选择器给出，选错一个大文件会整份读进内存
-// （HTTP 请求体上限管不到从磁盘读的文件）。
-func ReadFileCapped(fa FileAccess, path string, maxSize int64) ([]byte, error) {
+// OpenReadFile 打开白名单内的普通文件，并在同一文件描述符上固定读取目标。
+// 调用方必须使用返回的文件句柄，不得重新按路径打开，否则会重新引入路径替换竞态。
+func OpenReadFile(fa FileAccess, path string) (*os.File, error) {
 	target, err := fa.AllowRead(path)
 	if err != nil {
 		return nil, err
 	}
-	fi, err := os.Stat(target)
+	file, err := os.Open(target)
 	if err != nil {
 		return nil, err
 	}
-	if fi.Size() > maxSize {
+	openedInfo, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if !openedInfo.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, errors.New("种子路径必须是普通文件")
+	}
+
+	// 复核路径仍在白名单内，并确认它仍指向已打开的文件。
+	verifiedPath, err := fa.AllowRead(target)
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	verifiedInfo, err := os.Stat(verifiedPath)
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if !os.SameFile(openedInfo, verifiedInfo) {
+		_ = file.Close()
+		return nil, errors.New("种子文件在校验期间发生变化，请重试")
+	}
+	return file, nil
+}
+
+// ReadFileCapped 走白名单校验后读取文件，并限制体积。
+// 「按路径添加种子」的 REST 与 MCP 两个入口共用，避免白名单与体积两份口径各自演化。
+func ReadFileCapped(fa FileAccess, path string, maxSize int64) ([]byte, error) {
+	if maxSize < 0 {
 		return nil, ErrFileTooLarge
 	}
-	return os.ReadFile(target)
+	file, err := OpenReadFile(fa, path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	openedInfo, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if openedInfo.Size() > maxSize {
+		return nil, ErrFileTooLarge
+	}
+
+	// Stat 之后文件仍可能增长；多读一个字节即可在不突破上限的前提下识别超限。
+	limit := maxSize
+	if maxSize < int64(^uint64(0)>>1) {
+		limit++
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxSize {
+		return nil, ErrFileTooLarge
+	}
+	return data, nil
 }
 
 // resolve 公共校验：启用开关、非法字符、路径穿越、符号链接解析、白名单比对

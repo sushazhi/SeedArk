@@ -2,6 +2,8 @@ import { useMemo } from 'react'
 import type { FilterOptions, Torrent } from '@/types'
 import { matchesParsedSearch, normalizeSearch, parseSearchQuery } from '@/utils/searchQuery'
 
+const torrentCollator = new Intl.Collator(undefined, { numeric: true })
+
 // 搜索归一化与语法解析在 utils/searchQuery 里：
 // 「一个输入框、四种语法」（包含词 / 排除词 / 短语 / 正则）的解析与既有宽松匹配
 // 都收敛在一个纯函数模块里，列表、保种台与将来的日志页共用同一套语义。
@@ -119,80 +121,66 @@ export function useFilter(
 ) {
   return useMemo(() => {
     let list = torrents
+    const selectedStatus = new Set(filters.status)
+    const selectedLabels = new Set(filters.labels)
+    const selectedSites = new Set(filters.sites)
+    const selectedDirs = new Set(filters.downloadDirs)
+    const selectedErrors = new Set(filters.error)
+    const selectedServers = new Set(filters.servers)
 
-    // 状态过滤
-    if (filters.status.length > 0 && !filters.status.includes('all')) {
+    if (filters.status.length > 0 && !selectedStatus.has('all')) {
       list = list.filter((t) => filters.status.some((s) => matchesStatus(t, s)))
     }
-
-    // 标签过滤
     if (filters.labels.length > 0) {
-      list = list.filter((t) =>
-        filters.labels.some((label) => {
-          if (label === '__none__') return !t.labels || t.labels.length === 0
-          return t.labels?.includes(label) ?? false
-        }),
-      )
+      list = list.filter((t) => {
+        if (selectedLabels.has('__none__') && (!t.labels || t.labels.length === 0)) return true
+        return t.labels?.some((label) => label !== '__none__' && selectedLabels.has(label)) ?? false
+      })
     }
-
-    // 站点过滤（__other__ 表示无站点归属）
     if (filters.sites.length > 0) {
       list = list.filter((t) => {
         const sites = torrentSites[t.id] ?? []
-        return filters.sites.some((s) => (s === '__other__' ? sites.length === 0 : sites.includes(s)))
+        if (selectedSites.has('__other__') && sites.length === 0) return true
+        return sites.some((site) => site !== '__other__' && selectedSites.has(site))
       })
     }
-
-    // 下载目录过滤
-    if (filters.downloadDirs.length > 0) {
-      list = list.filter((t) => filters.downloadDirs.includes(t.downloadDir))
-    }
-
-    // 错误信息过滤（错误分布分组）
-    if (filters.error.length > 0) {
-      list = list.filter((t) => filters.error.includes(t.errorString))
-    }
-
-    // 归属下载器过滤（多服务器聚合）。按服务器名匹配：
-    // 非聚合部署下不给归属字段，此时 servers 恒为空、这段不生效。
+    if (filters.downloadDirs.length > 0) list = list.filter((t) => selectedDirs.has(t.downloadDir))
+    if (filters.error.length > 0) list = list.filter((t) => selectedErrors.has(t.errorString))
     if (filters.servers.length > 0) {
-      list = list.filter((t) => t.serverName != null && filters.servers.includes(t.serverName))
+      list = list.filter((t) => t.serverName != null && selectedServers.has(t.serverName))
     }
 
-    // 搜索：名称 / 哈希。支持 4 种语法（见 utils/searchQuery）：
-    //   `m team`（每个词都要命中）· `"the matrix"`（短语）· `-hdr`（排除）· `/正则/`
-    // 解析只做一次，再逐条判定；不做「每条种子各解析一遍」
     const parsedSearch = parseSearchQuery(filters.search)
     if (!parsedSearch.isEmpty) {
       list = list.filter((t) => matchesParsedSearch([t.name, t.hashString], parsedSearch))
     }
 
-    // 多级排序：第一级状态优先级（下载中 > 做种中 > 暂停等），第二级所选字段
-    const dir = sortOrder === 'asc' ? 1 : -1
-    const strSortFields = ['name', 'tracker', 'label', 'downloadDir', 'hashString', 'server']
-    list = [...list].sort((a, b) => {
-      let r = statusRank(a) - statusRank(b)
-      if (r === 0) {
-        if (strSortFields.includes(sortField)) {
-          const strValue = (t: Torrent): string => {
-            switch (sortField) {
-              case 'name': return t.name
-              case 'tracker': return t.trackerStats?.find((x) => !x.isBackup)?.host ?? t.trackerStats?.[0]?.host ?? ''
-              case 'label': return t.labels?.[0] || ''
-              case 'downloadDir': return t.downloadDir
-              // 归属列按显示名排序；无数值的排在最前，与「-」占位一致
-              case 'server': return t.serverName || ''
-              default: return t.hashString
-            }
-          }
-          r = strValue(a).localeCompare(strValue(b), undefined, { numeric: true })
-        } else {
-          r = sortValue(a, sortField) - sortValue(b, sortField)
-        }
+    const stringSort = ['name', 'tracker', 'label', 'downloadDir', 'hashString', 'server'].includes(sortField)
+    const sortKey = (t: Torrent): string | number => {
+      if (!stringSort) return sortValue(t, sortField)
+      switch (sortField) {
+        case 'name': return t.name
+        case 'tracker': return t.trackerStats?.find((x) => !x.isBackup)?.host ?? t.trackerStats?.[0]?.host ?? ''
+        case 'label': return t.labels?.[0] || ''
+        case 'downloadDir': return t.downloadDir
+        case 'server': return t.serverName || ''
+        default: return t.hashString
       }
-      return r * dir
+    }
+    const direction = sortOrder === 'asc' ? 1 : -1
+    const sorted = list.map((torrent) => ({
+      torrent,
+      rank: statusRank(torrent),
+      key: sortKey(torrent),
+    }))
+    sorted.sort((a, b) => {
+      const rankDiff = a.rank - b.rank
+      if (rankDiff !== 0) return rankDiff * direction
+      const keyDiff = stringSort
+        ? torrentCollator.compare(a.key as string, b.key as string)
+        : (a.key as number) - (b.key as number)
+      return keyDiff * direction
     })
-
-    return list
+    return sorted.map((item) => item.torrent)
   }, [torrents, filters, torrentSites, sortField, sortOrder])
 }

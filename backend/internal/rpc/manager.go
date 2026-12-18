@@ -2,6 +2,9 @@ package rpc
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -25,6 +28,9 @@ const idShift = 40
 // maxLocalID 服务器本地 ID 上限（qBittorrent 的 hash→ID 映射必须落在此范围内）
 const maxLocalID = int64(1) << idShift
 
+// ErrTargetsChanged 表示聚合请求执行期间服务器拓扑发生变化，调用方应在下一轮重新拉取。
+var ErrTargetsChanged = errors.New("下载器配置已变更，丢弃过期的聚合结果")
+
 // Credentials 当前活动连接的凭据。
 // Type 决定用哪个驱动创建后端；既有配置没有该字段，缺省即 Transmission。
 type Credentials struct {
@@ -36,13 +42,14 @@ type Credentials struct {
 
 // Target 一台可聚合的下载器（来自持久化的服务器列表）
 type Target struct {
-	Index   int
-	Kind    driver.Kind
-	Name    string
-	URL     string
-	User    string
-	Pass    string
-	Enabled bool
+	ServerID string
+	Index    int
+	Kind     driver.Kind
+	Name     string
+	URL      string
+	User     string
+	Pass     string
+	Enabled  bool
 }
 
 // member 聚合成员：一个服务器索引对应一个后端实例。
@@ -53,19 +60,30 @@ type member struct {
 	backend driver.Backend
 }
 
+// aggregateListFlight 合并同一下载器拓扑下重叠的聚合列表刷新。
+type aggregateListFlight struct {
+	done           chan struct{}
+	list           []*models.Torrent
+	fetchedVersion uint64
+	err            error
+	version        uint64
+	waiters        int
+}
+
 // Manager 管理下载器后端实例，支持运行期热更新连接配置与多服务器聚合。
 type Manager struct {
 	mu       sync.RWMutex
 	client   driver.Backend
 	cred     Credentials
 	members  map[int]*member // 服务器索引 → 后端（含活动服务器）
-	aggMu    sync.RWMutex
-	aggIndex []int // 参与聚合的服务器索引（有序）
+	aggIndex []int           // 与 members 在同一把锁下发布的聚合服务器索引（有序）
 	lastErr  map[int]string
 	lastSeen map[int]time.Time
 	// 聚合列表缓存（见 router.go 的 GetTorrents）
-	aggList []*models.Torrent
-	aggAt   time.Time
+	aggList       []*models.Torrent
+	aggAt         time.Time
+	aggFlight     *aggregateListFlight
+	targetVersion uint64 // 每次服务器拓扑/活动连接重建时递增，用于拒绝旧请求结果
 }
 
 // NewManager 创建 Manager 并初始化活动后端
@@ -123,13 +141,12 @@ func (m *Manager) Reconfigure(cred Credentials) error {
 	// 各成员的历史拉取错误也随之作废，否则界面上会挂着已删除服务器的报错
 	m.members = map[int]*member{}
 	m.lastErr = map[int]string{}
-	m.mu.Unlock()
-	// 成员实例没了，聚合索引也必须一起清：只留着索引会让 AggregateEnabled() 仍为真、
-	// 而每个成员都判「未就绪」——聚合列表因此一片空白且不报错（见 AggregateTorrents）。
-	// 各调用方随后都会 SyncAggregateTargets 按新状态把它重建回来。
-	m.aggMu.Lock()
+	// 成员实例和聚合索引必须在同一临界区内一起清空，避免读到混合状态。
 	m.aggIndex = nil
-	m.aggMu.Unlock()
+	m.aggList = nil
+	m.aggAt = time.Time{}
+	m.targetVersion++
+	m.mu.Unlock()
 	return nil
 }
 
@@ -147,17 +164,41 @@ func (m *Manager) SetTargets(targets []Target) {
 	next := make(map[int]*member, len(targets))
 	index := make([]int, 0, len(targets))
 	m.mu.Lock()
+	// 错误表按当前服务器索引展示，重建配置时清除旧索引上的错误，避免重排后
+	// 把上一台服务器的错误提示显示到另一台服务器上；本轮连接失败会重新写入。
+	m.lastErr = make(map[int]string)
+	// 先按持久化 ID 建立旧成员索引。服务器重排会改变面板索引，但不应因此
+	// 丢弃已登录的后端实例并重新认证（qBittorrent 可能累计失败登录并封 IP）。
+	oldByServerID := make(map[string]*member, len(m.members))
+	for _, old := range m.members {
+		if old != nil && old.target.ServerID != "" {
+			oldByServerID[old.target.ServerID] = old
+		}
+	}
+	// 已认领的旧成员不能再次复用，否则两行会指向同一个 *member，target/归属互相覆盖。
+	claimed := make(map[*member]bool, len(m.members))
 	for _, t := range targets {
 		if !t.Enabled || t.URL == "" {
 			continue
 		}
 		idx := t.Index
 		index = append(index, idx)
-		if old, ok := m.members[idx]; ok && sameTarget(old.target, t) {
-			// 只有显示名变了：沿用已登录的后端实例，仅刷新名字（qBittorrent 重建
-			// 要重新登录，频繁重建会打爆它的失败登录计数进而封 IP）
+		old := oldByServerID[t.ServerID]
+		if old != nil && claimed[old] {
+			old = nil
+		}
+		if old == nil {
+			fallback := m.members[idx]
+			if fallback != nil && !claimed[fallback] {
+				old = fallback
+			}
+		}
+		if old != nil && sameTarget(old.target, t) {
+			// 连接参数未变：沿用已登录实例，只更新索引、身份和展示信息。
+			claimed[old] = true
 			old.target = t
 			next[idx] = old
+			delete(m.lastErr, idx)
 			continue
 		}
 		b, err := newBackend(Credentials{Type: t.Kind, URL: t.URL, User: t.User, Pass: t.Pass})
@@ -169,35 +210,78 @@ func (m *Manager) SetTargets(targets []Target) {
 		delete(m.lastErr, idx)
 		next[idx] = &member{target: t, backend: b}
 	}
-	m.members = next
-	m.mu.Unlock()
-
 	sort.Ints(index)
-	m.aggMu.Lock()
-	m.aggIndex = index
-	m.aggMu.Unlock()
+	// 单台服务器不启用聚合视图，但仍保留成员元数据供单服务器种子打上稳定归属 ID。
+	// members 与 aggIndex 作为同一个状态快照发布，读者不会观察到新旧配置混合。
+	aggIndex := index
+	if len(aggIndex) < 2 {
+		aggIndex = nil
+	}
+	m.members = next
+	m.aggIndex = aggIndex
+	// 服务器列表的增删、禁用、重排会改变聚合 ID 的编码索引及归属信息。
+	// 不能让 GetTorrents 在 TTL 内继续返回旧列表，否则后续写操作可能按新索引
+	// 把旧列表中的种子 ID 路由到另一台下载器。
+	m.aggList = nil
+	m.aggAt = time.Time{}
+	m.targetVersion++
+	m.mu.Unlock()
 }
 
-// sameTarget 两个目标是否复用同一个后端实例（忽略纯展示用的 Name）
+// targetIdentity 优先使用持久化服务器 ID；旧调用方未提供 ID 时回退到配置摘要。
+// 持久化 ID 不受服务器重排、地址/用户名/密码轮换影响。
+func targetIdentity(t Target) string {
+	if t.ServerID != "" {
+		return t.ServerID
+	}
+	// 兼容未携带持久化 ID 的调用方；新配置路径始终优先使用 ServerID。
+	sum := sha256.Sum256([]byte(t.Kind.String() + "\x00" + t.URL + "\x00" + t.User))
+	return hex.EncodeToString(sum[:])
+}
+
+// sameTarget 两个目标是否复用同一个后端实例。
+// 索引、稳定 ID 和展示名都不是连接参数；身份/位置变化不应触发无意义的重新登录。
 func sameTarget(a, b Target) bool {
-	return a.Index == b.Index && a.Kind == b.Kind && a.URL == b.URL &&
-		a.User == b.User && a.Pass == b.Pass && a.Enabled == b.Enabled
+	return a.Kind == b.Kind && a.URL == b.URL && a.User == b.User &&
+		a.Pass == b.Pass && a.Enabled == b.Enabled
 }
 
 // AggregateEnabled 是否开启了聚合视图
 func (m *Manager) AggregateEnabled() bool {
-	m.aggMu.RLock()
-	defer m.aggMu.RUnlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return len(m.aggIndex) > 0
 }
 
 // AggregateIndexes 参与聚合的服务器索引（有序）
 func (m *Manager) AggregateIndexes() []int {
-	m.aggMu.RLock()
-	defer m.aggMu.RUnlock()
-	out := make([]int, len(m.aggIndex))
-	copy(out, m.aggIndex)
-	return out
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return append([]int(nil), m.aggIndex...)
+}
+
+// aggregateSnapshotVersion 一次性读取聚合索引、成员和拓扑版本，保证来自同一快照。
+func (m *Manager) aggregateSnapshotVersion() ([]int, map[int]member, int, uint64) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	indexes := append([]int(nil), m.aggIndex...)
+	members := make(map[int]member, len(indexes))
+	activeIdx := -1
+	for _, idx := range indexes {
+		if mb, ok := m.members[idx]; ok && mb != nil {
+			members[idx] = *mb
+			if activeIdx < 0 && sameBackend(mb.target, m.cred) {
+				activeIdx = idx
+			}
+		}
+	}
+	return indexes, members, activeIdx, m.targetVersion
+}
+
+// aggregateSnapshot 保留原有接口供只读聚合查询使用。
+func (m *Manager) aggregateSnapshot() ([]int, map[int]member, int) {
+	indexes, members, activeIdx, _ := m.aggregateSnapshotVersion()
+	return indexes, members, activeIdx
 }
 
 // AggregateErrors 各成员最近一次准备失败的原因（供界面提示）
@@ -295,11 +379,24 @@ type IDGroup struct {
 // 每颗种子同时带上归属字段（服务器索引 / 名称 / 下载器类型）。
 // 单台失败只记日志并跳过，不让一台挂掉拖垮整个列表。
 func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, error) {
-	indexes := m.AggregateIndexes()
+	list, _, err := m.aggregateTorrentsVersion(ctx)
+	return list, err
+}
+
+// aggregateTorrentsVersion 仅允许同一拓扑版本的RPC结果更新成员错误和返回给缓存层。
+func (m *Manager) aggregateTorrentsVersion(ctx context.Context) ([]*models.Torrent, uint64, error) {
+	indexes, members, activeIdx, version := m.aggregateSnapshotVersion()
 	if len(indexes) == 0 {
-		return m.ActiveBackend().GetTorrentsFresh(ctx)
+		list, err := m.ActiveBackend().GetTorrentsFresh(ctx)
+		tagged := m.tagSingle(list)
+		m.mu.RLock()
+		current := m.targetVersion
+		m.mu.RUnlock()
+		if current != version {
+			return nil, version, ErrTargetsChanged
+		}
+		return tagged, version, err
 	}
-	activeIdx := m.activeIndex()
 	type result struct {
 		idx      int
 		torrents []*models.Torrent
@@ -308,25 +405,25 @@ func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, err
 	results := make([]result, len(indexes))
 	var wg sync.WaitGroup
 	for i, idx := range indexes {
-		m.mu.RLock()
-		mb, ok := m.members[idx]
-		m.mu.RUnlock()
+		mb, ok := members[idx]
 		if !ok {
 			results[i] = result{idx: idx, err: fmt.Errorf("服务器 %d 未就绪", idx+1)}
 			continue
 		}
 		wg.Add(1)
-		go func(i, idx int, b driver.Backend) {
+		go func(i, idx int, b driver.Backend, target Target) {
 			defer wg.Done()
 			list, err := b.GetTorrentsFresh(ctx)
-			// 打标返回的是复制后的新切片（驱动那份列表同时是它的 TTL 缓存，不能改）；
-			// 结果切片只归本协程持有，无需加锁
-			results[i] = result{idx: idx, torrents: m.tagTorrents(list, idx, idx == activeIdx), err: err}
-		}(i, idx, mb.backend)
+			results[i] = result{idx: idx, torrents: m.tagTorrentsWithTarget(list, idx, idx == activeIdx, target), err: err}
+		}(i, idx, mb.backend, mb.target)
 	}
 	wg.Wait()
 
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.targetVersion != version {
+		return nil, version, ErrTargetsChanged
+	}
 	out := make([]*models.Torrent, 0, 128)
 	for _, r := range results {
 		if r.err != nil {
@@ -338,8 +435,7 @@ func (m *Manager) AggregateTorrents(ctx context.Context) ([]*models.Torrent, err
 		m.lastSeen[r.idx] = time.Now()
 		out = append(out, r.torrents...)
 	}
-	m.mu.Unlock()
-	return out, nil
+	return out, version, nil
 }
 
 // activeIndex 当前活动连接对应的服务器索引。
@@ -359,7 +455,7 @@ func (m *Manager) activeIndex() int {
 
 // sameBackend 目标与当前凭据是否指向同一台下载器
 func sameBackend(t Target, c Credentials) bool {
-	return t.URL == c.URL && t.Kind == driver.NormalizeKind(c.Type.String())
+	return t.URL == c.URL && t.User == c.User && t.Kind == driver.NormalizeKind(c.Type.String())
 }
 
 // tagTorrents 给一台服务器的种子打上「归属 + 全局 ID」。
@@ -368,7 +464,10 @@ func sameBackend(t Target, c Credentials) bool {
 // 写上归属字段，否则合并列表里无法区分哪个是 TR、哪个是 QB（活动服务器恰恰是
 // 唯一「ID 看起来正常」的那台，光看 ID 反而更容易认错）。
 func (m *Manager) tagTorrents(list []*models.Torrent, idx int, active bool) []*models.Torrent {
-	t := m.targetAt(idx)
+	return m.tagTorrentsWithTarget(list, idx, active, m.targetAt(idx))
+}
+
+func (m *Manager) tagTorrentsWithTarget(list []*models.Torrent, idx int, active bool, t Target) []*models.Torrent {
 	name := t.Name
 	if name == "" {
 		name = fmt.Sprintf("服务器 %d", idx+1)
@@ -389,6 +488,7 @@ func (m *Manager) tagTorrents(list []*models.Torrent, idx int, active bool) []*m
 		// 每颗种子取自己的一份地址：共用 &idx 会让后续改一台的归属串改整批种子
 		owner := idx
 		cp.ServerIndex = &owner
+		cp.ServerKey = targetIdentity(t)
 		cp.ServerName = name
 		cp.Kind = t.Kind.String()
 		out = append(out, &cp)

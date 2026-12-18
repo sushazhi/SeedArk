@@ -39,9 +39,8 @@ type Service struct {
 	manager *rpc.Manager
 	store   *state.Store
 
-	// tickMu 串行化一轮计算：后台定时 tick 与「立即应用」可能同时触发，
-	// 避免并发下发 / 并发写状态文件导致接管表互相覆盖
-	tickMu sync.Mutex
+	// tickSem 串行化一轮计算；等待者可响应 Context 取消。
+	tickSem chan struct{}
 
 	siteMu    sync.Mutex
 	siteNames map[int64][]string
@@ -50,7 +49,7 @@ type Service struct {
 
 // New 创建组内总限速引擎
 func New(manager *rpc.Manager, store *state.Store) *Service {
-	return &Service{manager: manager, store: store}
+	return &Service{manager: manager, store: store, tickSem: make(chan struct{}, 1)}
 }
 
 // Result 一轮限速计算的统计，供「立即执行」接口回显
@@ -80,14 +79,32 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		_, _ = s.Tick(ctx)
+		if _, err := s.Tick(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("组内总限速：本轮执行失败", "err", err)
+		}
+	}
+}
+
+// acquireTick 等待单轮执行槽；等待期间可响应请求取消和服务退出。
+func (s *Service) acquireTick(ctx context.Context) error {
+	select {
+	case s.tickSem <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-s.tickSem
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
 // Tick 执行一轮组内限速计算与下发
 func (s *Service) Tick(ctx context.Context) (*Result, error) {
-	s.tickMu.Lock()
-	defer s.tickMu.Unlock()
+	if err := s.acquireTick(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { <-s.tickSem }()
 	// 当前下载器不具备「遵循全局限速」语义（qBittorrent 的单种限速是绝对值）：
 	// 引擎的接管判定 isFixed() 依赖该标记区分「用户手动限速」与「引擎写入」，
 	// 缺了它会把用户手动设的限速误判为可接管并覆盖掉，因此直接不启用。
@@ -115,6 +132,10 @@ func (s *Service) Tick(ctx context.Context) (*Result, error) {
 		slog.Warn("组内限速：获取种子列表失败", "err", err)
 		return res, err
 	}
+	// 活动服务器的 ID 在聚合视图中不编码；切换活动服务器后，同一颗种子的
+	// 展示 ID 会变化。先按「服务器索引 + 本地 ID」迁移接管记录，避免误删记录
+	// 导致旧服务器上残留引擎限速。
+	st.SpeedPolicyApplied = reconcileAppliedIdentity(st.SpeedPolicyApplied, torrents)
 	// 上面的门卫只看活动下载器，聚合列表里可能混着不支持该语义的成员：
 	// qBittorrent 没有 honorsSessionLimits，接管会把用户手动设的单种限速当成引擎
 	// 写的并覆盖掉，还原时又只能清成 0（不限速）而不是恢复原值，因此逐台剔掉。
@@ -286,8 +307,12 @@ func (s *Service) sync(ctx context.Context, torrents []*rpc.Torrent, desired map
 				}
 				a, ok := newApplied[id]
 				if !ok {
-					// 首次接管：记下接管前的 honors 原值，释放时按它还原
-					a = state.SpeedApplied{Honors: t.HonorsSessionLimits}
+					// 首次接管：记下接管前的 honors 原值和稳定下载器归属
+					a = speedAppliedIdentity(t)
+					a.Honors = t.HonorsSessionLimits
+				} else if a.ServerIndex == nil && t.ServerIndex != nil {
+					// 兼容旧版本留下的接管记录：当前 ID 仍能匹配时补齐归属信息
+					a = speedAppliedIdentity(t, a)
 				}
 				if dir == state.SpeedDirectionUp {
 					a.Up = dcap
@@ -315,12 +340,8 @@ func (s *Service) sync(ctx context.Context, torrents []*rpc.Torrent, desired map
 			clearApplied(newApplied, id, dir)
 		}
 	}
-	// 接管表里已不存在的种子（被删除）直接清理
-	for id := range newApplied {
-		if _, ok := byID[id]; !ok {
-			delete(newApplied, id)
-		}
-	}
+	// 已知归属且所属下载器可见的孤立记录已由 reconcileAppliedIdentity 清理。
+	// 不在当前聚合列表中的其他记录可能属于离线/禁用下载器，必须保留。
 
 	// 下发限速：成功与否的接管记录都已写入 newApplied——
 	// 失败时种子仍保持原样，下轮会按「引擎未接管」再次尝试下发
@@ -364,6 +385,93 @@ func (s *Service) sync(ctx context.Context, torrents []*rpc.Torrent, desired map
 	}
 }
 
+// speedAppliedIdentity 为限速接管记录附加稳定的下载器归属。
+func speedAppliedIdentity(t *rpc.Torrent, existing ...state.SpeedApplied) state.SpeedApplied {
+	var a state.SpeedApplied
+	if len(existing) > 0 {
+		a = existing[0]
+	}
+	if t == nil {
+		return a
+	}
+	a.ServerKey = t.ServerKey
+	if t.ServerIndex != nil {
+		idx := *t.ServerIndex
+		a.ServerIndex = &idx
+	}
+	a.LocalID = localTorrentID(t.ID)
+	return a
+}
+
+// reconcileAppliedIdentity 把持久化接管记录映射到当前聚合列表的 ID。
+// 稳定摘要不依赖服务器列表索引，因此活动切换、服务器重排后仍能找到原下载器。
+// 旧记录优先按原 ID 精确匹配；无法安全识别的记录保留，不猜测目标。
+func reconcileAppliedIdentity(applied map[int64]state.SpeedApplied, torrents []*rpc.Torrent) map[int64]state.SpeedApplied {
+	if len(applied) == 0 {
+		return applied
+	}
+	type ownerKey struct {
+		server int
+		local  int64
+	}
+	currentByKey := make(map[string]*rpc.Torrent, len(torrents))
+	currentByIndex := make(map[ownerKey]*rpc.Torrent, len(torrents))
+	currentByID := make(map[int64]*rpc.Torrent, len(torrents))
+	seenServers := make(map[string]struct{}, len(torrents))
+	seenIndexes := make(map[int]struct{}, len(torrents))
+	for _, t := range torrents {
+		if t == nil {
+			continue
+		}
+		currentByID[t.ID] = t
+		localID := localTorrentID(t.ID)
+		if t.ServerKey != "" {
+			seenServers[t.ServerKey] = struct{}{}
+			currentByKey[t.ServerKey+"\x00"+strconv.FormatInt(localID, 10)] = t
+		}
+		if t.ServerIndex != nil {
+			seenIndexes[*t.ServerIndex] = struct{}{}
+			currentByIndex[ownerKey{server: *t.ServerIndex, local: localID}] = t
+		}
+	}
+	out := make(map[int64]state.SpeedApplied, len(applied))
+	for id, a := range applied {
+		var current *rpc.Torrent
+		switch {
+		case a.ServerKey != "":
+			current = currentByKey[a.ServerKey+"\x00"+strconv.FormatInt(a.LocalID, 10)]
+		case a.ServerIndex != nil:
+			current = currentByIndex[ownerKey{server: *a.ServerIndex, local: a.LocalID}]
+		default:
+			current = currentByID[id]
+		}
+		if current != nil {
+			out[current.ID] = speedAppliedIdentity(current, a)
+			continue
+		}
+		// 只有当所属下载器当前确实出现在聚合结果中，才能确认该本地种子已不存在。
+		// 下载器离线、禁用或暂时不可见时必须保留记录，避免丢失后续释放限速所需的信息。
+		if a.ServerKey != "" {
+			if _, serverAvailable := seenServers[a.ServerKey]; serverAvailable {
+				continue
+			}
+		} else if a.ServerIndex != nil {
+			if _, serverAvailable := seenIndexes[*a.ServerIndex]; serverAvailable {
+				continue
+			}
+		}
+		// 归属未知或所属下载器不可见：保留，绝不猜测到另一台同号种子。
+		out[id] = a
+	}
+	return out
+}
+
+// localTorrentID 还原列表 ID 对应的下载器本地 ID。
+func localTorrentID(id int64) int64 {
+	_, localID := rpc.DecodeID(id)
+	return localID
+}
+
 // clearApplied 清除接管表中某方向的值，两个方向都清空时删除整条记录
 func clearApplied(m map[int64]state.SpeedApplied, id int64, dir string) {
 	a, ok := m[id]
@@ -394,6 +502,7 @@ func (s *Service) releaseAll(ctx context.Context, st *state.State) (persisted bo
 		slog.Warn("组内限速：关闭还原时获取种子列表失败，下轮重试", "err", err)
 		return true
 	}
+	st.SpeedPolicyApplied = reconcileAppliedIdentity(st.SpeedPolicyApplied, torrents)
 	byID := make(map[int64]*rpc.Torrent, len(torrents))
 	for _, t := range torrents {
 		if t != nil {
@@ -401,10 +510,13 @@ func (s *Service) releaseAll(ctx context.Context, st *state.State) (persisted bo
 		}
 	}
 	relBucket := map[string][]int64{}
+	kept := map[int64]state.SpeedApplied{}
 	for id, a := range st.SpeedPolicyApplied {
 		t, ok := byID[id]
 		if !ok {
-			continue // 种子已被删除：直接清记录
+			// 记录可能属于暂时离线/禁用的下载器；保留到该下载器重新可见后再释放。
+			kept[id] = a
+			continue
 		}
 		for dir, cap := range map[string]int64{state.SpeedDirectionDown: a.Down, state.SpeedDirectionUp: a.Up} {
 			if cap <= 0 {
@@ -417,11 +529,10 @@ func (s *Service) releaseAll(ctx context.Context, st *state.State) (persisted bo
 		}
 	}
 	if len(relBucket) == 0 {
-		return s.store.PersistUpdate(func(st2 *state.State) { st2.SpeedPolicyApplied = map[int64]state.SpeedApplied{} },
+		return s.store.PersistUpdate(func(st2 *state.State) { st2.SpeedPolicyApplied = kept },
 			"组内限速：接管记录未能写入状态文件，重启后可能重复下发或漏释放")
 	}
-	// 还原失败的 id 保留接管记录，下轮再试
-	kept := map[int64]state.SpeedApplied{}
+	// 还原失败的 id 保留接管记录，下轮重试
 	for key, ids := range relBucket {
 		dir, honors := parseRelKey(key)
 		if err := s.manager.SetTorrent(ctx, ids, releasePayload(dir, honors)); err != nil {

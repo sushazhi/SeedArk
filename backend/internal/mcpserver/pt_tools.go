@@ -3,6 +3,8 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"sort"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sushazhi/seedark/backend/internal/pt"
@@ -21,7 +23,8 @@ type ptLedgerIn struct {
 	// Only 过滤欠佳资产。注意：描述里不要写 "key=value" 形式——
 	// go-sdk 会把以 WORD= 开头的 jsonschema 标签当作指令，直接 panic。
 	Only  string `json:"only,omitempty" jsonschema:"过滤范围：可选值 idle 表示连续无上传、invalid 表示站点已删种、contract 表示已设保种契约；留空返回全部"`
-	Sort  string `json:"sort,omitempty" jsonschema:"排序字段：保种分（默认）、体积、连续无上传天数、上传效率"`
+	Site  string `json:"site,omitempty" jsonschema:"按站点名称不区分大小写筛选"`
+	Sort  string `json:"sort,omitempty" jsonschema:"排序字段：score（保种分，默认）、size（体积）、idle（连续无上传天数）、efficiency（上传效率）"`
 	Limit int    `json:"limit,omitempty" jsonschema:"返回的最大行数，默认 50，上限 500"`
 }
 
@@ -61,16 +64,13 @@ func (s *Server) ptSeedLedger(ctx context.Context, _ *mcp.CallToolRequest, in pt
 	if err != nil {
 		return nil, nil, errors.New(err.Error())
 	}
-	rows := l.Rows
-	switch in.Only {
-	case "idle":
-		rows = filterRows(rows, func(r pt.TorrentRef) bool { return r.IdleDays >= 7 })
-	case "invalid":
-		rows = filterRows(rows, func(r pt.TorrentRef) bool { return r.InvalidSeed })
-	case "contract":
-		rows = filterRows(rows, func(r pt.TorrentRef) bool { return r.HasContract })
+	rows, err := filterLedgerRows(l.Rows, in.Only, in.Site)
+	if err != nil {
+		return nil, nil, err
 	}
-	switch in.Sort {
+	sortBy := strings.ToLower(strings.TrimSpace(in.Sort))
+	switch sortBy {
+	case "", "score":
 	case "size":
 		sortRows(rows, func(a, b pt.TorrentRef) bool { return a.Size > b.Size })
 	case "idle":
@@ -78,7 +78,7 @@ func (s *Server) ptSeedLedger(ctx context.Context, _ *mcp.CallToolRequest, in pt
 	case "efficiency":
 		sortRows(rows, func(a, b pt.TorrentRef) bool { return a.Efficiency > b.Efficiency })
 	default:
-		// Ledger 已按保种分排好
+		return nil, nil, errors.New("sort 仅支持 score/size/idle/efficiency")
 	}
 
 	limit := in.Limit
@@ -111,12 +111,14 @@ func (s *Server) ptSeedLedger(ctx context.Context, _ *mcp.CallToolRequest, in pt
 	today := map[string]any{
 		"note": "今日增量严格对比前一自然日；quality 不是 exact 时该数字不可当作完整增量",
 	}
-	if ovErr == nil && ov != nil {
+	if ovErr != nil {
+		today["note"] = "今日增量不可用：" + ovErr.Error()
+	} else if ov != nil {
 		today["uploadedBytes"] = ov.UploadedToday
 		today["quality"] = string(ov.TodayQuality)
 		today["detail"] = ov.TodayNote
 	} else {
-		today["note"] = "今日增量不可用：" + ovErr.Error()
+		today["note"] = "今日增量暂不可用：暂无概览数据"
 	}
 	return nil, map[string]any{
 		"totals": l.Totals,
@@ -131,8 +133,29 @@ func (s *Server) ptSeedLedger(ctx context.Context, _ *mcp.CallToolRequest, in pt
 		},
 		"matched":  matched,
 		"returned": len(out),
+		"summaryScope": "totals 与 sites 为全库统计；rows 已应用 only/site 筛选",
 		"rows":     out,
 	}, nil
+}
+
+// filterLedgerRows 按资产状态与站点筛选台账行；返回副本，避免修改服务层缓存。
+func filterLedgerRows(rows []pt.TorrentRef, only, site string) ([]pt.TorrentRef, error) {
+	out := append([]pt.TorrentRef(nil), rows...)
+	switch strings.ToLower(strings.TrimSpace(only)) {
+	case "":
+	case "idle":
+		out = filterRows(out, func(r pt.TorrentRef) bool { return r.IdleDays >= 7 })
+	case "invalid":
+		out = filterRows(out, func(r pt.TorrentRef) bool { return r.InvalidSeed })
+	case "contract":
+		out = filterRows(out, func(r pt.TorrentRef) bool { return r.HasContract })
+	default:
+		return nil, errors.New("only 仅支持 idle/invalid/contract")
+	}
+	if needle := strings.ToLower(strings.TrimSpace(site)); needle != "" {
+		out = filterRows(out, func(r pt.TorrentRef) bool { return strings.Contains(strings.ToLower(r.Site), needle) })
+	}
+	return out, nil
 }
 
 func filterRows(in []pt.TorrentRef, keep func(pt.TorrentRef) bool) []pt.TorrentRef {
@@ -146,12 +169,7 @@ func filterRows(in []pt.TorrentRef, keep func(pt.TorrentRef) bool) []pt.TorrentR
 }
 
 func sortRows(in []pt.TorrentRef, less func(a, b pt.TorrentRef) bool) {
-	// 行数可达数千，用标准库排序即可（稳定性对展示无关紧要）
-	for i := 1; i < len(in); i++ {
-		for j := i; j > 0 && less(in[j], in[j-1]); j-- {
-			in[j], in[j-1] = in[j-1], in[j]
-		}
-	}
+	sort.SliceStable(in, func(i, j int) bool { return less(in[i], in[j]) })
 }
 
 // ---- pt_release_calendar ----

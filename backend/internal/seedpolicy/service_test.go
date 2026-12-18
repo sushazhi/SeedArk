@@ -1,6 +1,8 @@
 package seedpolicy
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/sushazhi/seedark/backend/internal/models"
@@ -240,5 +242,17 @@ func TestAppendLogsTrims(t *testing.T) {
 	}
 	if out[0].Torrent != "new" {
 		t.Error("截断应保留最新记录")
+	}
+}
+
+
+// A queued manual Tick must not pin shutdown after the active round is cancelled.
+func TestAcquireTickHonorsContextCancellation(t *testing.T) {
+	s := &Service{tickSem: make(chan struct{}, 1)}
+	s.tickSem <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.acquireTick(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("acquireTick() error = %v, want context.Canceled", err)
 	}
 }

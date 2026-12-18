@@ -1,8 +1,11 @@
 package state
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 )
 
@@ -97,5 +100,208 @@ func TestUpdatePersistsBeforePublishingMemory(t *testing.T) {
 	}
 	if got := reloaded.Get(); len(got.Servers) != 1 || got.Servers[0].Name != "persisted" {
 		t.Fatalf("重载状态不符合预期: %+v", got.Servers)
+	}
+}
+
+
+// Get 必须返回独立副本，调用方修改嵌套 map/slice 不得污染 Store 内部状态。
+func TestGetReturnsDeepCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(st *State) {
+		st.Servers = append(st.Servers, Server{Name: "original"})
+		st.ProcessedMoves["rule-a"] = "hash-a"
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	copy := store.Get()
+	copy.Servers[0].Name = "mutated"
+	copy.ProcessedMoves["rule-a"] = "mutated"
+	copy.ProcessedMoves["new"] = "entry"
+
+	got := store.Get()
+	if got.Servers[0].Name != "original" {
+		t.Fatalf("修改 Get 返回值污染了 Store: server=%q", got.Servers[0].Name)
+	}
+	if got.ProcessedMoves["rule-a"] != "hash-a" {
+		t.Fatalf("修改嵌套 map 污染了 Store: value=%q", got.ProcessedMoves["rule-a"])
+	}
+	if _, ok := got.ProcessedMoves["new"]; ok {
+		t.Fatal("Get 返回的 map 不应与 Store 内部共享")
+	}
+}
+
+// 并发 Update 必须串行持久化，不能丢失成功提交的变更。
+func TestConcurrentUpdatesArePersisted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 24
+	var wg sync.WaitGroup
+	errCh := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errCh <- store.Update(func(st *State) {
+				st.Servers = append(st.Servers, Server{Name: fmt.Sprintf("server-%02d", i)})
+			})
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reloaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(reloaded.Get().Servers); got != workers {
+		t.Fatalf("并发更新丢失：want=%d got=%d", workers, got)
+	}
+}
+
+// 状态文件包含下载器凭据，Unix 文件权限必须限制为属主读写。
+func TestStateFilePermissionsAreOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 文件权限语义不同")
+	}
+	path := filepath.Join(t.TempDir(), "state.json")
+	if _, err := Load(path); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("状态文件权限应为 0600，实际为 %04o", got)
+	}
+}
+
+
+// 连续归档损坏状态时必须保留每一份原件，不能覆盖已有备份。
+func TestArchiveCorruptStateFileKeepsEveryBackup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sa-state.json")
+	if err := os.WriteFile(path, []byte("first broken state"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := archiveCorruptStateFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("second broken state"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second, err := archiveCorruptStateFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatalf("重复归档返回相同路径：%q", first)
+	}
+	for name, want := range map[string]string{first: "first broken state", second: "second broken state"} {
+		got, err := os.ReadFile(name)
+		if err != nil || string(got) != want {
+			t.Fatalf("备份内容不符 %q: got=%q err=%v want=%q", name, got, err, want)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("成功归档后原路径应被移除，stat err=%v", err)
+	}
+}
+
+
+// v3 以前的状态文件缺少新增映射字段；加载时必须补齐，且旧 move 动作安全降级。
+func TestLoadLegacyStateNormalizesNewFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.json")
+	legacy := `{"servers":[{"name":"legacy","url":"http://127.0.0.1:9091"}],"seedPolicyRules":[{"id":"old-rule","action":"move"}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := store.Get()
+	if len(got.Servers) != 1 || got.Servers[0].Name != "legacy" {
+		t.Fatalf("旧下载器配置未保留：%+v", got.Servers)
+	}
+	if len(got.SeedPolicyRules) != 1 || got.SeedPolicyRules[0].Action != PolicyActionPause {
+		t.Fatalf("旧 move 动作未安全降级：%+v", got.SeedPolicyRules)
+	}
+	if got.ProcessedMoves == nil || got.ProcessedPolicy == nil || got.SpeedPolicyApplied == nil {
+		t.Fatal("旧状态缺少的 map 字段应被 normalize 补齐")
+	}
+	if got.SpeedPolicyRules == nil || got.SiteProfiles == nil {
+		t.Fatal("旧状态缺少的 slice 字段应被 normalize 补齐")
+	}
+}
+
+
+// 如果状态文件在 Load 读取损坏内容后被外部修复/替换，归档不得把新文件覆盖成默认状态。
+func TestArchiveCorruptStateFileRejectsConcurrentReplacement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sa-state.json")
+	original := []byte("{broken json")
+	repaired := []byte(`{"servers":[]}`)
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟 Load 读到损坏内容后，外部进程先修复了文件。
+	if err := os.WriteFile(path, repaired, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archiveCorruptStateFile(path, original); err == nil {
+		t.Fatal("文件内容已变化时应拒绝归档")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(repaired) {
+		t.Fatalf("外部修复后的文件必须保留，got=%q err=%v", got, err)
+	}
+	matches, err := filepath.Glob(path + ".corrupt*")
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("拒绝归档后不应留下不完整备份：matches=%v err=%v", matches, err)
+	}
+}
+
+
+// 旧状态中的服务器没有 ID 时，Load 必须生成并立即持久化，重启后身份保持不变。
+func TestLoadMigratesAndPersistsServerIDs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	legacy := `{"servers":[{"name":"one","type":"transmission","url":"http://one","user":"u","pass":"p","enabled":true},{"name":"two","type":"qbittorrent","url":"http://two","user":"u","pass":"p","enabled":true}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Load(path)
+	if err != nil { t.Fatal(err) }
+	first := store.Get().Servers
+	if len(first) != 2 || first[0].ID == "" || first[1].ID == "" || first[0].ID == first[1].ID {
+		t.Fatalf("迁移后服务器 ID 无效: %+v", first)
+	}
+	reloaded, err := Load(path)
+	if err != nil { t.Fatal(err) }
+	second := reloaded.Get().Servers
+	if second[0].ID != first[0].ID || second[1].ID != first[1].ID {
+		t.Fatalf("服务器 ID 未持久化: first=%+v second=%+v", first, second)
+	}
+}
+
+// 重复 ID 不允许造成两个下载器共享同一身份。
+func TestNormalizeReplacesDuplicateServerIDs(t *testing.T) {
+	st := State{Servers: []Server{{ID: "duplicate"}, {ID: "duplicate"}}}
+	if !st.normalize() { t.Fatal("重复 ID 应触发迁移") }
+	if st.Servers[0].ID == "" || st.Servers[1].ID == "" || st.Servers[0].ID == st.Servers[1].ID {
+		t.Fatalf("重复 ID 未修复: %+v", st.Servers)
 	}
 }

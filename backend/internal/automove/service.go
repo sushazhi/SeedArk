@@ -31,7 +31,9 @@ func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	for {
-		s.Tick(ctx)
+		if err := s.Tick(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("自动文件管理：本轮执行失败", "err", err)
+		}
 		select {
 		case <-ctx.Done():
 			return

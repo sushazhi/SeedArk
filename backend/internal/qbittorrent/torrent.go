@@ -3,6 +3,8 @@ package qbittorrent
 import (
 	"context"
 	"crypto/sha1"
+	"encoding/base32"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -172,26 +174,94 @@ func (c *Client) GetTorrentsFresh(ctx context.Context) ([]*models.Torrent, error
 const listCacheTTL = 6 * time.Second
 
 func (c *Client) getTorrents(ctx context.Context, force bool) ([]*models.Torrent, error) {
+	return c.getTorrentsWithFetch(ctx, force, c.fetchTorrentList)
+}
+
+// getTorrentsWithFetch 合并重叠刷新。Fresh 调用（force=true）不能复用任何已开始的刷新，
+// 否则写操作后的确认会读到写操作前的列表；它只能排到当前刷新之后执行。
+// 缓存已被写操作作废（epoch 变化）时，普通调用同样不能复用写前开始的刷新。
+func (c *Client) getTorrentsWithFetch(ctx context.Context, force bool, fetch func(context.Context) ([]*models.Torrent, error)) ([]*models.Torrent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	c.listMu.Lock()
 	if !force && c.listCache != nil && time.Since(c.listCached) < listCacheTTL {
 		out := c.listCache
 		c.listMu.Unlock()
 		return out, nil
 	}
+	if flight := c.listFlight; flight != nil {
+		joinable := !force && flight.epoch == c.listEpoch
+		var target *torrentListFlight
+		if joinable {
+			target = flight
+		} else {
+			if flight.next == nil {
+				flight.next = &torrentListFlight{done: make(chan struct{}), fetch: fetch, force: true, epoch: c.listEpoch}
+			}
+			target = flight.next
+		}
+		target.waiters++
+		c.listMu.Unlock()
+		select {
+		case <-ctx.Done():
+			c.listMu.Lock()
+			target.waiters--
+			c.listMu.Unlock()
+			return nil, ctx.Err()
+		case <-target.done:
+			c.listMu.Lock()
+			target.waiters--
+			c.listMu.Unlock()
+			return target.list, target.err
+		}
+	}
+	flight := &torrentListFlight{done: make(chan struct{}), fetch: fetch, force: force, epoch: c.listEpoch}
+	c.listFlight = flight
 	c.listMu.Unlock()
+	c.runTorrentListFlight(flight)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-flight.done:
+		return flight.list, flight.err
+	}
+}
 
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
+// runTorrentListFlight 将共享 RPC 与调用方生命周期解耦，并串行执行排队中的后续刷新。
+func (c *Client) runTorrentListFlight(flight *torrentListFlight) {
+	go func() {
+		requestCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		list, err := flight.fetch(requestCtx)
+		cancel()
+		c.listMu.Lock()
+		flight.list, flight.err = list, err
+		// 只有本次读取所属的缓存代数仍有效（期间没有写操作作废缓存），结果才能回写缓存。
+		if err == nil && flight.epoch == c.listEpoch {
+			c.listCache = list
+			c.listCached = time.Now()
+		}
+		next := flight.next
+		if c.listFlight == flight {
+			c.listFlight = next
+			if next != nil {
+				next.epoch = c.listEpoch
+			}
+		}
+		close(flight.done)
+		c.listMu.Unlock()
+		if next != nil {
+			c.runTorrentListFlight(next)
+		}
+	}()
+}
+
+func (c *Client) fetchTorrentList(ctx context.Context) ([]*models.Torrent, error) {
 	var raw []torrentInfo
 	if err := c.get(ctx, "torrents/info", nil, &raw); err != nil {
 		return nil, err
 	}
-	out := c.mapTorrents(raw)
-	c.listMu.Lock()
-	c.listCache = out
-	c.listCached = time.Now()
-	c.listMu.Unlock()
-	return out, nil
+	return c.mapTorrents(raw), nil
 }
 
 // GetTorrentDetail 获取单个种子详情（文件 / Peers / Tracker / 块位图）
@@ -386,6 +456,9 @@ func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir 
 	if err != nil {
 		return 0, err
 	}
+	if err := checkLegacyAddFailure(resp); err != nil {
+		return 0, err
+	}
 	// Web API 2.15+（qBittorrent 5.2）返回 JSON 带 added_torrent_ids；
 	// 旧版本只回 "Ok."，此时用文件内容自行算出 infohash 定位刚添加的种子
 	hash := addedHash(resp)
@@ -424,6 +497,29 @@ func (c *Client) applyFileSelection(ctx context.Context, hash string, wanted, un
 func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+
+	// qBittorrent 5.2 / WebAPI 2.15 会在 Accept: application/json 时回传
+	// added_torrent_ids；旧版（包括 4.x）只回 "Ok."。磁力可从 BTIH/BTMH
+	// 计算 hash，但 HTTP .torrent URL 没有可推导的 infohash，因此旧版需要
+	// 在提交前记录现有 hash，提交后用列表差集定位新种子，不能把已成功添加
+	// 的请求误报成失败。
+	var previousHashes map[string]struct{}
+	if hashFromMagnet(link) == "" {
+		structured, versionErr := c.webAPIAtLeast(ctx, 2, 15)
+		if versionErr != nil || !structured {
+			before, err := c.GetTorrentsFresh(ctx)
+			if err != nil {
+				return 0, fmt.Errorf("添加 HTTP 种子前读取现有列表失败: %w", err)
+			}
+			previousHashes = make(map[string]struct{}, len(before))
+			for _, torrent := range before {
+				if torrent != nil && torrent.HashString != "" {
+					previousHashes[torrent.HashString] = struct{}{}
+				}
+			}
+		}
+	}
+
 	form := url.Values{
 		"urls":    {link},
 		"paused":  {boolStr(paused)},
@@ -441,15 +537,58 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 	if err != nil {
 		return 0, err
 	}
-	if hash := addedHash(resp); hash != "" {
-		c.syncIDs([]string{hash})
-		return c.IDFor(hash), nil
+	if err := checkLegacyAddFailure(resp); err != nil {
+		return 0, err
+	}
+	report, reportErr := parseAddReport(resp)
+	if reportErr != nil {
+		return 0, reportErr
+	}
+	if report != nil && len(report.AddedIDs) > 0 {
+		hash := strings.ToLower(strings.TrimSpace(report.AddedIDs[0]))
+		if hash != "" {
+			c.syncIDs([]string{hash})
+			return c.IDFor(hash), nil
+		}
 	}
 	if hash := hashFromMagnet(link); hash != "" {
 		c.syncIDs([]string{hash})
 		return c.IDFor(hash), nil
 	}
-	return 0, fmt.Errorf("添加成功但未返回种子标识（旧版本 qBittorrent 不支持回传 hash，请刷新列表）")
+	if previousHashes != nil {
+		after, err := c.GetTorrentsFresh(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("HTTP 种子链接已提交，但刷新列表确认种子 ID 失败: %w", err)
+		}
+		var added []*models.Torrent
+		for _, torrent := range after {
+			if torrent == nil || torrent.HashString == "" {
+				continue
+			}
+			if _, existed := previousHashes[torrent.HashString]; !existed {
+				added = append(added, torrent)
+			}
+		}
+		if len(added) == 1 {
+			return added[0].ID, nil
+		}
+		if len(added) == 0 {
+			return 0, fmt.Errorf("qBittorrent 已接受 HTTP 种子链接，但列表中未发现新增种子；请刷新列表确认，避免重复提交")
+		}
+		return 0, fmt.Errorf("HTTP 种子链接已提交，但检测到 %d 个并发新增种子，无法安全确定对应 ID；请刷新列表确认", len(added))
+	}
+	return 0, fmt.Errorf("qBittorrent 未返回 HTTP 种子的标识；请刷新列表确认是否已添加")
+}
+
+// checkLegacyAddFailure handles the plain-text response used by older qBittorrent
+// Web API versions. A HTTP 200 response containing "Fails." is not a successful
+// add; in particular, magnet hashes must not be treated as proof that the server
+// accepted the request.
+func checkLegacyAddFailure(resp []byte) error {
+	if strings.EqualFold(strings.TrimSpace(string(resp)), "Fails.") {
+		return fmt.Errorf("qBittorrent 添加失败：服务器返回 Fails.（种子可能已存在，或链接/文件无效）")
+	}
+	return nil
 }
 
 // torrentAddReport Web API 2.15（qBittorrent 5.2）的 torrents/add JSON 响应：
@@ -480,20 +619,66 @@ func parseAddReport(resp []byte) (*torrentAddReport, error) {
 	if err := json.Unmarshal(resp, &out); err != nil {
 		return nil, nil
 	}
-	if out.FailureCnt > 0 && len(out.AddedIDs) == 0 {
+	if len(out.AddedIDs) == 0 && out.FailureCnt > 0 {
 		return &out, fmt.Errorf("qBittorrent 报告添加失败（success=%d pending=%d failure=%d）",
+			out.SuccessCnt, out.PendingCnt, out.FailureCnt)
+	}
+	if len(out.AddedIDs) == 0 && out.SuccessCnt == 0 && out.PendingCnt == 0 {
+		return &out, fmt.Errorf("qBittorrent 未确认种子添加成功（success=%d pending=%d failure=%d）",
 			out.SuccessCnt, out.PendingCnt, out.FailureCnt)
 	}
 	return &out, nil
 }
 
-// hashFromMagnet 从磁力链接取 btih（v1/v2）
+// hashFromMagnet 从磁力链接提取 qBittorrent 所需的 infohash。
+// BTIH v1 同时允许 40 位十六进制和 32 位 Base32；后者在很多客户端复制的
+// magnet 链接中很常见。纯 v2 magnet 使用 btmh multihash：1220 + 64 位 SHA-256。
 func hashFromMagnet(link string) string {
-	m := regexp.MustCompile(`(?i)xt=urn:btih:([0-9a-f]{40}|[0-9a-f]{64})`).FindStringSubmatch(link)
-	if len(m) < 2 {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || !strings.EqualFold(u.Scheme, "magnet") {
 		return ""
 	}
-	return strings.ToLower(m[1])
+
+	var xtValues []string
+	for key, values := range u.Query() {
+		if strings.EqualFold(key, "xt") {
+			xtValues = append(xtValues, values...)
+		}
+	}
+
+	// 混合 v1/v2 magnet 可能同时提供 BTIH 与 BTMH。优先 BTIH：
+	// qBittorrent 的兼容 hash 字段对混合种子沿用 v1 infohash，顺序必须确定。
+	for _, prefix := range []string{"urn:btih:", "urn:btmh:"} {
+		for _, raw := range xtValues {
+			xt := strings.TrimSpace(raw)
+			if !strings.HasPrefix(strings.ToLower(xt), prefix) {
+				continue
+			}
+			encoded := strings.TrimSpace(xt[len(prefix):])
+			if prefix == "urn:btih:" {
+				switch len(encoded) {
+				case 40, 64:
+					if _, err := hex.DecodeString(encoded); err == nil {
+						return strings.ToLower(encoded)
+					}
+				case 32:
+					decoded, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(encoded))
+					if err == nil && len(decoded) == 20 {
+						return hex.EncodeToString(decoded)
+					}
+				}
+				continue
+			}
+
+			// multihash 0x12 0x20 表示 SHA-256，后续恰好 32 字节。
+			if len(encoded) == 68 && strings.EqualFold(encoded[:4], "1220") {
+				if decoded, err := hex.DecodeString(encoded[4:]); err == nil && len(decoded) == 32 {
+					return strings.ToLower(encoded[4:])
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // ---- 基本操作 ----
@@ -569,6 +754,7 @@ func (c *Client) RemoveTorrents(ctx context.Context, ids []int64, deleteData boo
 func (c *Client) invalidate() {
 	c.listMu.Lock()
 	c.listCache = nil
+	c.listEpoch++
 	c.listMu.Unlock()
 	c.trackerMu.Lock()
 	c.trackerTime = time.Time{}

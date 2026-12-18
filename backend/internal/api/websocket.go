@@ -47,6 +47,7 @@ type Hub struct {
 	mu          sync.RWMutex
 	curTorrents []*models.Torrent // 最近一轮种子快照（新客户端接入时全量补发）
 	prevByID    map[int64][]byte  // 上一轮每个种子的 JSON 字节，作为增量 diff 的基准
+	prevModels  map[int64]*models.Torrent // 上一轮只读对象；指针未变时复用 JSON
 	clients     map[*wsClient]struct{}
 	clientCount atomic.Int64
 	register    chan *wsClient
@@ -55,6 +56,7 @@ type Hub struct {
 	// bump 唤醒拉取协程（容量 1，多次 Bump 合并为一次补拉）
 	bump chan struct{}
 	ctx  context.Context
+	wg   sync.WaitGroup
 }
 
 // NewHub 创建 Hub（plat 提供 WebSocket 握手的同源判定策略）
@@ -73,6 +75,9 @@ func NewHub(manager *rpc.Manager, interval time.Duration, plat platform.Platform
 	return h
 }
 
+// Wait 等待 Hub 的广播与轮询循环退出。应在 Start 后调用。
+func (h *Hub) Wait() { h.wg.Wait() }
+
 // getPollInterval 获取当前轮询间隔
 func (h *Hub) getPollInterval() time.Duration {
 	return time.Duration(h.pollInterval.Load())
@@ -90,8 +95,15 @@ func (h *Hub) SetPollInterval(interval time.Duration) {
 // Start 启动广播与唯一的拉取协程（串行拉取，避免并发请求互相覆盖）
 func (h *Hub) Start(ctx context.Context) {
 	h.ctx = ctx
-	go h.run(ctx)
-	go h.pollLoop(ctx)
+	h.wg.Add(2)
+	go func() {
+		defer h.wg.Done()
+		h.run(ctx)
+	}()
+	go func() {
+		defer h.wg.Done()
+		h.pollLoop(ctx)
+	}()
 }
 
 func (h *Hub) run(ctx context.Context) {
@@ -193,9 +205,8 @@ func (h *Hub) Signal() {
 	}
 }
 
-// Bump 数据变更后尽快拉取并广播。
-// 旧实现在已有拉取在跑时直接丢弃本次请求，而那次拉取可能早于本次变更，
-// 导致最后一次变更要等到下个轮询周期才可见。
+// Bump 数据变更后尽快唤醒轮询；WebSocket 每轮都拉取最新快照，
+// 下载器列表刷新完成后会同步更新 TTL 缓存，REST 读取仍可复用该结果。
 func (h *Hub) Bump() { h.Signal() }
 
 // pollLocked 实际拉取逻辑（仅由 pollLoop 单协程调用）。
@@ -208,30 +219,25 @@ func (h *Hub) Bump() { h.Signal() }
 func (h *Hub) pollLocked(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
+	// WebSocket 轮询必须遵守用户配置的 poll_interval，不能被 6s REST 列表 TTL 降频。
+	// GetTorrentsFresh 同时更新底层 TTL 缓存，REST 请求仍能复用刚拉取的快照。
 	torrents, err := h.rpc.GetTorrentsFresh(ctx)
 	if err != nil {
 		slog.Error("轮询种子失败", "err", err)
 		return
 	}
-	// 每个种子只序列化一次，字节切片同时用于 diff 比较与信封拼装
-	bodies := make([][]byte, len(torrents))
-	byID := make(map[int64][]byte, len(torrents))
-	ids := make([]int64, len(torrents))
-	for i, t := range torrents {
-		b, err := json.Marshal(t)
-		if err != nil {
-			slog.Error("序列化种子数据失败", "err", err)
-			return
-		}
-		bodies[i] = b
-		ids[i] = t.ID
-		byID[t.ID] = b
+	// 下载器列表按只读快照共享；同一对象指针未变表示缓存快照未变，可复用上一轮 JSON。
+	h.mu.RLock()
+	prev := h.prevByID
+	prevModels := h.prevModels
+	h.mu.RUnlock()
+	bodies, byID, currentModels, err := marshalTorrentBodies(torrents, prev, prevModels)
+	if err != nil {
+		slog.Error("序列化种子数据失败", "err", err)
+		return
 	}
 
 	var data []byte
-	h.mu.RLock()
-	prev := h.prevByID
-	h.mu.RUnlock()
 
 	if prev == nil {
 		// 首轮：全量信封
@@ -249,16 +255,15 @@ func (h *Hub) pollLocked(parent context.Context) {
 		// 逐种子 diff
 		var addedIDs, updatedIDs []int
 		var removed []int64
-		for i, id := range ids {
-			if old, ok := prev[id]; !ok {
+		for i, torrent := range torrents {
+			id := torrent.ID
+			if _, ok := prev[id]; !ok {
 				addedIDs = append(addedIDs, i)
-			} else if !bytes.Equal(old, bodies[i]) {
+			} else if !bytes.Equal(prev[id], bodies[i]) {
 				updatedIDs = append(updatedIDs, i)
 			}
 		}
-		prevIDs := make(map[int64]struct{}, len(prev))
 		for id := range prev {
-			prevIDs[id] = struct{}{}
 			if _, ok := byID[id]; !ok {
 				removed = append(removed, id)
 			}
@@ -268,6 +273,7 @@ func (h *Hub) pollLocked(parent context.Context) {
 			h.mu.Lock()
 			h.curTorrents = torrents
 			h.prevByID = byID
+			h.prevModels = currentModels
 			h.mu.Unlock()
 			return
 		}
@@ -295,11 +301,37 @@ func (h *Hub) pollLocked(parent context.Context) {
 	h.mu.Lock()
 	h.curTorrents = torrents
 	h.prevByID = byID
+	h.prevModels = currentModels
 	h.mu.Unlock()
 	select {
 	case h.broadcast <- data:
 	case <-parent.Done():
 	}
+}
+
+// marshalTorrentBodies 复用未变化只读快照的 JSON，避免每轮重复序列化整张列表。
+func marshalTorrentBodies(
+	torrents []*models.Torrent,
+	previous map[int64][]byte,
+	previousModels map[int64]*models.Torrent,
+) ([][]byte, map[int64][]byte, map[int64]*models.Torrent, error) {
+	bodies := make([][]byte, len(torrents))
+	byID := make(map[int64][]byte, len(torrents))
+	currentModels := make(map[int64]*models.Torrent, len(torrents))
+	for i, torrent := range torrents {
+		body := previous[torrent.ID]
+		if previousModels[torrent.ID] != torrent || len(body) == 0 {
+			var err error
+			body, err = json.Marshal(torrent)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+		}
+		bodies[i] = body
+		byID[torrent.ID] = body
+		currentModels[torrent.ID] = torrent
+	}
+	return bodies, byID, currentModels, nil
 }
 
 // joinBodies 将各种子的 JSON 字节拼装为 JSON 数组体（含方括号）

@@ -1,10 +1,17 @@
 package state
 
 import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +22,7 @@ import (
 // 这样既有部署的状态文件无需迁移即可继续工作。
 // Pass 在 qBittorrent 下既可以是密码，也可以是 5.2+ 的 API Key（qbt_ 前缀）。
 type Server struct {
+	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Type    string `json:"type"`
 	URL     string `json:"url"`
@@ -125,9 +133,12 @@ type SpeedPolicyGuard struct {
 // （honors 为 true 时 Transmission 会忽略本种子的限速字段），释放时再按原值还原，
 // 否则会把原本跟随全局限速的种子改成完全不限速。
 type SpeedApplied struct {
-	Down   int64 `json:"down"`   // KB/s，0 表示该方向未接管
-	Up     int64 `json:"up"`     // KB/s
-	Honors bool  `json:"honors"` // 接管前 honorsSessionLimits 的值
+	Down        int64  `json:"down"`                  // KB/s，0 表示该方向未接管
+	Up          int64  `json:"up"`                    // KB/s
+	Honors      bool   `json:"honors"`                // 接管前 honorsSessionLimits 的值
+	ServerIndex *int   `json:"serverIndex,omitempty"` // 兼容旧记录
+	ServerKey   string `json:"serverKey,omitempty"`   // 稳定归属摘要；服务器重排后仍可识别
+	LocalID     int64  `json:"localId,omitempty"`     // 下载器内的本地种子 ID
 }
 
 // 时魔引擎（SiteProfile.BonusEngine）。它回答的是「这个站的时魔从哪来、口径是什么」，
@@ -665,14 +676,18 @@ func Load(path string) (*Store, error) {
 	if data, err := os.ReadFile(path); err == nil {
 		var st State
 		if err := json.Unmarshal(data, &st); err != nil {
-			backup := corruptBackupPath(path)
-			if rerr := os.Rename(path, backup); rerr != nil {
-				slog.Error("状态文件解析失败，且改名留档失败，已改用默认状态", "file", path, "err", err, "renameErr", rerr)
-			} else {
-				slog.Error("状态文件解析失败，已改名留档并改用默认状态", "file", path, "backup", backup, "err", err)
+			backup, archiveErr := archiveCorruptStateFile(path, data)
+			if archiveErr != nil {
+				// 无法保证原始损坏文件得到保留时，不能继续写默认状态。
+				return nil, fmt.Errorf("状态文件损坏且无法安全留档：%w", archiveErr)
 			}
+			slog.Error("状态文件解析失败，已留档并改用默认状态", "file", path, "backup", backup, "err", err)
 		} else {
-			st.normalize()
+			if st.normalize() {
+				if err := s.save(&st); err != nil {
+					return nil, fmt.Errorf("持久化服务器身份迁移失败: %w", err)
+				}
+			}
 			s.data = &st
 			return s, nil
 		}
@@ -694,18 +709,81 @@ func Load(path string) (*Store, error) {
 	return s, nil
 }
 
-// corruptBackupPath 损坏状态文件的留档名。已有留档时追加时间戳，
-// 不覆盖上一次的损坏文件——那里面可能有用户还想抢救的配置
-func corruptBackupPath(path string) string {
-	backup := path + ".corrupt"
-	if _, err := os.Stat(backup); err == nil {
-		backup = backup + "." + time.Now().Format("20060102150405")
+// archiveCorruptStateFile 将损坏文件复制到同目录下通过 O_EXCL 排他创建的备份，
+// 同步并关闭备份后才删除原路径。相比 Stat+Rename，它不会覆盖旧备份；相比硬链接，
+// 也兼容不支持 hard link 的 NAS / Windows 文件系统。复制中断时保留原件。
+func archiveCorruptStateFile(path string, expected ...[]byte) (string, error) {
+	base := path + ".corrupt"
+	for i := 0; i < 1000; i++ {
+		candidate := base
+		if i > 0 {
+			candidate = base + "." + time.Now().Format("20060102150405.000000000") + "." + strconv.Itoa(i)
+		}
+		dst, err := os.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			if os.IsExist(err) {
+				continue
+			}
+			return "", err
+		}
+
+		src, err := os.Open(path)
+		if err != nil {
+			_ = dst.Close()
+			_ = os.Remove(candidate)
+			return "", err
+		}
+		hasher := sha256.New()
+		_, copyErr := io.Copy(dst, io.TeeReader(src, hasher))
+		srcCloseErr := src.Close()
+		if copyErr == nil && len(expected) > 0 {
+			want := sha256.Sum256(expected[0])
+			if !bytes.Equal(hasher.Sum(nil), want[:]) {
+				copyErr = fmt.Errorf("状态文件在读取与归档之间发生变化，拒绝用旧损坏快照替换新文件")
+			}
+		}
+		if copyErr == nil {
+			copyErr = dst.Sync()
+		}
+		dstCloseErr := dst.Close()
+		if copyErr == nil {
+			copyErr = srcCloseErr
+		}
+		if copyErr == nil {
+			copyErr = dstCloseErr
+		}
+		if copyErr != nil {
+			_ = os.Remove(candidate)
+			return "", copyErr
+		}
+		if err := os.Remove(path); err != nil {
+			// 备份已完整同步；原件仍在时保留两份并安全失败。
+			return candidate, fmt.Errorf("备份已创建但无法移除原文件 %s：%w", path, err)
+		}
+		return candidate, nil
 	}
-	return backup
+	return "", fmt.Errorf("无法分配唯一的损坏状态备份名：%s", base)
 }
 
-// normalize 补齐反序列化后可能缺失的映射表，并把下线动作降级到安全一侧
-func (st *State) normalize() {
+// normalize 补齐反序列化后可能缺失的映射表、服务器稳定身份，并把下线动作降级到安全一侧。
+// 返回值仅表示服务器身份发生变化，Load 据此将迁移结果立即持久化。
+func (st *State) normalize() bool {
+	serverIDsChanged := false
+	seenServerIDs := make(map[string]struct{}, len(st.Servers))
+	for i := range st.Servers {
+		id := st.Servers[i].ID
+		if id == "" {
+			id = newServerID()
+			st.Servers[i].ID = id
+			serverIDsChanged = true
+		}
+		if _, exists := seenServerIDs[id]; exists {
+			id = newServerID()
+			st.Servers[i].ID = id
+			serverIDsChanged = true
+		}
+		seenServerIDs[id] = struct{}{}
+	}
 	if st.ProcessedMoves == nil {
 		st.ProcessedMoves = map[string]string{}
 	}
@@ -727,6 +805,21 @@ func (st *State) normalize() {
 			st.SeedPolicyRules[i].Action = PolicyActionPause
 		}
 	}
+	return serverIDsChanged
+}
+
+// NewServerID 为新增服务器生成一个独立身份，供启动归一化与保存接口共用。
+func NewServerID() string {
+	return newServerID()
+}
+
+// newServerID 生成独立于连接参数和列表顺序的服务器身份。
+func newServerID() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		panic(fmt.Sprintf("生成服务器身份失败: %v", err))
+	}
+	return hex.EncodeToString(raw[:])
 }
 
 // Get 返回当前状态的深拷贝（调用方可自由修改，不影响内部数据）

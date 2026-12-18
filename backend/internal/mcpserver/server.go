@@ -34,6 +34,8 @@ type Server struct {
 	allowDangerous *atomic.Bool
 	// onMutation 写操作成功后回调（触发 WebSocket 立即刷新），可为 nil
 	onMutation func()
+	// tasks 管理可轮询、可取消的后台批量校验 / 重宣告任务
+	tasks *batchTaskManager
 	// startedAt 进程启动时刻，供诊断工具回答「跑了多久」
 	startedAt time.Time
 	// mu 保护 cache
@@ -44,7 +46,7 @@ type Server struct {
 
 // New 创建 MCP 服务。ptSvc 可为 nil（保种台不可用时不注册相关工具）
 func New(manager *rpc.Manager, policy *seedpolicy.Service, store *state.Store, plat platform.Platform, allowDelete, allowDangerous *atomic.Bool, onMutation func(), ptSvc *pt.Service) *Server {
-	return &Server{
+	s := &Server{
 		manager:        manager,
 		policy:         policy,
 		store:          store,
@@ -56,6 +58,8 @@ func New(manager *rpc.Manager, policy *seedpolicy.Service, store *state.Store, p
 		startedAt:      time.Now(),
 		cache:          map[driverSig]*mcp.Server{},
 	}
+	s.tasks = newBatchTaskManager(manager, s.bump)
+	return s
 }
 
 // Handler 返回可挂载到任意 HTTP 路由的 streamable HTTP 处理器。
