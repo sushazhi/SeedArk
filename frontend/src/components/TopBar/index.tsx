@@ -49,7 +49,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ListControls } from '@/components/ListHeader'
-import { BatchLimitDialog, BatchMoveDialog, RemoveTorrentDialog } from '@/components/ToolsDialogs'
+import { DeferredDialog, LazyBatchLimitDialog, LazyBatchMoveDialog, LazyRemoveTorrentDialog } from '@/components/lazyDialogs'
 
 interface Props {
   onOpenSettings: () => void
@@ -73,6 +73,7 @@ function ToolBtn({ icon: Icon, title, onClick, danger, disabled, large }: {
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
       title={title}
@@ -92,15 +93,14 @@ function ToolBtn({ icon: Icon, title, onClick, danger, disabled, large }: {
   )
 }
 
-// 预设主题（与 index.css 中 html[data-theme='x'] 一一对应）
+// 预设主题（与 index.css 中 html[data-theme='x'] 一一对应，渐变色取各主题的 --brand-grad-from/to）
 const THEME_PRESETS: { id: string; from: string; to: string }[] = [
-  { id: 'blue', from: '#007aff', to: '#8b5cf6' },
-  { id: 'green', from: '#34c759', to: '#30d158' },
-  { id: 'purple', from: '#af52de', to: '#7d5fff' },
-  { id: 'orange', from: '#ff9500', to: '#ffb340' },
-  { id: 'pink', from: '#ff2d55', to: '#ff5e8a' },
-  { id: 'teal', from: '#30b0c7', to: '#5ac8fa' },
-  { id: 'graphite', from: '#6e6e73', to: '#aeaeb2' },
+  { id: 'blue', from: '#007aff', to: '#268ff0' },
+  { id: 'teal', from: '#0a788a', to: '#1298ac' },
+  { id: 'iris', from: '#5e4bc4', to: '#7d70f2' },
+  { id: 'sage', from: '#3f7257', to: '#5a9672' },
+  { id: 'terracotta', from: '#a3523c', to: '#bf6d52' },
+  { id: 'graphite', from: '#63636f', to: '#8f8f9c' },
 ]
 
 // 玻璃悬浮顶栏：单行 —— Logo + 搜索 + 批量操作（选中时出现在同行）+ 排序/视图/刷新 + 添加 + 头像
@@ -217,9 +217,10 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
         {/* 移动端抽屉按钮 */}
         {isMobile && onOpenDrawer && (
           <button
+            type="button"
             onClick={onOpenDrawer}
-            className="h-11 w-11 shrink-0 rounded-full flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/10 transition-colors"
-            aria-label="menu"
+            className="h-11 w-11 shrink-0 rounded-full flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={t('topbar.openNav')}
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -228,7 +229,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
         {/* Logo + 标题 */}
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--brand-grad-from)] to-[var(--brand-grad-to)] flex items-center justify-center shadow-[0_4px_14px_color-mix(in_srgb,var(--color-primary)_34%,transparent)]">
-            <span className="text-white font-bold text-body tracking-tight">SA</span>
+            <span className="text-brand-foreground font-bold text-body tracking-tight">SA</span>
           </span>
           <div className="leading-tight hidden sm:flex items-center gap-2">
             <span className="font-semibold text-subhead text-gray-800 dark:text-gray-100">
@@ -281,7 +282,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
             {/* 排除词生效时给一颗小标记：否则「明明有种子却搜不到」会无从解释 */}
             {searchParsed.hasExclude && (
               <span
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-caption2 tm-mono px-1 rounded bg-orange-500/15 text-orange-600 dark:text-orange-300"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-caption2 tm-mono px-1 rounded bg-orange-500/15 text-orange-700 dark:text-orange-300"
                 title={t('topbar.searchExcludeActive')}
               >
                 −
@@ -373,7 +374,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           {!isMobile && (
             <Button
               onClick={onOpenAdd}
-              className="tm-btn-primary tm-press h-9 sm:h-10 w-9 sm:w-auto px-0 sm:px-4 rounded-full text-white gap-1.5 text-body font-medium"
+              className="tm-btn-primary tm-press h-9 sm:h-10 w-9 sm:w-auto px-0 sm:px-4 rounded-full text-primary-foreground gap-1.5 text-body font-medium"
               aria-label={t('topbar.addTask')}
             >
               <Plus className="w-4 h-4" />
@@ -385,7 +386,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           <Popover open={avatarOpen} onOpenChange={setAvatarOpen}>
             <PopoverTrigger asChild>
               <button
-                className="h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-gradient-to-br from-[var(--brand-grad-to)] to-[var(--brand-grad-from)] text-white text-body font-semibold flex items-center justify-center shadow-[0_4px_14px_color-mix(in_srgb,var(--color-primary)_34%,transparent)] hover:scale-105 transition-transform duration-[220ms] [transition-timing-function:var(--ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white/70 dark:focus-visible:ring-offset-gray-900"
+                className="h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-gradient-to-br from-[var(--brand-grad-to)] to-[var(--brand-grad-from)] text-brand-foreground text-body font-semibold flex items-center justify-center shadow-[0_4px_14px_color-mix(in_srgb,var(--color-primary)_34%,transparent)] hover:scale-105 transition-transform duration-[220ms] [transition-timing-function:var(--ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white/70 dark:focus-visible:ring-offset-gray-900"
                 aria-label={t('topbar.quickSettings')}
               >
                 {language === 'zh' ? '中' : 'EN'}
@@ -399,12 +400,16 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
                   {(['light', 'dark'] as const).map((m) => (
                     <button
                       key={m}
+                      type="button"
+                      aria-pressed={theme === m}
                       onClick={() => setTheme(m)}
                       className={cn(
                         'flex-1 h-8 rounded-md text-footnote font-medium transition-colors',
+                        // 选中态此前用 text-primary：深色下品牌蓝压在 gray-700 上对比不足 2:1，
+                        // 「亮色/暗色」几乎读不出来。改为最高对比的中性文字，选中感靠底色与阴影表达
                         theme === m
-                          ? 'bg-white dark:bg-gray-700 text-primary shadow-sm'
-                          : 'text-gray-500 hover:text-gray-700 dark:text-gray-400',
+                          ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                          : 'text-gray-500 hover:text-gray-700 dark:text-gray-300 dark:hover:text-gray-100',
                       )}
                     >
                       {t(`theme.${m}`)}
@@ -415,6 +420,8 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
                   {THEME_PRESETS.map((p) => (
                     <button
                       key={p.id}
+                      type="button"
+                      aria-pressed={themePreset === p.id}
                       onClick={() => setThemePreset(p.id)}
                       title={t(`theme.preset.${p.id}`)}
                       aria-label={t(`theme.preset.${p.id}`)}
@@ -429,7 +436,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
                         ...(themePreset === p.id ? { '--tw-ring-color': p.from } : {}),
                       } as React.CSSProperties}
                     >
-                      {themePreset === p.id && <Check className="w-3.5 h-3.5 text-white" strokeWidth={3.5} />}
+                      {themePreset === p.id && <Check className="w-3.5 h-3.5 text-brand-foreground" strokeWidth={3.5} />}
                     </button>
                   ))}
                 </div>
@@ -496,10 +503,16 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
         </div>
       )}
 
-      {/* 对话框 */}
-      <RemoveTorrentDialog open={removeOpen} ids={selectedIds} onClose={() => setRemoveOpen(false)} />
-      <BatchMoveDialog open={moveOpen} ids={selectedIds} onClose={() => setMoveOpen(false)} />
-      <BatchLimitDialog open={limitOpen} ids={selectedIds} onClose={() => setLimitOpen(false)} />
+      {/* 对话框：首次打开才拉取代码，关闭后保留挂载播放退出动画 */}
+      <DeferredDialog open={removeOpen}>
+        <LazyRemoveTorrentDialog open={removeOpen} ids={selectedIds} onClose={() => setRemoveOpen(false)} />
+      </DeferredDialog>
+      <DeferredDialog open={moveOpen}>
+        <LazyBatchMoveDialog open={moveOpen} ids={selectedIds} onClose={() => setMoveOpen(false)} />
+      </DeferredDialog>
+      <DeferredDialog open={limitOpen}>
+        <LazyBatchLimitDialog open={limitOpen} ids={selectedIds} onClose={() => setLimitOpen(false)} />
+      </DeferredDialog>
     </header>
   )
 }
@@ -520,8 +533,9 @@ const FilterChip: React.FC<FilterChipProps> = ({ label, onRemove, color }) => {
     >
       {label}
       <button
+        type="button"
         onClick={onRemove}
-        aria-label={t('common.remove')}
+        aria-label={`${t('common.remove')} ${label}`}
         className="tm-hug -mr-1 h-6 w-6 grid place-items-center rounded-full opacity-70 hover:opacity-100"
       >
         ×

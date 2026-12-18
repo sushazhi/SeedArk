@@ -57,9 +57,21 @@ export function TrackerHealthBanner() {
       if (ids.length === 0) return
       setBusyHost(h.host)
       try {
-        // 逐条下发：Transmission 的 reannounce 是同步处理器，一次性发一大把会互相阻塞
-        await Promise.all(ids.map((id) => torrentApi.reannounce(id).catch(() => null)))
-        toast.success(t('trackerHealth.reannounced', { n: ids.length }))
+        // 逐条下发：Transmission 的 reannounce 是同步处理器，一次性发一大把（Promise.all）
+        // 会把下载器打满，也会互相阻塞。逐条串行并统计真实成败，不能再把失败也算成成功。
+        let ok = 0
+        let failed = 0
+        for (const id of ids) {
+          try {
+            await torrentApi.reannounce(id)
+            ok++
+          } catch {
+            failed++
+          }
+        }
+        if (failed === 0) toast.success(t('trackerHealth.reannounced', { n: ok }))
+        else if (ok === 0) toast.error(t('trackerHealth.reannounceFailed', { fail: failed }))
+        else toast.warning(t('trackerHealth.reannouncePartial', { ok, fail: failed }))
       } finally {
         setBusyHost(null)
       }
@@ -73,7 +85,7 @@ export function TrackerHealthBanner() {
   const hiddenCount = visible.length - shown.length
 
   return (
-    <div className="shrink-0 flex flex-col gap-1 px-1 pb-1" role="status" aria-live="polite">
+    <div className="shrink-0 flex flex-col gap-1 px-1 pb-1" role="region" aria-label={t('trackerHealth.region')}>
       {shown.map((h) => {
         const rejected = h.state === 'rejected'
         const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - h.since)

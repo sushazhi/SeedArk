@@ -27,6 +27,11 @@ export function useSwipeGesture(options: SwipeGestureOptions = {}) {
   const { onSwipeLeft, onSwipeRight, threshold = 80, ignoreSelector } = options
   const start = useRef<{ x: number; y: number; t: number } | null>(null)
   const end = useRef({ x: 0, y: 0, t: 0 })
+  // App 传的是内联回调；放 ref 中，避免每次列表刷新都解绑/重绑三个 document 监听
+  const leftRef = useRef(onSwipeLeft)
+  const rightRef = useRef(onSwipeRight)
+  leftRef.current = onSwipeLeft
+  rightRef.current = onSwipeRight
 
   useEffect(() => {
     const handleTouchStart = (e: TouchEvent) => {
@@ -65,8 +70,8 @@ export function useSwipeGesture(options: SwipeGestureOptions = {}) {
       // 长距离慢拖与短距离快甩都算一次切分类，只按距离判会漏掉后者
       const velocity = distance / Math.max(1, end.current.t - from.t)
       if (distance <= threshold && !(distance > FLICK_MIN_DISTANCE && velocity > FLICK_VELOCITY)) return
-      if (diffX > 0) onSwipeLeft?.()
-      else onSwipeRight?.()
+      if (diffX > 0) leftRef.current?.()
+      else rightRef.current?.()
     }
 
     document.addEventListener('touchstart', handleTouchStart, { passive: true })
@@ -80,7 +85,7 @@ export function useSwipeGesture(options: SwipeGestureOptions = {}) {
       document.removeEventListener('touchend', handleTouchEnd)
       document.removeEventListener('touchcancel', handleTouchEnd)
     }
-  }, [onSwipeLeft, onSwipeRight, threshold, ignoreSelector])
+  }, [threshold, ignoreSelector])
 }
 
 export default useSwipeGesture

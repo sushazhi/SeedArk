@@ -12,7 +12,7 @@ import { useTorrentActions } from '@/hooks/useTorrentActions'
 import { useTorrentMenuHandler } from '@/hooks/useTorrentMenuHandler'
 import { useResponsive } from '@/hooks/useResponsive'
 import { usePlatform } from '@/platform'
-import { RemoveTorrentDialog, ReplaceTrackerDialog } from '@/components/ToolsDialogs'
+import { DeferredDialog, LazyRemoveTorrentDialog, LazyReplaceTrackerDialog } from '@/components/lazyDialogs'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ProgressBar } from '@/components/TorrentList/ProgressBar'
 import { EmptyList } from '@/components/TorrentList/EmptyList'
@@ -237,7 +237,8 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                       <span className="font-medium text-body min-w-0 truncate text-gray-800 dark:text-gray-100" title={torrent.name}>
                         {torrent.error > 0 && (
                         // 「!」此前只是个 span：触屏上没有 hover，读不到原因；读屏也看不见。
-                        // 现在是个可点的小按钮，点开在卡片内就地展开原因（不跳详情、不自动消失）
+                        // 现在是个可点的小按钮，点开在卡片内就地展开原因（不跳详情、不自动消失）。
+                        // 外圈 h-7 w-7 把热区撑到 28px、负 margin 抵消布局占位，红点本身仍是 16px
                         <button
                           type="button"
                           onClick={(e) => {
@@ -248,9 +249,9 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                           aria-expanded={errorOpen}
                           aria-label={t('detail.error')}
                           title={errorReason || t('detail.error')}
-                          className="tm-hug shrink-0 inline-flex h-4 w-4 items-center justify-center rounded-full bg-red-500/15 text-red-500 text-caption1 font-bold leading-none"
+                          className="tm-hug -m-1.5 shrink-0 inline-flex h-7 w-7 items-center justify-center"
                         >
-                          !
+                          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-red-500/15 text-red-500 text-caption1 font-bold leading-none">!</span>
                         </button>
                       )}
                         {torrent.name}
@@ -285,6 +286,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                           {/* 触屏：圆形选择圈，与卡片的圆角/⋮ 圆按钮同一设计语言（桌面表格仍用方角） */}
                           <Checkbox
                             checked={selected}
+                            aria-label={torrent.name}
                             onCheckedChange={() => { toggleSelect(torrent.id); setSelectAnchor(torrent.id) }}
                             className={(isMobile || isCoarse) ? 'rounded-full' : undefined}
                           />
@@ -296,7 +298,12 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                         onClick={(e) => e.stopPropagation()}
                         onPointerDown={(e) => e.stopPropagation()}
                       >
-                        <TorrentMenuDropdown items={() => buildTorrentMenu(menuCtx, torrent)} onClick={handleMenuClick(torrent)} trigger="click">
+                        <TorrentMenuDropdown
+                          items={() => buildTorrentMenu(menuCtx, torrent)}
+                          onClick={handleMenuClick(torrent)}
+                          trigger="click"
+                          triggerAriaLabel={t('common.moreActions')}
+                        >
                           <span className="tm-hug w-8 h-8 rounded-full flex items-center justify-center text-gray-400 active:text-primary active:bg-primary/10">
                             <MoreVertical className="w-4 h-4" aria-hidden />
                           </span>
@@ -373,9 +380,16 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
           )
         })}
       </div>
+      {/* 移动端底部留白：悬浮胶囊静止时浮在列表之上，最后一张卡片原本会被它压住
+          半行信息（速度/剩余时间）。尾部补一段净空，滚到底时整张卡片仍可读 */}
+      {isMobile && <div aria-hidden className="h-16" />}
       <EditModals target={editTarget} onClose={() => setEditTarget(null)} />
-      <RemoveTorrentDialog open={!!removeIds} ids={removeIds ?? []} onClose={() => setRemoveIds(null)} />
-      <ReplaceTrackerDialog open={trackerOpen} onClose={() => setTrackerOpen(false)} />
+      <DeferredDialog open={!!removeIds}>
+        <LazyRemoveTorrentDialog open={!!removeIds} ids={removeIds ?? []} onClose={() => setRemoveIds(null)} />
+      </DeferredDialog>
+      <DeferredDialog open={trackerOpen}>
+        <LazyReplaceTrackerDialog open={trackerOpen} onClose={() => setTrackerOpen(false)} />
+      </DeferredDialog>
     </div>
   )
 }

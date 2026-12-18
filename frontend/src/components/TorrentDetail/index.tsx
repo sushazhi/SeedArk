@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, ChevronUp, ChevronsUpDown, File, Folder, FolderOpen, Pencil, Search } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, ChevronUp, ChevronsUpDown, File, Folder, FolderOpen, Pencil, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { torrentApi } from '@/api/torrent'
 import { useRevealPath } from '@/hooks/useRevealPath'
@@ -71,11 +71,16 @@ function countryName(code: string, lang: string): string {
 // ========== 详情信息网格（替代 antd Descriptions） ==========
 function InfoGrid({ items }: { items: { key: string; label: string; children: React.ReactNode }[] }) {
   return (
+    // 两栏之间此前只有 24px 间距，左栏的数值（如「9.9%」）与右栏标签（「优先级」）
+    // 在视觉上连成一句，读起来容易串行。右栏改用左内边距 + 竖分隔线划出栏边界。
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 glass-subcard rounded-tile p-3">
       {items.map((item) => (
-        <div key={item.key} className="flex justify-between gap-3 min-w-0">
+        <div
+          key={item.key}
+          className="flex justify-between gap-3 min-w-0 sm:[&:nth-child(even)]:border-l sm:[&:nth-child(even)]:border-gray-200/60 sm:[&:nth-child(even)]:pl-6 dark:sm:[&:nth-child(even)]:border-white/10"
+        >
           <span className="text-gray-500 dark:text-gray-400 text-footnote shrink-0 pt-0.5">{item.label}</span>
-          <span className="text-body text-right break-all">{item.children}</span>
+          <span className="text-body text-right break-all min-w-0">{item.children}</span>
         </div>
       ))}
     </div>
@@ -112,7 +117,6 @@ function FileRow({ node, depth, wanted, priorities, selectedRows, onToggleFile, 
   const { t } = useTranslation()
   const isDir = !!node.children
   const [open, setOpen] = useState(true)
-  const pct = Math.round((node.bytesCompleted / (node.length || 1)) * 1000) / 10
   const indeterminate = isDir && node.children?.some((c) => c.wanted) && node.children?.some((c) => !c.wanted)
 
   return (
@@ -128,7 +132,13 @@ function FileRow({ node, depth, wanted, priorities, selectedRows, onToggleFile, 
       >
         {isDir ? (
           // 命中区抬到 32px（桌面最小档），负边距抵消视觉尺寸，不改变树行高度
-          <button onClick={() => setOpen(!open)} className="w-8 h-8 -m-2 flex items-center justify-center text-gray-400 shrink-0 rounded-md hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+          <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            aria-expanded={open}
+            aria-label={`${t('detail.files')}: ${node.name}`}
+            className="w-8 h-8 -m-2 flex items-center justify-center text-gray-400 shrink-0 rounded-md hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
             <ChevronRight className={cn('w-3.5 h-3.5 transition-transform', open && 'rotate-90')} />
           </button>
         ) : (
@@ -140,9 +150,11 @@ function FileRow({ node, depth, wanted, priorities, selectedRows, onToggleFile, 
         {/* min-w：flex-1(basis 0) 在定宽列挤占下会塌缩到 0，真机上文件名因此不可见 */}
         <span className="min-w-[8rem] flex-1 truncate" title={node.path}>{node.name}</span>
         <button
+          type="button"
           onClick={() => onRename(node)}
-          className="p-2 -m-2 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-primary shrink-0 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="tm-reveal-hover p-2 -m-2 rounded-md text-gray-400 hover:text-primary shrink-0 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           title={t('detail.rename')}
+          aria-label={`${t('detail.rename')} ${node.name}`}
         >
           <Pencil className="w-3 h-3" />
         </button>
@@ -152,12 +164,14 @@ function FileRow({ node, depth, wanted, priorities, selectedRows, onToggleFile, 
           <Checkbox
             checked={indeterminate ? 'indeterminate' : node.wanted}
             onCheckedChange={() => onToggleDir(node)}
+            aria-label={`${t('detail.fileSelection')}: ${node.name}`}
             className="shrink-0"
           />
         ) : (
           <Checkbox
             checked={wanted[node._i]}
             onCheckedChange={() => onToggleFile(node._i)}
+            aria-label={`${t('detail.fileSelection')}: ${node.name}`}
             className="shrink-0"
           />
         )}
@@ -165,7 +179,10 @@ function FileRow({ node, depth, wanted, priorities, selectedRows, onToggleFile, 
           value={node._i >= 0 ? String(priorities[node._i]) : node.priority >= 0 ? String(node.priority) : 'none'}
           onValueChange={(v) => onChangePriority(node, Number(v))}
         >
-          <SelectTrigger className="h-8 w-24 text-footnote shrink-0">
+          <SelectTrigger
+            className="h-8 w-24 text-footnote shrink-0"
+            aria-label={`${t('detail.filePriority')}: ${node.name}`}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent className="glass-panel-solid">
@@ -242,16 +259,37 @@ function SimpleTable<T>({ columns, data, emptyText }: { columns: TableColumn<T>[
       <table className="w-full text-footnote">
         <thead>
           <tr className="border-b border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400">
-            {columns.map((c) => (
-              <th
-                key={c.key}
-                onClick={c.sortValue ? () => toggleSort(c.key) : undefined}
-                className={cn('text-left font-medium px-2 py-1.5 whitespace-nowrap', c.sortValue && 'cursor-pointer select-none hover:text-gray-700 dark:hover:text-gray-200', c.className)}
-              >
-                {c.title}
-                {sortIcon(c)}
-              </th>
-            ))}
+            {columns.map((c) => {
+              const active = sort?.key === c.key
+              const ariaSort = c.sortValue
+                ? active
+                  ? sort.asc ? 'ascending' : 'descending'
+                  : 'none'
+                : undefined
+              return (
+                <th
+                  key={c.key}
+                  scope="col"
+                  aria-sort={ariaSort}
+                  tabIndex={c.sortValue ? 0 : undefined}
+                  onClick={c.sortValue ? () => toggleSort(c.key) : undefined}
+                  onKeyDown={c.sortValue ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      toggleSort(c.key)
+                    }
+                  } : undefined}
+                  className={cn(
+                    'text-left font-medium px-2 py-1.5 whitespace-nowrap',
+                    c.sortValue && 'cursor-pointer select-none hover:text-gray-700 dark:hover:text-gray-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    c.className,
+                  )}
+                >
+                  {c.title}
+                  {sortIcon(c)}
+                </th>
+              )
+            })}
           </tr>
         </thead>
         <tbody>
@@ -323,16 +361,23 @@ function PiecesView({ torrent }: { torrent: Torrent }) {
     const canvas = canvasRef.current
     if (!canvas || !bits) return
     const rows = Math.ceil(count / cols)
-    canvas.width = cols * (CELL + GAP)
-    canvas.height = rows * (CELL + GAP)
+    const cssW = cols * (CELL + GAP)
+    const cssH = rows * (CELL + GAP)
+    // 按设备像素比放大画布，避免 Retina/高分屏上块位图发虚；上下文坐标仍用 CSS 像素
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    canvas.width = Math.round(cssW * dpr)
+    canvas.height = Math.round(cssH * dpr)
+    canvas.style.width = `${cssW}px`
+    canvas.style.height = `${cssH}px`
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     const css = getComputedStyle(document.documentElement)
     const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
     const doneColor = token('--color-green-500', '#22c55e')
     const activeColor = token('--color-blue-500', '#3b82f6')
     const pendingColor = theme === 'dark' ? token('--color-gray-700', '#3f3f46') : token('--color-gray-200', '#e5e7eb')
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.clearRect(0, 0, cssW, cssH)
     for (let i = 0; i < count; i++) {
       const x = (i % cols) * (CELL + GAP)
       const y = Math.floor(i / cols) * (CELL + GAP)
@@ -363,6 +408,8 @@ function PiecesView({ torrent }: { torrent: Torrent }) {
         <div ref={containerRef} className="overflow-auto rounded-lg border border-gray-200/60 dark:border-gray-700/50 p-2">
           <canvas
             ref={canvasRef}
+            role="img"
+            aria-label={`${t('detail.piecesProgress')}: ${doneCount}/${count} (${donePct}%)`}
             onMouseMove={onMouseMove}
             onMouseLeave={() => setHover(-1)}
             style={{ cursor: 'crosshair' }}
@@ -440,7 +487,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
         setPriorities((d.fileStats ?? []).map((f) => f.priority))
       })
       .catch(() => {
-        if (!cancelled) toast.error(t('common.loading'))
+        if (!cancelled) toast.error(t('common.loadFailed'))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -533,7 +580,19 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
       { key: 'added', label: t('detail.addedDate'), children: formatDate(detail.addedDate) },
       { key: 'done', label: t('detail.doneDate'), children: detail.doneDate ? formatDate(detail.doneDate) : '-' },
       { key: 'activity', label: t('detail.activityDate'), children: formatDate(detail.activityDate) },
-      { key: 'hash', label: t('detail.hash'), children: detail.hashString || '-' },
+      {
+        key: 'hash',
+        label: t('detail.hash'),
+        // 40 位十六进制哈希没有断点，此前会把整行撑成两行、第二行只剩尾巴几位，
+        // 还挤歪右栏对齐。单行截断 + title 保留全值，行高与其它项一致。
+        children: detail.hashString
+          ? (
+              <span className="block max-w-full truncate font-mono text-caption1" title={detail.hashString}>
+                {detail.hashString}
+              </span>
+            )
+          : '-',
+      },
       // 归属下载器：仅聚合视图有值（单服务器 / .env 直连时为缺省，整行不渲染）
       ...(detail.serverName || detail.kind
         ? [{
@@ -734,7 +793,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
 
   // Tracker 状态（工作中/超时/失败/未汇报）
   const renderTrackerStatus = (r: Record<string, unknown>) => {
-    if (r.lastAnnounceTimedOut) return <span className="text-yellow-600 dark:text-yellow-400">{t('detail.trackerStatusTimeout')}</span>
+    if (r.lastAnnounceTimedOut) return <span className="text-amber-700 dark:text-amber-300">{t('detail.trackerStatusTimeout')}</span>
     if (r.lastAnnounceSucceeded) return <span className="text-green-600 dark:text-green-400">{t('detail.trackerStatusOk')}</span>
     if (!(r.lastAnnounceTime as number)) return <span className="text-gray-400">{t('detail.trackerStatusPending')}</span>
     return <span className="text-red-500">{t('detail.trackerStatusFailed')}</span>
@@ -789,13 +848,14 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
                 value={fileQuery}
                 onChange={(e) => setFileQuery(e.target.value)}
                 placeholder={t('detail.fileSearch')}
+                aria-label={t('detail.fileSearch')}
                 className="h-8 pl-8 text-footnote"
               />
             </div>
             <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setAllWanted(true)}>{t('detail.selectAllFiles')}</Button>
             <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setAllWanted(false)}>{t('detail.deselectAllFiles')}</Button>
             <Select onValueChange={(v) => setPriorities((p) => p.map(() => Number(v)))}>
-              <SelectTrigger className="h-8 w-28 text-footnote">
+              <SelectTrigger className="h-8 w-28 text-footnote" aria-label={t('detail.setAllPriority')}>
                 <SelectValue placeholder={t('detail.setAllPriority')} />
               </SelectTrigger>
               <SelectContent className="glass-panel-solid">
@@ -823,7 +883,12 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
             <span className="flex-1">{t('detail.fileName')}</span>
             <span className="w-16 text-right">{t('detail.fileSize')}</span>
             <span className="w-20">{t('detail.fileProgress')}</span>
-            <span className="w-4">{t('detail.fileSelection')}</span>
+            {/* 该列与行内复选框同为 16px 宽，「选择」两个字放不下会被压成竖排两行；
+                改用勾选图标 + 读屏文本，列宽不再被文字撑破 */}
+            <span className="w-4 shrink-0 flex justify-center" title={t('detail.fileSelection')}>
+              <Check className="w-3 h-3" aria-hidden />
+              <span className="sr-only">{t('detail.fileSelection')}</span>
+            </span>
             <span className="w-24">{t('detail.filePriority')}</span>
           </div>
 
@@ -860,7 +925,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
               size="sm"
               variant="outline"
               className="h-8 text-footnote"
-              onClick={() => { void actions.reannounce(detail.id); toast.success(t('toast.reannounced')) }}
+              onClick={() => { void actions.reannounce(detail.id) }}
             >
               {t('detail.reannounce')}
             </Button>
@@ -901,7 +966,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
     <>
       {isMobile ? (
         <Sheet open={!!torrent} onOpenChange={(o) => { if (!o) closeDetail() }}>
-          <SheetContent onDismiss={closeDetail} className="max-w-none max-h-[88dvh] flex flex-col">
+          <SheetContent onDismiss={closeDetail} className="max-w-none h-[88dvh] flex flex-col">
             <SheetHeader className="px-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
               <SheetTitle className="pr-8">
                 <span className="block truncate">{torrent?.name}</span>
@@ -912,7 +977,10 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
         </Sheet>
       ) : (
         <Dialog open={!!torrent} onOpenChange={(o) => { if (!o) closeDetail() }}>
-          <DialogContent className="sm:max-w-3xl h-[90dvh] sm:h-auto sm:max-h-[85dvh] flex flex-col p-0">
+          {/* 固定面板高度而不是让内容撑开：页签之间文件/做种/Tracker 等内容高度不同，
+              此前每次切换都会把垂直居中的弹窗上下顶动 10–12px。固定后切页签只换内容，
+              不改变面板外框位置；超长内容继续由内部滚动区吸收。 */}
+          <DialogContent className="sm:max-w-3xl h-[min(85dvh,44rem)] flex flex-col p-0">
             <DialogHeader className="px-4 pt-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
               <DialogTitle className="flex items-center gap-2 pr-8">
                 <span className="truncate">{torrent?.name}</span>

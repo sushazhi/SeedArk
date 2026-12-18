@@ -117,7 +117,7 @@ export function FloatingBar({ isMobile, onOpenAdd, onOpenClean, onOpenPT, onOpen
         onClick={() => setExpanded((v) => !v)}
         aria-label={expanded ? t('floatingBar.collapse') : t('floatingBar.expand')}
         className={cn(
-          size, 'w-11 shrink-0 rounded-full tm-press flex items-center justify-center text-white',
+          size, 'w-11 shrink-0 rounded-full tm-press flex items-center justify-center text-brand-foreground',
           'bg-[linear-gradient(135deg,var(--brand-grad-from),var(--brand-grad-to))]',
           'shadow-[0_4px_16px_color-mix(in_srgb,var(--color-primary)_42%,transparent)]',
         )}
@@ -136,6 +136,7 @@ export function FloatingBar({ isMobile, onOpenAdd, onOpenClean, onOpenPT, onOpen
             key={item.key}
             title={item.label}
             aria-label={item.label}
+            inert={collapsed || undefined}
             tabIndex={collapsed ? -1 : 0}
             disabled={item.disabled}
             onClick={item.run}

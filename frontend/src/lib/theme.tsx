@@ -15,6 +15,11 @@ export function ThemeColors() {
   useEffect(() => {
     const root = document.documentElement
     const isDark = theme === 'dark'
+    // 先落主题属性再读计算值：ThemeColors 是 App 的子组件，effect 会先于 App 里
+    // 同步 class/data-theme 的 effect 执行；不先写入就会读到上一套主题的背景色，
+    // 导致 PWA 状态栏 / 浏览器顶边颜色总是慢一拍。
+    root.classList.toggle('dark', isDark)
+    root.dataset.theme = themePreset
     const fromVar = getComputedStyle(root)
       .getPropertyValue(isDark ? '--bg-dark-top' : '--bg-top')
       .trim()

@@ -4,6 +4,7 @@ import { X } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { cn } from "@/lib/utils"
+import { useDialogFocusRestore } from "@/hooks/useDialogFocusRestore"
 
 const Dialog = DialogPrimitive.Root
 
@@ -31,8 +32,10 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => {
+>(({ className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
   const { t } = useTranslation()
+  // 弹窗由外部 state 控制时 Radix 不会返还焦点，这里自己还回触发按钮
+  const restoreFocus = useDialogFocusRestore()
   return (
   <DialogPortal>
     <DialogOverlay />
@@ -50,6 +53,14 @@ const DialogContent = React.forwardRef<
           className
         )}
         {...props}
+        onOpenAutoFocus={(e) => {
+          restoreFocus.onOpenAutoFocus()
+          onOpenAutoFocus?.(e)
+        }}
+        onCloseAutoFocus={(e) => {
+          restoreFocus.onCloseAutoFocus(e)
+          onCloseAutoFocus?.(e)
+        }}
       >
       {children}
       {/* 内联定位兜底：部分 WebView 触屏端 .tm-hug 的 position:relative 会压过 absolute 工具类 */}

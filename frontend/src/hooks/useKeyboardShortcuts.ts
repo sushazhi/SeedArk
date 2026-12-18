@@ -11,27 +11,39 @@ export function useKeyboardShortcuts({ onAdd, onSelectAll }: {
 }) {
   const actions = useTorrentActions()
   const { t } = useTranslation()
+  // 回调与 actions/t 每次渲染都是新对象：放 ref 里，全局监听只绑定一次，
+  // 避免 WebSocket 每次刷新列表都反复解绑/重绑 window keydown。
   const onAddRef = useRef(onAdd)
   const onSelectAllRef = useRef(onSelectAll)
-  useEffect(() => {
-    onAddRef.current = onAdd
-  }, [onAdd])
-  useEffect(() => {
-    onSelectAllRef.current = onSelectAll
-  }, [onSelectAll])
+  const actionsRef = useRef(actions)
+  const tRef = useRef(t)
+  onAddRef.current = onAdd
+  onSelectAllRef.current = onSelectAll
+  actionsRef.current = actions
+  tRef.current = t
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      // 输入框内不拦截
+      if (e.defaultPrevented) return
+      const target = e.target instanceof Element ? e.target : null
+      // 弹窗/菜单打开时把按键完全交给浮层自身（Radix 的 Esc、方向键、按钮 Space）
+      if (target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]')) {
+        return
+      }
+      // 输入框、下拉框内不拦截
       if (
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')
       ) {
         return
       }
+      // 焦点在按钮/链接/开关上时，Space/Enter 属于控件本身，不能抢来暂停种子
+      const interactive = target?.closest(
+        'button, a[href], summary, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"]',
+      )
       const { selectedIds, torrents, clearSelection, selectAll } = useAppStore.getState()
       const isCtrl = e.ctrlKey || e.metaKey
+
+      if (interactive && (e.key === ' ' || e.key === 'Enter')) return
 
       if (isCtrl && e.key.toLowerCase() === 'a') {
         e.preventDefault()
@@ -60,11 +72,11 @@ export function useKeyboardShortcuts({ onAdd, onSelectAll }: {
         if (selectedIds.length > 0) {
           e.preventDefault()
           void confirm({
-            title: t('confirm.removeTitle'),
-            content: t('confirm.removeContent'),
+            title: tRef.current('confirm.removeTitle'),
+            content: tRef.current('confirm.removeContent'),
             danger: true,
           }).then((ok) => {
-            if (ok) void actions.remove(selectedIds)
+            if (ok) void actionsRef.current.remove(selectedIds)
           })
         }
         return
@@ -76,8 +88,8 @@ export function useKeyboardShortcuts({ onAdd, onSelectAll }: {
             const t2 = torrents.find((x) => x.id === id)
             return t2 && (t2.status === 4 || t2.status === 6)
           })
-          if (anyActive) void actions.stop(selectedIds)
-          else void actions.start(selectedIds)
+          if (anyActive) void actionsRef.current.stop(selectedIds)
+          else void actionsRef.current.start(selectedIds)
         }
         return
       }
@@ -93,5 +105,5 @@ export function useKeyboardShortcuts({ onAdd, onSelectAll }: {
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [actions, t, onAdd])
+  }, [])
 }

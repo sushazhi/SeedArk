@@ -51,7 +51,10 @@ const swVersion = {
     if (fs.existsSync(indexPath)) feed(fs.readFileSync(indexPath, 'utf8'))
 
     const version = (hash >>> 0).toString(36)
-    const src = fs.readFileSync(swPath, 'utf8')
+    // 读 public/ 的源文件而不是 dist/sw.js：连续构建时 dist 里那份已经注入过版本，
+    // 占位符不存在了，按 dist 读会让第二次构建直接失败（首次构建才碰巧正常）
+    const sourcePath = path.join(__dirname, 'public', 'sw.js')
+    const src = fs.existsSync(sourcePath) ? fs.readFileSync(sourcePath, 'utf8') : fs.readFileSync(swPath, 'utf8')
     if (!src.includes('__SW_CACHE_VERSION__')) {
       // 占位符缺失说明 sw.js 与构建脚本脱节，直接失败比发出一个所有版本
       // 共用缓存名的 SW 要安全得多（那正是白屏事故的根源）
@@ -110,6 +113,11 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     chunkSizeWarningLimit: 1500,
+    // CSS 只写标准 backdrop-filter、不再手写 -webkit- 前缀：压缩阶段按目标浏览器
+    // 判定「有前缀就够」时会把标准属性删掉，而 Chrome 已不认该前缀别名，
+    // 结果是构建版整站玻璃失焦、弹层背景直接透出下层文字。前缀交给压缩器补。
+    // 目标显式定为较新的 Chrome/Safari：默认目标过老会把标准属性换回前缀写法。
+    cssTarget: ['chrome111', 'safari16'],
     // flag-icons 的国家/地区旗帜是 271 个独立 SVG（其中 200 个小于默认 4KB 阈值）：
     // 一旦被内联进 CSS，样式表会膨胀到几百 KB，且未用到的旗帜也被塞进首屏。
     // 这里对 SVG 关闭内联，CSS 保持 ~27KB，浏览器只按需请求当前页实际出现的旗帜。

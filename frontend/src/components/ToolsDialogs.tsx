@@ -224,6 +224,7 @@ export function BatchCleanDialog({ open, onClose }: { open: boolean; onClose: ()
               type="number"
               min={0}
               step={0.5}
+              aria-label={t('batchClean.ratio')}
               className="h-8 w-28 text-footnote"
               value={String(ratio)}
               onChange={(e) => {
@@ -237,6 +238,7 @@ export function BatchCleanDialog({ open, onClose }: { open: boolean; onClose: ()
             <Input
               type="number"
               min={0}
+              aria-label={t('batchClean.hours')}
               className="h-8 w-28 text-footnote"
               value={String(hours)}
               onChange={(e) => {
@@ -247,7 +249,7 @@ export function BatchCleanDialog({ open, onClose }: { open: boolean; onClose: ()
           </div>
           <div className={row}>
             <span className="text-body">{t('batchClean.deleteData')}</span>
-            <Switch checked={deleteData} onCheckedChange={setDeleteData} />
+            <Switch checked={deleteData} onCheckedChange={setDeleteData} aria-label={t('batchClean.deleteData')} />
           </div>
           <div className="text-body">
             {t('batchClean.matched')}: <b className="text-primary">{matched.length}</b>
@@ -333,6 +335,7 @@ export function BatchLimitDialog({ open, ids, onClose }: { open: boolean; ids: n
                 min={1}
                 step={1}
                 disabled={!dlOn}
+                aria-label={`${t('limits.download')} KB/s`}
                 className="h-8 w-24 text-footnote"
                 value={dlValue === undefined ? '' : String(dlValue)}
                 placeholder="KB/s"
@@ -343,7 +346,7 @@ export function BatchLimitDialog({ open, ids, onClose }: { open: boolean; ids: n
                   if (!Number.isNaN(n)) setDlValue(n)
                 }}
               />
-              <Switch checked={dlOn} onCheckedChange={setDlOn} />
+              <Switch checked={dlOn} onCheckedChange={setDlOn} aria-label={t('limits.downloadToggle')} />
             </div>
           </div>
           <div className={row}>
@@ -354,6 +357,7 @@ export function BatchLimitDialog({ open, ids, onClose }: { open: boolean; ids: n
                 min={1}
                 step={1}
                 disabled={!ulOn}
+                aria-label={`${t('limits.upload')} KB/s`}
                 className="h-8 w-24 text-footnote"
                 value={ulValue === undefined ? '' : String(ulValue)}
                 placeholder="KB/s"
@@ -364,7 +368,7 @@ export function BatchLimitDialog({ open, ids, onClose }: { open: boolean; ids: n
                   if (!Number.isNaN(n)) setUlValue(n)
                 }}
               />
-              <Switch checked={ulOn} onCheckedChange={setUlOn} />
+              <Switch checked={ulOn} onCheckedChange={setUlOn} aria-label={t('limits.uploadToggle')} />
             </div>
           </div>
           <div className={row}>
@@ -375,6 +379,7 @@ export function BatchLimitDialog({ open, ids, onClose }: { open: boolean; ids: n
                 min={1}
                 step={1}
                 disabled={!peerOn}
+                aria-label={t('limits.peers')}
                 className="h-8 w-24 text-footnote"
                 value={peerValue === undefined ? '' : String(peerValue)}
                 placeholder={t('limits.unlimitedHint')}
@@ -385,7 +390,7 @@ export function BatchLimitDialog({ open, ids, onClose }: { open: boolean; ids: n
                   if (!Number.isNaN(n)) setPeerValue(n)
                 }}
               />
-              <Switch checked={peerOn} onCheckedChange={setPeerOn} />
+              <Switch checked={peerOn} onCheckedChange={setPeerOn} aria-label={t('limits.peersToggle')} />
             </div>
           </div>
           <div className="text-footnote text-gray-400">{t('batch.limitHint')}</div>
@@ -467,6 +472,7 @@ export function BatchMoveDialog({ open, ids, onClose }: { open: boolean; ids: nu
               value={path}
               onChange={(e) => setPath(e.target.value)}
               placeholder="/downloads/xxx"
+              aria-label={t('action.changePath')}
               className="h-8 text-footnote"
               list="tm-dir-history"
             />
@@ -477,7 +483,7 @@ export function BatchMoveDialog({ open, ids, onClose }: { open: boolean; ids: nu
           </div>
           <div className={row}>
             <span className={label}>{t('action.moveData')}</span>
-            <Switch checked={moveData} onCheckedChange={setMoveData} />
+            <Switch checked={moveData} onCheckedChange={setMoveData} aria-label={t('action.moveData')} />
           </div>
           <div className="text-footnote text-gray-400">
             {moveData ? t('batch.moveAllHint') : t('batch.moveCompletedOnlyHint')}

@@ -42,7 +42,7 @@ export function ProgressBar({ value, error, className }: Props) {
           aria-hidden
         >
           <span
-            className="absolute inset-y-0 left-0 flex items-center justify-center tm-mono text-caption2 font-medium text-white origin-left"
+            className="absolute inset-y-0 left-0 flex items-center justify-center tm-mono text-caption2 font-medium text-primary-foreground origin-left"
             // 与父层 scaleX(pct) 相乘 ≈ 1，把文字还原成正常宽度
             style={{ width: '100%', transform: `scaleX(${1 / clamped})` }}
           >

@@ -1880,29 +1880,33 @@ export function PTDialog({ open, onClose }: { open: boolean; onClose: () => void
   // 再被纠正」那一帧——那帧里流量历史已经发出请求了。
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="flex max-h-[88vh] w-[min(96vw,68rem)] max-w-6xl flex-col gap-3 overflow-hidden p-4 sm:p-6">
+      <DialogContent className="flex max-h-[88vh] w-[min(96vw,68rem)] max-w-6xl flex-col gap-3 overflow-hidden p-3 sm:p-6">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sprout className="h-5 w-5 text-primary" />
             {t('pt.title')}
           </DialogTitle>
-          <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.subtitle')}</p>
+          {/* 窄屏把副标题让给页签：3 行 44px 触控目标需要多 36px，这里省回一行，
+              再收紧弹窗内边距，内容区高度不降反升；桌面端仍保留完整说明。 */}
+          <p className="hidden text-caption1 text-gray-500 dark:text-gray-400 sm:block">{t('pt.subtitle')}</p>
         </DialogHeader>
         <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col">
           {/* shrink-0 必须留着：页签条是这一列 flex 里的第一项，默认 flex-shrink:1，
               而下面那格内容（min-h-0 flex-1，可滚）的基准高度是它的全部内容，
-              列里一旦放不下，被压缩的就是页签条自己——它又是 overflow-x-auto 的滚动容器，
-              于是把自己切成一条缝：390×640 的视口下页签只剩 77% 可见，上下各被削掉约 3px
-              （激活项的圆角与 focus ring 一起被切）。让它不参与压缩，高度缺口交给下面那格吸收。 */}
-          <TabsList className="glass-subcard h-auto w-full shrink-0 justify-start gap-1 overflow-x-auto rounded-tile p-1">
+              列里一旦放不下，被压缩的就是页签条自己——网格行会被压扁、触控高度跌破 44px，
+              激活项的圆角与 focus ring 也会被裁。让它不参与压缩，高度缺口交给下面那格吸收。 */}
+          <TabsList className="glass-subcard h-auto w-full shrink-0 grid grid-cols-3 gap-1 rounded-tile p-1 sm:flex sm:flex-wrap sm:justify-start">
             {TABS.map(({ id, icon: Icon }) => (
-              <TabsTrigger key={id} value={id} className="shrink-0 gap-1.5 text-caption1 data-[state=active]:bg-background">
-                <Icon className="h-3.5 w-3.5" />
+              // 9 个页签在窄屏固定成 3×3 网格：既不横向裁掉末尾页签，也不因宽度不同
+              // 挤出第四行；每个页签保持 44px 触控高度。图标只在桌面显示，窄屏把宽度
+              // 让给中英文标签，避免英文长标签在 3 列里溢出。
+              <TabsTrigger key={id} value={id} className="min-h-11 min-w-0 shrink-0 gap-1.5 px-1.5 text-caption1 data-[state=active]:bg-background">
+                <Icon className="hidden h-3.5 w-3.5 sm:block" />
                 {t(`pt.tab.${id}`)}
               </TabsTrigger>
             ))}
           </TabsList>
-          <div className="min-h-0 flex-1 overflow-y-auto px-0.5 py-3">
+          <div className="min-h-0 flex-1 overflow-y-auto px-0.5 py-2 sm:py-3">
             <TabsContent value="overview">
               <OverviewTab />
             </TabsContent>

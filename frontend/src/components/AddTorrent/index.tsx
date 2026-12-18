@@ -422,10 +422,19 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
                 }}
               />
               <div
-                className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors ${
+                role="button"
+                tabIndex={0}
+                aria-label={t('addTorrent.dropHint')}
+                className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   dragging ? 'border-primary bg-primary/5' : 'border-gray-300 dark:border-gray-600 hover:border-primary/60'
                 }`}
                 onClick={handlePickFiles}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    handlePickFiles()
+                  }
+                }}
                 onDragOver={(e) => {
                   e.preventDefault()
                   setDragging(true)
@@ -453,9 +462,11 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
                     <div key={`${f.name}-${i}`} className="flex items-center gap-2 text-body">
                       <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 truncate flex-1 max-w-60">{f.name}</Badge>
                       <Button
+                        type="button"
                         variant="ghost"
                         size="icon"
                         className="h-6 w-6 text-gray-400 hover:text-red-500 shrink-0"
+                        aria-label={`${t('common.remove')} ${f.name}`}
                         onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
                       >
                         <X className="w-3.5 h-3.5" />
@@ -472,9 +483,11 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
                         {p.split('/').pop() || p}
                       </Badge>
                       <Button
+                        type="button"
                         variant="ghost"
                         size="icon"
                         className="h-6 w-6 text-gray-400 hover:text-red-500 shrink-0"
+                        aria-label={`${t('common.remove')} ${p.split('/').pop() || p}`}
                         onClick={() => setTorrentPaths((prev) => prev.filter((_, idx) => idx !== i))}
                       >
                         <X className="w-3.5 h-3.5" />
@@ -535,6 +548,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
                                     return next
                                   })}
                                   placeholder={t('addTorrent.searchFiles')}
+                                  aria-label={t('addTorrent.searchFiles')}
                                   className="h-8 pl-8 text-footnote bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10 rounded-lg"
                                 />
                               </div>

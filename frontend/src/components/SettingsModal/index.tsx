@@ -25,6 +25,7 @@ import { useResponsive } from '@/hooks/useResponsive'
 import { useAppStore } from '@/stores/appStore'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { rovingTargetIndex } from '@/lib/roving'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -375,6 +376,8 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
   // 选中的服务器是不是「当前连接那台」。由服务端回报——状态索引与实际连接
   // 可能不同步（切换时写盘失败等），按索引猜会把设置同步到另一台上
   const [targetActive, setTargetActive] = useState(true)
+  // 服务器标签是 tablist：同为 roving tabindex，只有选中项留在 Tab 序列里
+  const targetTabRefs = useRef<(HTMLButtonElement | null)[]>([])
   // 服务器列表加载完成前不渲染标签，避免先闪一个「当前连接」标签再跳成服务器标签
   const [serversLoaded, setServersLoaded] = useState(false)
 
@@ -1057,6 +1060,8 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
                         key={d.bit}
                         role="button"
                         tabIndex={0}
+                        aria-pressed={!!active}
+                        aria-label={t(`session.day${d.label}`)}
                         title={t(`session.day${d.label}`)}
                         onClick={() => {
                           // 在全选（每天）状态下点击某天 = 取消那一天，而非"只选那一天"
@@ -1517,27 +1522,41 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
           {/* 设置目标标签：同时连接多台时一台一个标签，各读各写各的设置 */}
           {serversLoaded && target && (
             <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t('session.targetTitle')}>
-                {targets.map((x) => (
-                  <button
-                    key={x.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={x.key === target.key}
-                    title={x.index != null ? t('session.targetDoubleClickHint') : undefined}
-                    onClick={() => setTargetKey(x.key)}
-                    onDoubleClick={() => void switchTargetServer(x)}
-                    className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-footnote transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                      x.key === target.key
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-gray-200 text-gray-600 hover:border-gray-300 dark:border-gray-700 dark:text-gray-300',
-                    )}
-                  >
-                    <span className="max-w-[10rem] truncate">{x.label}</span>
-                    <span className="text-caption1 opacity-70">{downloaderMeta(x.kind).short}</span>
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-orientation="horizontal" aria-label={t('session.targetTitle')}>
+                  {targets.map((x, i) => (
+                    <button
+                      key={x.key}
+                      ref={(el) => { targetTabRefs.current[i] = el }}
+                      id={`session-target-tab-${x.key}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={x.key === target.key}
+                      aria-controls="settings-pane"
+                      tabIndex={x.key === target.key ? 0 : -1}
+                      title={x.index != null ? t('session.targetDoubleClickHint') : undefined}
+                      onClick={() => setTargetKey(x.key)}
+                      onDoubleClick={() => void switchTargetServer(x)}
+                      onKeyDown={(e) => {
+                        const next = rovingTargetIndex(e.key, i, targets.length, 'horizontal')
+                        if (next == null) return
+                        e.preventDefault()
+                        const t2 = targets[next]
+                        setTargetKey(t2.key)
+                        targetTabRefs.current[next]?.focus()
+                      }}
+                      className={cn(
+                        'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-footnote transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                        x.key === target.key
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-gray-200 text-gray-600 hover:border-gray-300 dark:border-gray-700 dark:text-gray-300',
+                      )}
+                    >
+                      <span className="max-w-[10rem] truncate">{x.label}</span>
+                      <span className="text-caption1 opacity-70">{downloaderMeta(x.kind).short}</span>
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   title={t('session.multiServer.addServer')}
@@ -1564,10 +1583,17 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
             active={visiblePanes[0]?.id ?? ''}
             onSelect={setPane}
             label={t('session.title')}
+            panelId="settings-pane"
           />
           {/* 窄屏长滚动要的是浏览器原生惯性；桌面单节用 ScrollArea 把超长列表限制在弹窗内 */}
           {isMobile ? (
-            <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
+            <div
+              className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1"
+              id="settings-pane"
+              role="tabpanel"
+              aria-labelledby={`settings-tab-${visiblePanes[0]?.id ?? ''}`}
+              tabIndex={-1}
+            >
               {/* schema 驱动面板的未保存改动条：移动端长滚动，吸顶才一直可见 */}
               {schemaDriven && (
                 <QBSaveBar draft={qb.draft} saving={qb.saving} setDraft={qb.setDraft} submit={qb.submit} />
@@ -1575,7 +1601,13 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
               {visiblePanes.map((p) => <div key={p.id}>{p.node}</div>)}
             </div>
           ) : (
-            <ScrollArea className="flex-1 min-w-0 pr-1 space-y-3">
+            <ScrollArea
+              className="flex-1 min-w-0 pr-1 space-y-3"
+              id="settings-pane"
+              role="tabpanel"
+              labelledBy={`settings-tab-${visiblePanes[0]?.id ?? ''}`}
+              tabIndex={-1}
+            >
               {schemaDriven && (
                 <QBSaveBar draft={qb.draft} saving={qb.saving} setDraft={qb.setDraft} submit={qb.submit} />
               )}

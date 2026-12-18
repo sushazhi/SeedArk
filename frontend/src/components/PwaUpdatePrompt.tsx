@@ -8,35 +8,47 @@ export function PwaUpdatePrompt() {
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
+    let disposed = false
     let refreshing = false
-    // 页面刷新完成后重置
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return
+    let reg: ServiceWorkerRegistration | null = null
+    let unwatchWorker: (() => void) | null = null
+    // 首次访问时 SW 的 clients.claim() 也会触发 controllerchange；此时页面本来就是最新版本，不必刷新
+    const hadController = !!navigator.serviceWorker.controller
+
+    const onControllerChange = () => {
+      if (refreshing || !hadController) return
       refreshing = true
       window.location.reload()
-    })
-
-    let deferredPrompt: BeforeInstallPromptEvent | null = null
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault()
-      deferredPrompt = e as BeforeInstallPromptEvent
     }
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall)
+    const onUpdateFound = () => {
+      unwatchWorker?.()
+      unwatchWorker = null
+      const worker = reg?.installing
+      if (!worker) return
+      const onStateChange = () => {
+        if (!disposed && worker.state === 'installed' && navigator.serviceWorker.controller) {
+          setShow(true)
+        }
+      }
+      worker.addEventListener('statechange', onStateChange)
+      unwatchWorker = () => worker.removeEventListener('statechange', onStateChange)
+      onStateChange()
+    }
 
-    navigator.serviceWorker.ready.then((reg) => {
-      reg.addEventListener('updatefound', () => {
-        const newWorker = reg.installing
-        if (!newWorker) return
-        newWorker.addEventListener('statechange', () => {
-          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-            setShow(true)
-          }
-        })
-      })
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange)
+    navigator.serviceWorker.ready.then((r) => {
+      if (disposed) return
+      reg = r
+      r.addEventListener('updatefound', onUpdateFound)
+      // ready 解析前可能已经开始安装新版本
+      if (r.installing) onUpdateFound()
     })
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall)
+      disposed = true
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
+      reg?.removeEventListener('updatefound', onUpdateFound)
+      unwatchWorker?.()
     }
   }, [])
 
@@ -45,11 +57,16 @@ export function PwaUpdatePrompt() {
     // 与 Toaster 同一档材质：此前是不透明灰块，贴在玻璃界面上会断层
     <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-panel glass-panel-strong text-body text-gray-700 dark:text-gray-200">
       <span>{t('pwa.newVersion')}</span>
-      <button className="font-medium text-primary hover:opacity-80" onClick={() => navigator.serviceWorker.getRegistration().then((r) => r?.update())}>
+      <button
+        type="button"
+        className="font-medium text-primary hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+        onClick={() => window.location.reload()}
+      >
         {t('pwa.refresh')}
       </button>
       <button
-        className="tm-hug grid h-6 w-6 place-items-center rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+        type="button"
+        className="tm-hug grid h-6 w-6 place-items-center rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={t('common.close')}
         onClick={() => setShow(false)}
       >
@@ -57,8 +74,4 @@ export function PwaUpdatePrompt() {
       </button>
     </div>
   )
-}
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>
 }

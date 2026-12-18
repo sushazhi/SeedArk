@@ -23,7 +23,7 @@ import { ProgressBar } from '@/components/TorrentList/ProgressBar'
 import { EmptyList } from '@/components/TorrentList/EmptyList'
 import { TrackerHealthBanner } from '@/components/TorrentList/TrackerHealthBanner'
 import { buildTorrentMenu, EditModals, FloatingContextMenu, TorrentMenuDropdown } from '@/components/TorrentMenu'
-import { RemoveTorrentDialog, ReplaceTrackerDialog } from '@/components/ToolsDialogs'
+import { DeferredDialog, LazyRemoveTorrentDialog, LazyReplaceTrackerDialog } from '@/components/lazyDialogs'
 import type { EditMode, EditTarget, MenuItem } from '@/components/TorrentMenu'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -202,6 +202,9 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
   const parentRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
   const dragIdRef = useRef<number | null>(null)
+  // 表头调宽/列拖拽在 document 上挂临时监听：列表因切换视图卸载时必须一并清掉，否则残留监听和锁定光标
+  const dragCleanupRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => dragCleanupRef.current?.(), [])
   // 拖拽排序的视觉反馈：只有按队列位置排序时拖拽才真正生效，因此
   // canReorder 为假时直接禁用 draggable，而不是等用户拖完再弹警告
   const [dragOverId, setDragOverId] = useState<number | null>(null)
@@ -225,22 +228,28 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
     e.stopPropagation()
     const startX = e.clientX
     const startWidth = col.width ?? 100
+    const cleanup = () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null
+    }
     const onMove = (ev: MouseEvent) =>
       setResizing({
         key: col.key,
         width: Math.min(900, Math.max(60, Math.round(startWidth + ev.clientX - startX))),
       })
     const onUp = () => {
-      document.removeEventListener('mousemove', onMove)
-      document.removeEventListener('mouseup', onUp)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
+      cleanup()
       // 只有松手这一次才真正提交
       setResizing((cur) => {
         if (cur) setColumnWidth(cur.key, cur.width)
         return null
       })
     }
+    dragCleanupRef.current?.()
+    dragCleanupRef.current = cleanup
     document.addEventListener('mousemove', onMove)
     document.addEventListener('mouseup', onUp)
     document.body.style.cursor = 'col-resize'
@@ -274,13 +283,18 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
     }
   }
 
-  const onColDragUp = () => {
-    const d = colDragRef.current
-    colDragRef.current = null
+  const cleanupColDrag = () => {
     document.removeEventListener('mousemove', onColDragMove)
     document.removeEventListener('mouseup', onColDragUp)
     document.body.style.cursor = ''
     document.body.style.userSelect = ''
+    if (dragCleanupRef.current === cleanupColDrag) dragCleanupRef.current = null
+  }
+
+  const onColDragUp = () => {
+    const d = colDragRef.current
+    colDragRef.current = null
+    cleanupColDrag()
     setDragPos(null)
     setDragCol(null)
     setOverCol(null)
@@ -305,6 +319,8 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
     if ((e.target as HTMLElement).closest('[data-col-resize]')) return
     e.preventDefault()
     colDragRef.current = { key: col.key, startX: e.clientX, startY: e.clientY, active: false, overKey: null }
+    dragCleanupRef.current?.()
+    dragCleanupRef.current = cleanupColDrag
     document.addEventListener('mousemove', onColDragMove)
     document.addEventListener('mouseup', onColDragUp)
   }
@@ -495,14 +511,21 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
               data-col-cell
               data-col-key={col.key}
               role="columnheader"
+              tabIndex={0}
               // 排序状态必须暴露给读屏：图标只对看得见的人有效（aria-sort 只允许出现在 columnheader 上）
               aria-sort={sortField === col.key ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
               onMouseDown={(e) => startColDrag(e, col)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  handleSort(col.key)
+                }
+              }}
               className={cn(
                 // 表头对齐方式必须跟随该列的数据对齐：数字列若表头居中而单元格右对齐，
                 // 两者没有共同基线，纵向扫视时标签与数值对不上。末尾留出与单元格
                 // 等宽的排序图标位（w-3 + gap-0.5），否则加了箭头后文字会整体偏移
-                'px-2 relative flex items-center gap-0.5 select-none transition-colors',
+                'px-2 relative flex items-center gap-0.5 select-none transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                 NUMERIC_COLS.has(col.key) ? 'justify-end text-right' : 'justify-start text-left',
                 overCol === col.key ? 'bg-primary/10' : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.06]',
                 dragCol === col.key && 'opacity-40',
@@ -638,7 +661,11 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
                   >
                     {showCheckboxes && (
                       <div role="gridcell" className="shrink-0 w-8 h-8 flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
-                        <Checkbox checked={selectedIds.includes(torrent.id)} onCheckedChange={() => { toggleSelect(torrent.id); setSelectAnchor(torrent.id) }} />
+                        <Checkbox
+                          checked={selectedIds.includes(torrent.id)}
+                          aria-label={torrent.name}
+                          onCheckedChange={() => { toggleSelect(torrent.id); setSelectAnchor(torrent.id) }}
+                        />
                       </div>
                     )}
                     {visibleColumns.map((col) => (
@@ -689,8 +716,12 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
       )}
 
       <EditModals target={editTarget} onClose={() => setEditTarget(null)} />
-      <RemoveTorrentDialog open={!!removeIds} ids={removeIds ?? []} onClose={() => setRemoveIds(null)} />
-      <ReplaceTrackerDialog open={trackerOpen} onClose={() => setTrackerOpen(false)} />
+      <DeferredDialog open={!!removeIds}>
+        <LazyRemoveTorrentDialog open={!!removeIds} ids={removeIds ?? []} onClose={() => setRemoveIds(null)} />
+      </DeferredDialog>
+      <DeferredDialog open={trackerOpen}>
+        <LazyReplaceTrackerDialog open={trackerOpen} onClose={() => setTrackerOpen(false)} />
+      </DeferredDialog>
     </div>
   )
 }

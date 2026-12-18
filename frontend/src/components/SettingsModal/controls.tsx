@@ -3,6 +3,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { rovingTargetIndex } from '@/lib/roving'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -168,7 +169,14 @@ export function Group({ title, children }: { title: string; children: ReactNode 
 // 不用写死的 dvh——内容更矮时会留一大片空白，弹窗里看着就是"这一节底下空着半屏"。
 // 可用高度 = 父级（flex 布局里已被定高的那一列）的实测高度，
 // ResizeObserver 跟着窗口变化与分节切换重算。
-export function ScrollArea({ children, className }: { children: ReactNode; className?: string }) {
+export function ScrollArea({ children, className, id, role, labelledBy, tabIndex }: {
+  children: ReactNode
+  className?: string
+  id?: string
+  role?: string
+  labelledBy?: string
+  tabIndex?: number
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [max, setMax] = useState<number | undefined>(undefined)
 
@@ -189,7 +197,15 @@ export function ScrollArea({ children, className }: { children: ReactNode; class
   }, [])
 
   return (
-    <div ref={ref} className={cn('overflow-y-auto overscroll-contain', className)} style={max ? { maxHeight: max } : undefined}>
+    <div
+      ref={ref}
+      id={id}
+      role={role}
+      aria-labelledby={labelledBy}
+      tabIndex={tabIndex}
+      className={cn('overflow-y-auto overscroll-contain', className)}
+      style={max ? { maxHeight: max } : undefined}
+    >
       {children}
     </div>
   )
@@ -206,12 +222,16 @@ export interface PaneNavItem {
   icon: ReactNode
 }
 
-export function PaneNav({ items, active, onSelect, label }: {
+export function PaneNav({ items, active, onSelect, label, panelId }: {
   items: PaneNavItem[]
   active: string
   onSelect: (id: string) => void
   label: string
+  panelId?: string
 }) {
+  // 侧栏是 tablist，只有当前节留在 Tab 序列里；上下方向键/Home/End 在节之间移动，
+  // 否则键盘用户要按十几次 Tab 才能越过整列导航。
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([])
   return (
     <nav
       role="tablist"
@@ -219,15 +239,26 @@ export function PaneNav({ items, active, onSelect, label }: {
       aria-label={label}
       className="hidden md:flex flex-col shrink-0 w-[168px] lg:w-[188px] gap-0.5 pr-1 overflow-y-auto overscroll-contain border-r border-gray-200/60 dark:border-gray-700/40"
     >
-      {items.map((it) => {
+      {items.map((it, i) => {
         const on = it.id === active
         return (
           <button
             key={it.id}
+            ref={(el) => { btnRefs.current[i] = el }}
+            id={`settings-tab-${it.id}`}
             type="button"
             role="tab"
             aria-selected={on}
+            aria-controls={panelId}
+            tabIndex={on ? 0 : -1}
             onClick={() => onSelect(it.id)}
+            onKeyDown={(e) => {
+              const next = rovingTargetIndex(e.key, i, items.length, 'vertical')
+              if (next == null) return
+              e.preventDefault()
+              onSelect(items[next].id)
+              btnRefs.current[next]?.focus()
+            }}
             className={cn(
               'flex items-center gap-2 h-8 shrink-0 px-2.5 rounded-md text-footnote text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
               on

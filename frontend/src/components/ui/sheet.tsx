@@ -1,7 +1,10 @@
 import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/utils'
+import { useDialogFocusRestore } from '@/hooks/useDialogFocusRestore'
 
 /**
  * iOS 语境下的底部卡片（sheet）。
@@ -25,23 +28,35 @@ interface SheetContentProps extends React.ComponentPropsWithoutRef<typeof Dialog
 }
 
 const SheetContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, SheetContentProps>(
-  ({ className, children, onDismiss, ...props }, ref) => {
+  ({ className, children, onDismiss, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+    const { t } = useTranslation()
+    // 抽屉由外部 state 打开时 Radix 不会返还焦点，关闭后键盘用户会落到 body
+    const restoreFocus = useDialogFocusRestore()
     const [dragY, setDragY] = React.useState(0)
     const [dragging, setDragging] = React.useState(false)
+    const dragYRef = React.useRef(0)
+    const activeRef = React.useRef(false)
     const startY = React.useRef(0)
     const lastY = React.useRef(0)
     const lastT = React.useRef(0)
     const velocity = React.useRef(0)
 
     const release = () => {
+      if (!activeRef.current) return
+      activeRef.current = false
       setDragging(false)
-      if (dragY > DISMISS_DISTANCE || velocity.current > DISMISS_VELOCITY) onDismiss?.()
+      // 用 ref 里的实时位移判定：pointerup 可能早于 React 把最后一次 move 的 state 刷完
+      const shouldDismiss = dragYRef.current > DISMISS_DISTANCE || velocity.current > DISMISS_VELOCITY
+      dragYRef.current = 0
+      if (shouldDismiss) onDismiss?.()
       else setDragY(0)
     }
 
     const onHandlePointerDown = (e: React.PointerEvent) => {
       if (e.button !== 0) return
       e.currentTarget.setPointerCapture(e.pointerId)
+      activeRef.current = true
+      dragYRef.current = 0
       startY.current = e.clientY
       lastY.current = e.clientY
       lastT.current = e.timeStamp
@@ -49,13 +64,14 @@ const SheetContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Co
       setDragging(true)
     }
     const onHandlePointerMove = (e: React.PointerEvent) => {
-      if (!dragging) return
+      if (!activeRef.current) return
       const raw = e.clientY - startY.current
       // 只允许向下拉，向上回弹交给内容区滚动
       const next = raw > 0 ? raw * RUBBER : 0
       velocity.current = (e.clientY - lastY.current) / Math.max(1, e.timeStamp - lastT.current)
       lastY.current = e.clientY
       lastT.current = e.timeStamp
+      dragYRef.current = next
       setDragY(next)
     }
 
@@ -67,7 +83,7 @@ const SheetContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Co
             ref={ref}
             onPointerDownOutside={(e) => {
               // 拖拽过程中指针可能落在遮罩上，别让一次下滑顺手把 sheet 关掉
-              if (dragging) e.preventDefault()
+              if (activeRef.current || dragging) e.preventDefault()
             }}
             style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}
             className={cn(
@@ -79,6 +95,14 @@ const SheetContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Co
               className,
             )}
             {...props}
+            onOpenAutoFocus={(e) => {
+              restoreFocus.onOpenAutoFocus()
+              onOpenAutoFocus?.(e)
+            }}
+            onCloseAutoFocus={(e) => {
+              restoreFocus.onCloseAutoFocus(e)
+              onCloseAutoFocus?.(e)
+            }}
           >
             {/* 拖拽指示条 + 把手热区 */}
             <div
@@ -87,10 +111,20 @@ const SheetContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Co
               onPointerUp={release}
               onPointerCancel={release}
               data-sheet-handle
+              aria-hidden="true"
               className="shrink-0 pt-3 pb-2 flex justify-center cursor-grab active:cursor-grabbing touch-none"
             >
               <span className="h-[5px] w-9 rounded-full bg-gray-400/50 dark:bg-gray-500/60" />
             </div>
+            {/* 显式关闭入口：此前移动端只能点遮罩、按 Esc 或下滑关闭，平板和无障碍用户很难发现 */}
+            <DialogPrimitive.Close
+              type="button"
+              aria-label={t('common.close')}
+              title={t('common.close')}
+              className="tm-hug absolute right-2 top-2 z-20 grid h-8 w-8 place-items-center rounded-full text-gray-500 hover:bg-black/5 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
+            >
+              <X className="h-4 w-4" />
+            </DialogPrimitive.Close>
             {children}
           </DialogPrimitive.Content>
         </div>

@@ -1,20 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { torrentApi, sessionApi, settingsApi } from '@/api/torrent'
 import { AddTorrent } from '@/components/AddTorrent'
 import { AuthTokenDialog } from '@/components/AuthTokenDialog'
-import { CreateTorrentDialog } from '@/components/CreateTorrentDialog'
-import { PTDialog } from '@/components/PT/PTDialog'
 import { DesktopSidebar, MobileDrawer, STATUS_ITEMS } from '@/components/Sidebar'
 import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt'
-import { SettingsModal } from '@/components/SettingsModal'
-import { SpeedPolicyManager } from '@/components/SpeedPolicyManager'
 import { StatusBar } from '@/components/StatusBar'
 import { TorrentDetail } from '@/components/TorrentDetail'
 import { TorrentList } from '@/components/TorrentList'
 import { DisconnectedList } from '@/components/TorrentList/EmptyList'
-import { BatchCleanDialog } from '@/components/ToolsDialogs'
 import { useFilter } from '@/hooks/useFilter'
 import { useGlassChrome } from '@/hooks/useGlassChrome'
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
@@ -31,13 +26,29 @@ import { TopBar } from '@/components/TopBar'
 import { ListHeader } from '@/components/ListHeader'
 import { FloatingBar } from '@/components/FloatingBar'
 import { Button } from '@/components/ui/button'
+import { DeferredDialog, LazyBatchCleanDialog } from '@/components/lazyDialogs'
+import { useEverOpened } from '@/hooks/useEverOpened'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ConfirmHost } from '@/lib/confirm'
 import { ThemeColors } from '@/lib/theme'
 import { cn, cssVars } from '@/lib/utils'
-import { Toaster } from 'sonner'
-import '@/i18n'
+import { ToastArea } from '@/components/ToastArea'
+import { toast } from '@/lib/toast'
+import { changeLanguage } from '@/i18n'
+
+// 低频重型弹窗按需加载：不进首屏主包，首次打开立即拉取，空闲时再预取
+const loadSettingsModal = () => import('@/components/SettingsModal')
+const loadPTDialog = () => import('@/components/PT/PTDialog')
+const loadSpeedPolicy = () => import('@/components/SpeedPolicyManager')
+const loadToolsDialogs = () => import('@/components/ToolsDialogs')
+const loadCreateTorrent = () => import('@/components/CreateTorrentDialog')
+const LazySettingsModal = lazy(() => loadSettingsModal().then((m) => ({ default: m.SettingsModal })))
+const LazyPTDialog = lazy(() => loadPTDialog().then((m) => ({ default: m.PTDialog })))
+const LazySpeedPolicyManager = lazy(() => loadSpeedPolicy().then((m) => ({ default: m.SpeedPolicyManager })))
+const LazyCreateTorrentDialog = lazy(() => loadCreateTorrent().then((m) => ({ default: m.CreateTorrentDialog })))
+
+// 弹窗打开过一次后保持挂载，关闭时仍能播放退出动画
 
 // 玻璃折射强度由 CSS 消费（--glass-blur-*），系统值作为两个开关的初始状态
 const SYS_TRANSPARENCY = '(prefers-reduced-transparency: reduce)'
@@ -49,9 +60,16 @@ const SWIPE_CHROME = '.tm-dock-top, .tm-dock-bottom, [role="dialog"], [role="men
 
 export default function App() {
   const { t, i18n } = useTranslation()
-  const { isMobile } = useResponsive()
+  const { isMobile, isCoarse } = useResponsive()
   const { env } = usePlatform()
   useWebSocket()
+
+  // 卡片 ⋮ 菜单、hover 显现控件等触屏增强不再只靠 pointer/hover 媒体查询：
+  // 窄屏（isMobile）或粗指针（isCoarse）都会打上 data-touch-ui，CSS 只认这个属性。
+  // 这样桌面窄窗口和 CDP 的移动视口模拟也能走同一套交互，不必依赖无法模拟的粗指针。
+  useLayoutEffect(() => {
+    document.documentElement.dataset.touchUi = isMobile || isCoarse ? 'true' : 'false'
+  }, [isMobile, isCoarse])
 
   const torrents = useAppStore((s) => s.torrents)
   const filters = useAppStore((s) => s.filters)
@@ -69,6 +87,23 @@ export default function App() {
   const sortField = useAppStore((s) => s.sortField)
   const sortOrder = useAppStore((s) => s.sortOrder)
   const sidebarWidth = useAppStore((s) => s.sidebarWidth)
+  // 视口宽度只在跨断点时用得到，rAF 合并 resize 风暴，避免每次拖动窗口都重渲染整页
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
+  useEffect(() => {
+    let raf = 0
+    const onResize = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        setViewportWidth(window.innerWidth)
+      })
+    }
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      if (raf) cancelAnimationFrame(raf)
+    }
+  }, [])
   const statusFilterVisible = useAppStore((s) => s.statusFilterVisible)
   const reduceGlass = useAppStore((s) => s.reduceGlass)
   const reduceMotion = useAppStore((s) => s.reduceMotion)
@@ -87,6 +122,10 @@ export default function App() {
   const [ptOpen, setPtOpen] = useState(false)
   const [cleanOpen, setCleanOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
+  const settingsMounted = useEverOpened(settingsOpen)
+  const createMounted = useEverOpened(createOpen)
+  const ptMounted = useEverOpened(ptOpen)
+  const speedMounted = useEverOpened(speedOpen)
   const [detailTorrent, setDetailTorrent] = useState<Torrent | null>(null)
   const [labelModalOpen, setLabelModalOpen] = useState(false)
   const [batchLabels, setBatchLabels] = useState<string[]>([])
@@ -132,20 +171,21 @@ export default function App() {
     swipeRef.current = filters.status[0] || 'all'
   }, [filters.status])
 
-  const stepStatus = async (delta: number) => {
+  const stepStatus = (delta: number) => {
     const at = statusOrder.indexOf(swipeRef.current)
     // 当前分类已不在列表中（如刚被隐藏的分组）时从左端重新起步
     const next = statusOrder[(at < 0 ? 0 : at) + delta]
     if (!next) return
-    await sessionApi.get().catch(() => {})
+    // 先同步游标：连续快速横滑时不必等 React 重渲染，也不会被上一次网络请求拖住
+    swipeRef.current = next
     useAppStore.getState().setFilters({ status: [next] })
   }
 
   useSwipeGesture({
     threshold: 80,
     ignoreSelector: SWIPE_CHROME,
-    onSwipeLeft: () => void stepStatus(1),
-    onSwipeRight: () => void stepStatus(-1),
+    onSwipeLeft: () => stepStatus(1),
+    onSwipeRight: () => stepStatus(-1),
   })
 
   const filtered = useFilter(torrents, filters, torrentSites, sortField, sortOrder)
@@ -242,7 +282,18 @@ export default function App() {
   useEnsureSemanticPaths(torrentDirs)
 
   useEffect(() => {
-    void i18n.changeLanguage(language)
+    let cancelled = false
+    void changeLanguage(language).catch(() => {
+      if (cancelled) return
+      const fallback = i18n.language.startsWith('zh') ? 'zh' : 'en'
+      setLanguage(fallback)
+      toast.error(i18n.t('common.loadFailed'))
+    })
+    return () => { cancelled = true }
+  }, [language, i18n, setLanguage])
+
+  useEffect(() => {
+    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en'
   }, [language])
 
   useEffect(() => {
@@ -260,9 +311,18 @@ export default function App() {
       .catch(() => {})
   }, [])
 
+  // 首屏交互稳定后再预取低频弹窗代码；打开时会话卡顿更小，也不与首屏资源抢带宽
   useEffect(() => {
-    if (i18n.language) setLanguage(i18n.language.startsWith('zh') ? 'zh' : 'en')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const id = window.setTimeout(() => {
+      void Promise.all([
+        loadSettingsModal(),
+        loadPTDialog(),
+        loadSpeedPolicy(),
+        loadToolsDialogs(),
+        loadCreateTorrent(),
+      ]).catch(() => {})
+    }, 2000)
+    return () => window.clearTimeout(id)
   }, [])
 
   const saveBatchLabels = async () => {
@@ -277,14 +337,17 @@ export default function App() {
           ))
         } else {
           const removeSet = new Set(batchLabels)
+          const byId = new Map(selected.map((t) => [t.id, t]))
           for (const id of selectedIds) {
-            const t = selected.find((x) => x.id === id)
-            await torrentApi.update(id, { labels: (t?.labels ?? []).filter((l) => !removeSet.has(l)) })
+            const item = byId.get(id)
+            await torrentApi.update(id, { labels: (item?.labels ?? []).filter((l) => !removeSet.has(l)) })
           }
         }
       }
       setLabelModalOpen(false)
       setBatchLabels([])
+      useAppStore.getState().clearSelection()
+      toast.success(t('toast.updated'))
     } catch {
       // handled by interceptor
     }
@@ -336,9 +399,14 @@ export default function App() {
   }, [])
 
   // 主内容列在侧栏右侧全出血铺开；移动端铺满整宽
+  // 侧栏宽度要让位给表格：829px 半屏窗口下固定 300px 只剩约 500px 内容区，
+  // 列被压成窄条、右侧列被视口裁掉。这里按视口收窄“显示宽”，
+  // 不改写用户保存的偏好值（回到宽屏自动恢复）
+  const maxSidebarWidth = Math.max(200, viewportWidth - 560 - 24)
+  const displaySidebarWidth = Math.min(sidebarWidth, maxSidebarWidth)
   const contentLeft = isMobile
     ? 'calc(var(--shell-gap) + var(--safe-left))'
-    : `calc(var(--shell-gap) * 2 + var(--safe-left) + ${sidebarWidth}px)`
+    : `calc(var(--shell-gap) * 2 + var(--safe-left) + ${displaySidebarWidth}px)`
 
   return (
     <>
@@ -374,7 +442,7 @@ export default function App() {
       </div>
 
       {/* 侧栏：顶边与顶栏齐平，其内容同样穿过玻璃 */}
-      {!isMobile && <DesktopSidebar />}
+      {!isMobile && <DesktopSidebar displayWidth={displaySidebarWidth} maxWidth={maxSidebarWidth} />}
 
       {/* 顶部停靠栏 */}
       <div ref={topDockRef} className="tm-dock-top flex flex-col gap-3">
@@ -387,6 +455,7 @@ export default function App() {
           onOpenPT={() => setPtOpen(true)}
           onOpenLabels={() => {
             const first = torrents.find((t) => selectedIds.includes(t.id))
+            setLabelMode('set')
             setBatchLabels(first?.labels ?? [])
             setLabelModalOpen(true)
           }}
@@ -433,13 +502,31 @@ export default function App() {
         initialFiles={addInitial?.files}
         initialText={addInitial?.text}
       />
-      <CreateTorrentDialog open={createOpen} onClose={() => setCreateOpen(false)} />
-      <BatchCleanDialog open={cleanOpen} onClose={() => setCleanOpen(false)} />
+      {createMounted && (
+        <Suspense fallback={null}>
+          <LazyCreateTorrentDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+        </Suspense>
+      )}
+      <DeferredDialog open={cleanOpen}>
+        <LazyBatchCleanDialog open={cleanOpen} onClose={() => setCleanOpen(false)} />
+      </DeferredDialog>
       <TorrentDetail torrent={detailTorrent} onClose={() => setDetailTorrent(null)} onOpenChange={(open) => { if (!open) setDetailTorrent(null) }} isMobile={isMobile} />
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <PTDialog open={ptOpen} onClose={() => setPtOpen(false)} />
+      {settingsMounted && (
+        <Suspense fallback={null}>
+          <LazySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        </Suspense>
+      )}
+      {ptMounted && (
+        <Suspense fallback={null}>
+          <LazyPTDialog open={ptOpen} onClose={() => setPtOpen(false)} />
+        </Suspense>
+      )}
       {/* 组内总限速：设置页与侧边栏分组右键共用同一实例 */}
-      <SpeedPolicyManager open={speedOpen} onClose={closeSpeedPolicy} preset={speedPreset} />
+      {speedMounted && (
+        <Suspense fallback={null}>
+          <LazySpeedPolicyManager open={speedOpen} onClose={closeSpeedPolicy} preset={speedPreset} />
+        </Suspense>
+      )}
       <PwaUpdatePrompt />
       <AuthTokenDialog />
       <ConfirmHost />
@@ -460,6 +547,8 @@ export default function App() {
             ] as const).map(([mode, label]) => (
               <button
                 key={mode}
+                type="button"
+                aria-pressed={labelMode === mode}
                 onClick={() => setLabelMode(mode)}
                 className={cn(
                   'h-8 rounded-md text-footnote font-medium transition-colors',
@@ -474,9 +563,9 @@ export default function App() {
           </div>
           <Select
             value={batchLabels[batchLabels.length - 1]}
-            onValueChange={(v) => setBatchLabels((prev) => [...prev, v])}
+            onValueChange={(v) => setBatchLabels((prev) => (prev.includes(v) ? prev : [...prev, v]))}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full" aria-label={t('action.editLabels')}>
               <SelectValue placeholder={t('action.editLabels')} />
             </SelectTrigger>
             <SelectContent>
@@ -489,12 +578,13 @@ export default function App() {
             <div className="flex flex-wrap gap-1 mt-2">
               {batchLabels.map((label, idx) => (
                 <span
-                  key={idx}
+                  key={label}
                   className="tm-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-footnote"
                   style={cssVars({ '--chip': 'var(--hue-purple)' })}
                 >
                   {label}
                   <button
+                    type="button"
                     onClick={() => setBatchLabels((prev) => prev.filter((_, i) => i !== idx))}
                     aria-label={`${t('common.remove')} ${label}`}
                     className="tm-hug ml-0.5 hover:text-red-500"
@@ -512,14 +602,7 @@ export default function App() {
         </DialogContent>
       </Dialog>
       </div>
-      {/* Toaster 必须挂在 .tm-shell 之外：shell 是 z-index:1 的层叠上下文，
-          弹窗遮罩是 body 级 z-50 portal，留在 shell 里所有 toast 都会被弹窗盖住（如复制反馈） */}
-      <Toaster
-        position="top-center"
-        offset={{ top: 'calc(var(--pad-top) + 8px)' }}
-        mobileOffset={{ top: 'calc(var(--pad-top) + 8px)' }}
-        toastOptions={{ classNames: { toast: 'tm-toast' } }}
-      />
+      <ToastArea />
     </>
   )
 }

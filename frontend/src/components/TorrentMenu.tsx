@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ArrowDown,
@@ -204,11 +204,13 @@ export function FloatingContextMenu({ pos, items, onPick, onClose }: {
   // 翻转 + 双向夹取 + 视口尺寸统一走 useFloatingMenuPosition：
   // 这里此前又抄了一份，且只用 innerWidth/innerHeight（iOS 键盘弹出时不反映可见区）
   const { ref, style } = useFloatingMenuPosition<HTMLDivElement>(pos)
-  useDismissOnOutside(ref, onClose)
+  const layerId = useId()
+  useDismissOnOutside(ref, onClose, true, layerId)
 
   return (
     <div
       ref={ref}
+      data-floating-layer={layerId}
       onPointerDown={(e) => e.stopPropagation()}
       // pointer-events-auto：Radix 弹层（Sheet/Dialog）打开期间会给 body 设 pointer-events:none
       // 防滚动穿透，portal 到 body 的本菜单会继承到；不显式恢复的话整个菜单点不到、误触底下层
@@ -221,7 +223,7 @@ export function FloatingContextMenu({ pos, items, onPick, onClose }: {
           return <div key={`div-${idx}`} className={ctxDivider} />
         }
         if (item.children) {
-          return <CtxSubMenu key={item.key} item={item} onPick={onPick} />
+          return <CtxSubMenu key={item.key} item={item} onPick={onPick} layerId={layerId} />
         }
         return (
           <button
@@ -241,7 +243,7 @@ export function FloatingContextMenu({ pos, items, onPick, onClose }: {
 }
 
 // 子菜单：hover 或点击展开（触屏可用点击）；Portal 到 body 避免被主菜单 overflow 裁剪
-function CtxSubMenu({ item, onPick }: { item: MenuItem; onPick: (key: string) => void }) {
+function CtxSubMenu({ item, onPick, layerId }: { item: MenuItem; onPick: (key: string) => void; layerId: string }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState({ x: 0, y: 0 })
   const btnRef = useRef<HTMLButtonElement>(null)
@@ -293,7 +295,7 @@ function CtxSubMenu({ item, onPick }: { item: MenuItem; onPick: (key: string) =>
         // 定位放在 SubMenuPositioned（fixed + 计算后的 left/top），
         // 玻璃样式放在其内部普通 div：backdrop-filter 会为固定定位后代创建包含块，
         // 若外层带玻璃样式且不设坐标，子菜单会被定位到视口外
-        <SubMenuPositioned pos={pos}>
+        <SubMenuPositioned pos={pos} layerId={layerId}>
           <div
             className="glass-panel-solid min-w-36 rounded-xl p-1"
             onMouseEnter={cancelClose}
@@ -325,11 +327,13 @@ function CtxSubMenu({ item, onPick }: { item: MenuItem; onPick: (key: string) =>
 }
 
 // 子菜单位置：与主菜单同一套翻转 + 夹取（此前这里只夹取不翻转，且用 window.innerWidth/Height）
-function SubMenuPositioned({ pos, children }: { pos: { x: number; y: number }; children: ReactNode }) {
+function SubMenuPositioned({ pos, layerId, children }: { pos: { x: number; y: number }; layerId: string; children: ReactNode }) {
   const { ref, style } = useFloatingMenuPosition<HTMLDivElement>(pos)
   return (
     <div
       ref={ref}
+      data-floating-layer={layerId}
+      onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       // tm-ctx：带上主菜单的标记类，子菜单才会吃到「触屏菜单行最小高度」等适配，
       // 否则它 portal 到 body 后行高只有 28px，比主菜单矮一截
@@ -431,12 +435,14 @@ export function TorrentMenuDropdown({
   trigger = 'click',
   children,
   align = 'end',
+  triggerAriaLabel,
 }: {
   items: MenuItems
   onClick: (key: string) => void
   trigger?: 'click' | 'contextMenu'
   children: ReactNode
   align?: 'start' | 'center' | 'end'
+  triggerAriaLabel?: string
 }) {
   const [open, setOpen] = useState(false)
 
@@ -447,9 +453,14 @@ export function TorrentMenuDropdown({
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <div onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          aria-label={triggerAriaLabel}
+          className="inline-flex items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={(e) => e.stopPropagation()}
+        >
           {children}
-        </div>
+        </button>
       </DropdownMenuTrigger>
       {/* 高度由基类的 --radix-dropdown-menu-content-available-height 约束，不再叠 vh 上限 */}
       <DropdownMenuContent className="glass-panel-strong min-w-44 overflow-y-auto" align={align} sideOffset={4}>

@@ -101,6 +101,24 @@ export function TrafficHistory() {
   )
 }
 
+// 纵轴上限取「整刻度」，而不是直接等于峰值：顶到边框时最高那一段与顶网格线
+// 糊在一起，也读不出一格代表多少。以 1024 为一档（与 formatBytes 的单位切换
+// 一致），档内取 1/2/2.5/5/10…，峰值因此总落在绘图区的九成左右。
+const NICE_STEPS = [
+  1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024,
+]
+function niceCeil(v: number): number {
+  if (!(v > 0)) return 1
+  let unit = 1
+  while (v / unit >= 1024) unit *= 1024
+  const n = v / unit
+  let i = NICE_STEPS.findIndex((s) => n <= s * 0.999)
+  if (i < 0) return 1024 * unit
+  // 已经占到九成以上就再抬一档，否则峰线仍会贴住上边框
+  while (i < NICE_STEPS.length - 1 && v > NICE_STEPS[i] * unit * 0.92) i++
+  return NICE_STEPS[i] * unit
+}
+
 function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
   const { t } = useTranslation()
   const points = data.points
@@ -192,7 +210,7 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
     )
   }
 
-  const yMax = Math.max(1, peak.down, peak.up)
+  const yMax = niceCeil(Math.max(1, peak.down, peak.up))
   const x = (i: number) => (points.length > 1 ? (i / (points.length - 1)) * W : 0)
   const y = (v: number) => H - PAD - (v / yMax) * (H - PAD * 2)
   // 两条折线只在数据变化时重算：悬停是 60Hz 级的 setState，每次都拼 288 个坐标点没必要

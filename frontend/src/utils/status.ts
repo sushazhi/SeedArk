@@ -5,9 +5,9 @@ import type { Torrent } from '@/types'
 /**
  * Transmission 状态码 → 图标 / 文案键 / 语义色，全站唯一来源。
  *
- * 色值只在 styles/index.css 的 --color-status-* 里定义，这里只引用变量名：
- * 下载族挂在 --color-primary 上，切主题预设时它们会跟着联动，而做种/校验/
- * 隔离是跨主题恒定的信号色。消费方一律走 style/CSS 变量，不要再来一份十六进制副本。
+ * 色值只在 styles/index.css 的 --color-status-* 里定义，这里只引用变量名。
+ * 状态色跨主题恒定，不跟随品牌主题变化——同一种颜色在任何主题下都只代表一种状态。
+ * 消费方一律走 style/CSS 变量，不要再来一份十六进制副本。
  */
 export const STATUS_META: Record<number, { icon: ElementType; label: string; color: string }> = {
   0: { icon: PauseCircle, label: 'status.0', color: 'var(--color-status-stopped)' },

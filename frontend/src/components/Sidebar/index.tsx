@@ -45,6 +45,19 @@ import { KindBadge } from '@/components/TorrentList/ServerCell'
 import { DiskSpaceCard } from '@/components/Sidebar/DiskSpaceCard'
 import type { DownloaderKind, SidebarMenuVisible } from '@/types'
 
+// 实时速度：数字保持大字号，「MB/s」降一级做单位。
+// 17px 的整串（如「10.4 MB/s」）在 220px 侧栏的两列里必然折行，
+// 折出来的「MB/s」与数字同权重，读起来像两行数字。
+function SpeedValue({ text, tone }: { text: string; tone: string }) {
+  const [num, unit] = text.split(' ')
+  return (
+    <div className={cn('tm-mono flex items-baseline justify-center gap-0.5 whitespace-nowrap leading-tight', tone)}>
+      <span className="text-title2 font-semibold">{num}</span>
+      {unit ? <span className="text-caption1 font-medium opacity-75">{unit}</span> : null}
+    </div>
+  )
+}
+
 // 主状态过滤：全部 / 活跃 / 正在下载 / 正在做种 / 已完成 / 暂停 / 校验 / 错误
 // 图标统一由中性色承载、激活时染品牌色；仅 error 在存在异常时保留红色语义
 // 导出供移动端滑动切分类复用：滑动顺序与列表必须同源，否则会出现滑得到、点不到的分类
@@ -62,7 +75,9 @@ export const STATUS_ITEMS: { key: string; icon: React.ElementType; label: string
 // 错误分组沿用渗入玻璃的选中语言，只把色相从品牌色换成系统红
 const ERROR_TINT = { '--nav-tint': 'var(--color-red-500)' } as React.CSSProperties
 
-export const DesktopSidebar: React.FC = () => {
+// displayWidth/maxWidth 由 App 按视口算：中等宽度（如 829px 半屏窗口）固定 300px
+// 会把表格压成窄条，这里允许显示宽临时收窄，但不改写用户保存的偏好值
+export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number }> = ({ displayWidth, maxWidth }) => {
   const { t } = useTranslation()
   const sem = useSemanticPath()
   const filters = useAppStore((s) => s.filters)
@@ -84,6 +99,7 @@ export const DesktopSidebar: React.FC = () => {
   const clearSelection = useAppStore((s) => s.clearSelection)
   const sidebarWidth = useAppStore((s) => s.sidebarWidth)
   const setSidebarWidth = useAppStore((s) => s.setSidebarWidth)
+  const width = displayWidth ?? sidebarWidth
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed)
   const setSidebarCollapsed = useAppStore((s) => s.setSidebarCollapsed)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null)
@@ -132,19 +148,28 @@ export const DesktopSidebar: React.FC = () => {
 
   // 拖拽调整宽度
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null)
+  const resizeCleanupRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => resizeCleanupRef.current?.(), [])
   const onResizeStart = (e: React.MouseEvent) => {
     e.preventDefault()
-    dragRef.current = { startX: e.clientX, startWidth: sidebarWidth }
-    const onMove = (ev: MouseEvent) => {
-      if (!dragRef.current) return
-      const w = Math.min(400, Math.max(200, dragRef.current.startWidth + ev.clientX - dragRef.current.startX))
-      setSidebarWidth(w)
-    }
-    const onUp = () => {
+    // 起点用当前“实际显示宽”而不是偏好宽：窄视口下显示宽被收窄过，
+    // 用偏好宽起算会让指针一移动就跳几十像素
+    dragRef.current = { startX: e.clientX, startWidth: width }
+    const upper = Math.min(400, maxWidth ?? 400)
+    const cleanup = () => {
       dragRef.current = null
       document.removeEventListener('mousemove', onMove)
       document.removeEventListener('mouseup', onUp)
+      if (resizeCleanupRef.current === cleanup) resizeCleanupRef.current = null
     }
+    const onMove = (ev: MouseEvent) => {
+      if (!dragRef.current) return
+      const next = Math.min(upper, Math.max(200, dragRef.current.startWidth + ev.clientX - dragRef.current.startX))
+      setSidebarWidth(next)
+    }
+    const onUp = () => cleanup()
+    resizeCleanupRef.current?.()
+    resizeCleanupRef.current = cleanup
     document.addEventListener('mousemove', onMove)
     document.addEventListener('mouseup', onUp)
   }
@@ -315,7 +340,7 @@ export const DesktopSidebar: React.FC = () => {
   return (
     <aside
       className="tm-side flex flex-col"
-      style={{ width: sidebarWidth }}
+      style={{ width }}
       onContextMenu={onSidebarContextMenu}
     >
       {/* 拖拽手柄 */}
@@ -333,23 +358,31 @@ export const DesktopSidebar: React.FC = () => {
                 <ArrowDown className="w-3.5 h-3.5 text-green-500" />
                 {t('sidebar.download')}
               </div>
-              <div className="tm-mono text-title2 font-semibold leading-tight text-green-500">{formatSpeed(totals.down)}</div>
+              <SpeedValue text={formatSpeed(totals.down)} tone="text-green-500" />
             </div>
             <div className="glass-subcard rounded-tile px-3 py-2.5 text-center">
               <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-gray-400 mb-0.5">
                 <ArrowUp className="w-3.5 h-3.5 text-blue-500" />
                 {t('sidebar.upload')}
               </div>
-              <div className="tm-mono text-title2 font-semibold leading-tight text-blue-500">{formatSpeed(totals.up)}</div>
+              <SpeedValue text={formatSpeed(totals.up)} tone="text-blue-500" />
             </div>
             {showStats && (
-              <div className="col-span-2 glass-subcard rounded-tile px-3 py-2 flex items-center justify-between text-caption1">
-                <span className="text-gray-400">{t('sidebar.down')}</span>
-                <span className="tm-mono text-green-600 dark:text-green-400">{formatBytes(totals.downloadedEver)}</span>
-                <span className="text-gray-400">{t('sidebar.up')}</span>
-                <span className="tm-mono text-blue-600 dark:text-blue-400">{formatBytes(totals.uploadedEver)}</span>
-                <span className="text-gray-400">{t('sidebar.ratio')}</span>
-                <span className="tm-mono text-orange-500">{formatRatio(totals.downloadedEver > 0 ? totals.uploadedEver / totals.downloadedEver : 0)}</span>
+              // 六段横排（标签+数值交替）在 220px 侧栏里必然折行，折出来的「总下/载」
+              // 会被读成两行乱码。改成三列、每列标签在上数值在下，窄侧栏也不跳行
+              <div className="col-span-2 glass-subcard rounded-tile px-2.5 py-2 grid grid-cols-3 gap-1 text-caption1">
+                <div className="min-w-0 text-center">
+                  <div className="text-gray-400 truncate">{t('sidebar.down')}</div>
+                  <div className="tm-mono text-green-600 dark:text-green-400 truncate">{formatBytes(totals.downloadedEver)}</div>
+                </div>
+                <div className="min-w-0 text-center">
+                  <div className="text-gray-400 truncate">{t('sidebar.up')}</div>
+                  <div className="tm-mono text-blue-600 dark:text-blue-400 truncate">{formatBytes(totals.uploadedEver)}</div>
+                </div>
+                <div className="min-w-0 text-center">
+                  <div className="text-gray-400 truncate">{t('sidebar.ratio')}</div>
+                  <div className="tm-mono text-amber-600 dark:text-amber-400 truncate">{formatRatio(totals.downloadedEver > 0 ? totals.uploadedEver / totals.downloadedEver : 0)}</div>
+                </div>
               </div>
             )}
           </div>
@@ -1186,7 +1219,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
         <SheetHeader className="border-b border-white/60 dark:border-white/10 pb-2">
           <SheetTitle className="flex items-center gap-2">
             <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[var(--brand-grad-from)] to-[var(--brand-grad-to)] flex items-center justify-center">
-              <span className="text-white font-bold text-footnote">SA</span>
+              <span className="text-brand-foreground font-bold text-footnote">SA</span>
             </span>
             <span className="text-primary">SeedArk</span>
             {id === 'fnos' && <span className="text-gray-400 dark:text-gray-500 font-medium text-footnote"> for fnOS</span>}
@@ -1201,14 +1234,14 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                 <ArrowDown className="w-3.5 h-3.5 text-green-500" />
                 {t('sidebar.download')}
               </div>
-              <div className="tm-mono text-title2 font-semibold leading-tight text-green-500">{formatSpeed(totals.down)}</div>
+              <SpeedValue text={formatSpeed(totals.down)} tone="text-green-500" />
             </div>
             <div className="glass-subcard rounded-tile px-3 py-2.5 text-center">
               <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-gray-400 mb-0.5">
                 <ArrowUp className="w-3.5 h-3.5 text-blue-500" />
                 {t('sidebar.upload')}
               </div>
-              <div className="tm-mono text-title2 font-semibold leading-tight text-blue-500">{formatSpeed(totals.up)}</div>
+              <SpeedValue text={formatSpeed(totals.up)} tone="text-blue-500" />
             </div>
           </div>
 

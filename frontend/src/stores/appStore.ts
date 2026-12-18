@@ -4,6 +4,17 @@ import type { ColumnConfig, FilterOptions, Session, SidebarCollapsed, SidebarMen
 import { defaultColumns, defaultFilters, inGroup, OLD_DEFAULT_WIDTHS } from './storeDefaults'
 export { defaultColumns, defaultFilters, hasFilterConditions } from './storeDefaults'
 
+// 当前可用的主题预设；旧版本持久化过的主题 id 在升级时映射到色系最接近的预设，
+// 避免旧值落在一个没有样式定义的 data-theme 上。
+const THEME_PRESET_IDS = new Set(['blue', 'teal', 'iris', 'sage', 'terracotta', 'graphite'])
+const RETIRED_THEME_PRESETS: Record<string, string> = {
+  green: 'teal',
+  purple: 'iris',
+  indigo: 'iris',
+  orange: 'blue',
+  pink: 'blue',
+}
+
 // pruneSelection 剔除选区中已不存在的种子 id。
 // 无变化时返回原数组，避免无谓的重渲染。
 function pruneSelection(selectedIds: number[], torrents: Torrent[]): number[] {
@@ -351,7 +362,10 @@ export const useAppStore = create<AppState>()(
           groupShowSize: p.groupShowSize ?? true,
           showStats: p.showStats ?? true,
           viewMode: p.viewMode ?? 'table',
-          themePreset: p.themePreset ?? 'blue',
+          themePreset: (() => {
+            const saved = p.themePreset ?? 'blue'
+            return RETIRED_THEME_PRESETS[saved] ?? (THEME_PRESET_IDS.has(saved) ? saved : 'blue')
+          })(),
           wallpaper: p.wallpaper ?? '',
           sidebarCollapsed: { servers: false, ...(p.sidebarCollapsed ?? { labels: false, dirs: false, sites: false, error: false }) },
         }

@@ -157,7 +157,7 @@ export const StatusBar: React.FC<Props> = ({ isMobile }) => {
           </span>
         )}
         {verifyingCount > 0 && (
-          <span className="hidden md:flex items-center gap-1 shrink-0 text-orange-500">
+          <span className="hidden md:flex items-center gap-1 shrink-0 text-amber-600 dark:text-amber-400">
             {t('status.verifyingShort', { count: verifyingCount })}
           </span>
         )}
@@ -178,7 +178,7 @@ export const StatusBar: React.FC<Props> = ({ isMobile }) => {
         {/* 统计详情弹窗 */}
         <Popover open={showStats} onOpenChange={setShowStats}>
           <PopoverTrigger asChild>
-            <button className="tm-hug px-2 text-footnote hover:text-primary transition-colors underline decoration-dashed underline-offset-2 shrink-0">
+            <button className="tm-hug px-2 py-2 -my-2 text-footnote hover:text-primary transition-colors underline decoration-dashed underline-offset-2 shrink-0">
               {t('status.details')}
             </button>
           </PopoverTrigger>

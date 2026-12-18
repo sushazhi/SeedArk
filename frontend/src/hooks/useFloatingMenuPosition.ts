@@ -51,28 +51,42 @@ export function useDismissOnOutside(
   ref: RefObject<HTMLElement | null>,
   onClose: () => void,
   enabled = true,
+  layerId?: string,
 ) {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   useEffect(() => {
     if (!enabled) return
-    const close = () => onClose()
+    // 子菜单通过 portal 挂到 body，DOM 上不在主菜单 ref 内；同层浮动元素用
+    // data-floating-layer 标记，否则触屏点击子菜单项会在 pointerdown 阶段被当成「外部点击」直接卸载。
+    const isInside = (target: EventTarget | null) => {
+      if (!target || !(target instanceof Node)) return false
+      if (ref.current?.contains(target)) return true
+      if (!layerId || !(target instanceof Element)) return false
+      return target.closest('[data-floating-layer]')?.getAttribute('data-floating-layer') === layerId
+    }
+    const close = () => onCloseRef.current()
+    const onPointerDown = (e: PointerEvent) => {
+      if (!isInside(e.target)) onCloseRef.current()
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') onCloseRef.current()
     }
-    // 滚动/触屏滑动仅当发生在菜单外部时关闭，菜单内部滚动不受影响
+    // 滚动/触屏滑动仅当发生在菜单外部时关闭，菜单内部（含 portal 子菜单）滚动不受影响
     const onWheel = (e: WheelEvent | TouchEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose()
+      if (!isInside(e.target)) onCloseRef.current()
     }
-    window.addEventListener('pointerdown', close)
+    window.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('wheel', onWheel, { passive: true })
     window.addEventListener('touchmove', onWheel, { passive: true })
     window.addEventListener('keydown', onKey)
     window.addEventListener('blur', close)
     return () => {
-      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('wheel', onWheel)
       window.removeEventListener('touchmove', onWheel)
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('blur', close)
     }
-  }, [ref, onClose, enabled])
+  }, [ref, enabled, layerId])
 }

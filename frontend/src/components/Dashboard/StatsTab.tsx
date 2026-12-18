@@ -59,7 +59,7 @@ export function StatsTab() {
           value={formatBytes(stats.uploaded)}
           tone="text-blue-600 dark:text-blue-400"
         />
-        <Card label={t('dashboard.globalRatio')} value={formatRatio(ratio)} tone="text-orange-500" />
+        <Card label={t('dashboard.globalRatio')} value={formatRatio(ratio)} tone="text-amber-600 dark:text-amber-400" />
         <Card label={t('dashboard.active')} value={String(stats.active)} />
       </div>
 
