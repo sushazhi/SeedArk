@@ -34,10 +34,26 @@ build_version() {
 sample_process() {
   local pid="$1"
   local output="$2"
+  local hz page_size prev_ticks prev_time ticks rss_pages now
+  hz=$(getconf CLK_TCK)
+  page_size=$(getconf PAGESIZE)
+  read -r prev_ticks rss_pages < <(awk '{print $14 + $15, $24}' "/proc/$pid/stat")
+  prev_time=$(date +%s%N)
   : > "$output"
   while kill -0 "$pid" 2>/dev/null; do
-    ps -p "$pid" -o %cpu=,rss= --no-headers >> "$output" || true
     sleep 1
+    [[ -r "/proc/$pid/stat" ]] || break
+    read -r ticks rss_pages < <(awk '{print $14 + $15, $24}' "/proc/$pid/stat")
+    now=$(date +%s%N)
+    awk -v delta_ticks="$((ticks - prev_ticks))" -v hz="$hz" \
+      -v delta_ns="$((now - prev_time))" -v pages="$rss_pages" \
+      -v page_size="$page_size" 'BEGIN {
+        cpu = delta_ns > 0 ? (delta_ticks / hz) / (delta_ns / 1000000000) * 100 : 0
+        rss = pages * page_size / 1024
+        printf "%.2f %.0f\\n", cpu, rss
+      }' >> "$output"
+    prev_ticks="$ticks"
+    prev_time="$now"
   done
 }
 
