@@ -1,0 +1,56 @@
+name: Performance benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: Benchmark repetitions
+        required: true
+        default: "5"
+      benchtime:
+        description: Duration per benchmark
+        required: true
+        default: "2s"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    name: Go and frontend performance benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Run Go benchmarks
+        working-directory: backend
+        run: |
+          go test ./internal/pt ./internal/api ./internal/rpc ./internal/qbittorrent \
+            -run '^$' \
+            -bench 'Benchmark(MeasuredBonusBySite|MarshalTorrentBodies|AggregateRefresh|TorrentListRefresh)$' \
+            -benchmem -benchtime='${{ inputs.benchtime }}' -count='${{ inputs.count }}' | tee performance.txt
+      - name: Run frontend filter benchmark
+        working-directory: frontend
+        run: pnpm exec node scripts/benchmark-filter.mjs | tee -a ../backend/performance.txt
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedark-performance-${{ github.sha }}
+          path: backend/performance.txt
+          if-no-files-found: error
