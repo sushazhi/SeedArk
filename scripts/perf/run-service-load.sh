@@ -89,7 +89,7 @@ run_version() {
   rm -rf "$data_dir"
   mkdir -p "$data_dir"
 
-  "$MOCK_BIN" -addr "127.0.0.1:$mock_port" -seed "$SEED_COUNT" -static > "$PWD/.perf-$label-mock.log" 2>&1 &
+  "$MOCK_BIN" -addr "127.0.0.1:$mock_port" -seed "$SEED_COUNT" -tick 1s > "$PWD/.perf-$label-mock.log" 2>&1 &
   local mock_pid=$!
   active_pids+=("$mock_pid")
 
