@@ -170,7 +170,7 @@ jobs:
       - name: Load test baseline HTTP endpoint
         if: env.BASELINE_HTTP_URL != ''
         env:
-          PERF_HEADERS: \${{ secrets.PERF_BASELINE_HEADERS }}
+          PERF_HEADERS: ${{ secrets.PERF_BASELINE_HEADERS }}
         run: |
           set -euo pipefail
           args=()
@@ -178,12 +178,12 @@ jobs:
             [[ -z "$header" ]] || args+=(--header "$header")
           done <<< "$PERF_HEADERS"
           echo "=== BASELINE HTTP LOAD ===" | tee -a performance.txt
-          ./optimized/seedark-perf -mode http -url "$BASELINE_HTTP_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "\${args[@]}" | tee -a performance.txt
+          ./optimized/seedark-perf -mode http -url "$BASELINE_HTTP_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
 
       - name: Load test optimized HTTP endpoint
         if: env.OPTIMIZED_HTTP_URL != ''
         env:
-          PERF_HEADERS: \${{ secrets.PERF_OPTIMIZED_HEADERS }}
+          PERF_HEADERS: ${{ secrets.PERF_OPTIMIZED_HEADERS }}
         run: |
           set -euo pipefail
           args=()
@@ -191,12 +191,12 @@ jobs:
             [[ -z "$header" ]] || args+=(--header "$header")
           done <<< "$PERF_HEADERS"
           echo "=== OPTIMIZED HTTP LOAD ===" | tee -a performance.txt
-          ./optimized/seedark-perf -mode http -url "$OPTIMIZED_HTTP_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "\${args[@]}" | tee -a performance.txt
+          ./optimized/seedark-perf -mode http -url "$OPTIMIZED_HTTP_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
 
       - name: Load test baseline WebSocket endpoint
         if: env.BASELINE_WS_URL != ''
         env:
-          PERF_HEADERS: \${{ secrets.PERF_BASELINE_HEADERS }}
+          PERF_HEADERS: ${{ secrets.PERF_BASELINE_HEADERS }}
         run: |
           set -euo pipefail
           args=()
@@ -204,12 +204,12 @@ jobs:
             [[ -z "$header" ]] || args+=(--header "$header")
           done <<< "$PERF_HEADERS"
           echo "=== BASELINE WEBSOCKET LOAD ===" | tee -a performance.txt
-          ./optimized/seedark-perf -mode ws -url "$BASELINE_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "\${args[@]}" | tee -a performance.txt
+          ./optimized/seedark-perf -mode ws -url "$BASELINE_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
 
       - name: Load test optimized WebSocket endpoint
         if: env.OPTIMIZED_WS_URL != ''
         env:
-          PERF_HEADERS: \${{ secrets.PERF_OPTIMIZED_HEADERS }}
+          PERF_HEADERS: ${{ secrets.PERF_OPTIMIZED_HEADERS }}
         run: |
           set -euo pipefail
           args=()
@@ -217,7 +217,7 @@ jobs:
             [[ -z "$header" ]] || args+=(--header "$header")
           done <<< "$PERF_HEADERS"
           echo "=== OPTIMIZED WEBSOCKET LOAD ===" | tee -a performance.txt
-          ./optimized/seedark-perf -mode ws -url "$OPTIMIZED_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "\${args[@]}" | tee -a performance.txt
+          ./optimized/seedark-perf -mode ws -url "$OPTIMIZED_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
 
       - name: Validate report
         shell: bash
