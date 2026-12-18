@@ -117,7 +117,25 @@ func measuredBonusOfSite(history []SiteSnapshot, site string) measuredBonus {
 // 两种情况都遵守：同一时刻的重复读数（心跳写的）只算一个点；最新一条比上一条低
 // = 期间花过（兑换/赠送），直接报 bonus-drop，不硬算。
 func measuredFinish(m measuredBonus, list []SiteSnapshot, key func(SiteSnapshot) int64) measuredBonus {
-	uniq := uniqByTime(list, key)
+	return measuredFinishUnique(m, uniqByTime(list, key), key)
+}
+
+// measuredFinishInPlace sorts and deduplicates an owned per-site slice without allocating
+// another full copy. The grouped history passed here is private to this calculation.
+func measuredFinishInPlace(m measuredBonus, list []SiteSnapshot, key func(SiteSnapshot) int64) measuredBonus {
+	sort.SliceStable(list, func(i, j int) bool { return key(list[i]) < key(list[j]) })
+	uniq := list[:0]
+	for _, h := range list {
+		if n := len(uniq); n > 0 && key(uniq[n-1]) == key(h) {
+			uniq[n-1] = h
+			continue
+		}
+		uniq = append(uniq, h)
+	}
+	return measuredFinishUnique(m, uniq, key)
+}
+
+func measuredFinishUnique(m measuredBonus, uniq []SiteSnapshot, key func(SiteSnapshot) int64) measuredBonus {
 	if len(uniq) < 2 {
 		m.Reason = MeasuredReasonOnePoint
 		return m
@@ -200,19 +218,63 @@ func (s *Service) measuredBonusBySite(profiles []state.SiteProfile) map[string]m
 }
 
 // measuredBonusBySiteFromHistory 先按站点分组历史，再逐站计算，避免每个站点都扫描全量历史。
+// measuredBonusOfGroupedSite consumes a private, already site-filtered history slice.
+// It avoids copying the same snapshots into withAt, withSource and uniq slices.
+func measuredBonusOfGroupedSite(history []SiteSnapshot) measuredBonus {
+	m := measuredBonus{Points: len(history)}
+	if m.Points == 0 {
+		m.Reason = MeasuredReasonNoBonus
+		return m
+	}
+	sourceCount := 0
+	for _, h := range history {
+		if h.SourceAt > 0 {
+			sourceCount++
+		}
+	}
+	if sourceCount >= 2 {
+		m.BySource = true
+		withSource := history[:0]
+		for _, h := range history {
+			if h.SourceAt > 0 {
+				withSource = append(withSource, h)
+			}
+		}
+		return measuredFinishInPlace(m, withSource, func(h SiteSnapshot) int64 { return h.SourceAt })
+	}
+	if m.Points == 1 {
+		m.Reason = MeasuredReasonOnePoint
+		return m
+	}
+	return measuredFinishInPlace(m, history, func(h SiteSnapshot) int64 { return h.At })
+}
+
+// measuredBonusBySiteFromHistory 先按站点分组历史，再逐站计算，避免每个站点都扫描全量历史。
 func measuredBonusBySiteFromHistory(history []SiteSnapshot, latest map[string]SiteSnapshot, profiles []state.SiteProfile) map[string]measuredBonus {
-	historyBySite := make(map[string][]SiteSnapshot, len(latest))
+	// Count first so each site's owned slice is allocated once at its exact capacity.
+	counts := make(map[string]int, len(latest))
+	for _, snap := range history {
+		if snap.Bonus > 0 {
+			if _, exists := latest[snap.Site]; exists {
+				counts[snap.Site]++
+			}
+		}
+	}
+	historyBySite := make(map[string][]SiteSnapshot, len(counts))
+	for site, count := range counts {
+		historyBySite[site] = make([]SiteSnapshot, 0, count)
+	}
 	for _, snap := range history {
 		if snap.Bonus <= 0 {
 			continue
 		}
-		if _, exists := latest[snap.Site]; exists {
-			historyBySite[snap.Site] = append(historyBySite[snap.Site], snap)
+		if group, exists := historyBySite[snap.Site]; exists {
+			historyBySite[snap.Site] = append(group, snap)
 		}
 	}
 	out := make(map[string]measuredBonus, len(latest))
 	for site, snap := range latest {
-		m := measuredBonusOfSite(historyBySite[site], site)
+		m := measuredBonusOfGroupedSite(historyBySite[site])
 		out[site] = m
 		// 规范名（有规则就是规则名，否则是归一化主机名）
 		if canon := state.ResolveSiteName(profiles, site); canon != "" && canon != site {
