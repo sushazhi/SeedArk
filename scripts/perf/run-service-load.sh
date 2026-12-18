@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BASELINE_DIR="${1:-baseline}"
+OPTIMIZED_DIR="${2:-optimized}"
+REPORT="${3:-performance.txt}"
+DURATION="${PERF_LOAD_DURATION:-20s}"
+CONCURRENCY="${PERF_LOAD_CONCURRENCY:-25}"
+SEED_COUNT="${PERF_SEED_COUNT:-1000}"
+PERF_BIN="${PERF_BIN:-./optimized/seedark-perf}"
+MOCK_BIN="${MOCK_BIN:-./optimized/seedark-trmock}"
+
+active_pids=()
+cleanup() {
+  for pid in "${active_pids[@]:-}"; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for pid in "${active_pids[@]:-}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+}
+trap cleanup EXIT
+
+build_version() {
+  local dir="$1"
+  echo "Building frontend and server: $dir"
+  (cd "$dir/frontend" && pnpm run build)
+  mkdir -p "$dir/backend/web/dist"
+  rm -rf "$dir/backend/web/dist/"*
+  cp -a "$dir/frontend/dist/." "$dir/backend/web/dist/"
+  (cd "$dir/backend" && go build -o ../seedark-server ./cmd/server)
+}
+
+sample_process() {
+  local pid="$1"
+  local output="$2"
+  : > "$output"
+  while kill -0 "$pid" 2>/dev/null; do
+    ps -p "$pid" -o %cpu=,rss= --no-headers >> "$output" || true
+    sleep 1
+  done
+}
+
+resource_summary() {
+  local label="$1"
+  local samples="$2"
+  awk -v label="$label" '
+    NF >= 2 {
+      cpu += $1; rss += $2; n++
+      if ($1 > maxcpu) maxcpu = $1
+      if ($2 > maxrss) maxrss = $2
+    }
+    END {
+      if (!n) {
+        printf "resource version=%s samples=0 unavailable\n", label
+        exit 1
+      }
+      printf "resource version=%s avg_cpu_pct=%.2f max_cpu_pct=%.2f avg_rss_kb=%.0f max_rss_kb=%.0f samples=%d\n",
+        label, cpu/n, maxcpu, rss/n, maxrss, n
+    }
+  ' "$samples" | tee -a "$REPORT"
+}
+
+run_version() {
+  local label="$1"
+  local dir="$2"
+  local app_port="$3"
+  local mock_port="$4"
+  local data_dir="$PWD/.perf-data-$label"
+  local log_file="$PWD/.perf-$label.log"
+  local sample_file="$PWD/.perf-$label-resources.txt"
+
+  rm -rf "$data_dir"
+  mkdir -p "$data_dir"
+
+  "$MOCK_BIN" -addr "127.0.0.1:$mock_port" -seed "$SEED_COUNT" -static > "$PWD/.perf-$label-mock.log" 2>&1 &
+  local mock_pid=$!
+  active_pids+=("$mock_pid")
+
+  local server_bin="$PWD/$dir/seedark-server"
+  (
+    cd "$dir/backend"
+    SA_TYPE=transmission \
+    SA_URL="http://127.0.0.1:$mock_port/transmission/rpc" \
+    SERVER_HOST=127.0.0.1 \
+    SERVER_PORT="$app_port" \
+    API_TOKEN="" \
+    SA_DATA_DIR="$data_dir" \
+    POLL_INTERVAL=1s \
+    LOG_LEVEL=error \
+    "$server_bin"
+  ) > "$log_file" 2>&1 &
+  local server_pid=$!
+  active_pids+=("$server_pid")
+
+  local ready=0
+  for _ in $(seq 1 60); do
+    if curl --silent --show-error --fail "http://127.0.0.1:$app_port/api/torrents" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    if ! kill -0 "$server_pid" 2>/dev/null; then
+      cat "$log_file"
+      echo "SeedArk $label server exited before becoming ready" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  if [[ "$ready" != "1" ]]; then
+    cat "$log_file"
+    echo "SeedArk $label server did not become ready" >&2
+    return 1
+  fi
+
+  sample_process "$server_pid" "$sample_file" &
+  local sampler_pid=$!
+  active_pids+=("$sampler_pid")
+
+  echo "=== $label HTTP SERVICE LOAD ===" | tee -a "$REPORT"
+  "$PERF_BIN" -mode http -url "http://127.0.0.1:$app_port/api/torrents" \
+    -concurrency "$CONCURRENCY" -duration "$DURATION" | tee -a "$REPORT"
+
+  echo "=== $label WEBSOCKET SERVICE LOAD ===" | tee -a "$REPORT"
+  "$PERF_BIN" -mode ws -url "ws://127.0.0.1:$app_port/ws" \
+    -concurrency "$CONCURRENCY" -duration "$DURATION" | tee -a "$REPORT"
+
+  kill "$sampler_pid" 2>/dev/null || true
+  wait "$sampler_pid" 2>/dev/null || true
+  resource_summary "$label" "$sample_file"
+
+  kill "$server_pid" "$mock_pid" 2>/dev/null || true
+  wait "$server_pid" "$mock_pid" 2>/dev/null || true
+  active_pids=()
+}
+
+echo "=== LOCAL SERVICE LOAD TEST CONFIG ===" | tee -a "$REPORT"
+echo "duration=$DURATION concurrency=$CONCURRENCY mock_seed_count=$SEED_COUNT" | tee -a "$REPORT"
+
+build_version "$BASELINE_DIR"
+build_version "$OPTIMIZED_DIR"
+
+run_version baseline "$BASELINE_DIR" 18201 19201
+run_version optimized "$OPTIMIZED_DIR" 18202 19202
+
+grep -q '^=== baseline HTTP SERVICE LOAD ===$' "$REPORT"
+grep -q '^=== optimized HTTP SERVICE LOAD ===$' "$REPORT"
+grep -q '^=== baseline WEBSOCKET SERVICE LOAD ===$' "$REPORT"
+grep -q '^=== optimized WEBSOCKET SERVICE LOAD ===$' "$REPORT"
+grep -q '^resource version=baseline ' "$REPORT"
+grep -q '^resource version=optimized ' "$REPORT"
