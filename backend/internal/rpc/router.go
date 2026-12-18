@@ -248,7 +248,7 @@ func (m *Manager) GetTorrentsFresh(ctx context.Context) ([]*models.Torrent, erro
 		}
 		return tagged, err
 	}
-	fresh, fetchedVersion, err := m.aggregateTorrentsWithFetch(ctx, version, m.aggregateTorrentsVersion)
+	fresh, fetchedVersion, err := m.aggregateTorrentsVersion(ctx)
 	if err != nil {
 		return fresh, err
 	}

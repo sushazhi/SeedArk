@@ -134,14 +134,14 @@ export function useFilter(
     if (filters.labels.length > 0) {
       list = list.filter((t) => {
         if (selectedLabels.has('__none__') && (!t.labels || t.labels.length === 0)) return true
-        return t.labels?.some((label) => selectedLabels.has(label)) ?? false
+        return t.labels?.some((label) => label !== '__none__' && selectedLabels.has(label)) ?? false
       })
     }
     if (filters.sites.length > 0) {
       list = list.filter((t) => {
         const sites = torrentSites[t.id] ?? []
         if (selectedSites.has('__other__') && sites.length === 0) return true
-        return sites.some((site) => selectedSites.has(site))
+        return sites.some((site) => site !== '__other__' && selectedSites.has(site))
       })
     }
     if (filters.downloadDirs.length > 0) list = list.filter((t) => selectedDirs.has(t.downloadDir))
