@@ -50,7 +50,7 @@ sample_process() {
       -v page_size="$page_size" 'BEGIN {
         cpu = delta_ns > 0 ? (delta_ticks / hz) / (delta_ns / 1000000000) * 100 : 0
         rss = pages * page_size / 1024
-        printf "%.2f %.0f\\n", cpu, rss
+        printf "%.2f %.0f\n", cpu, rss
       }' >> "$output"
     prev_ticks="$ticks"
     prev_time="$now"
