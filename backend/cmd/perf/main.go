@@ -100,10 +100,10 @@ func main() {
 	fmt.Printf("mode=%s duration=%s concurrency=%d\n",*mode,elapsed.Round(time.Millisecond),*concurrency)
 	fmt.Printf("operations=%d errors=%d throughput=%.2f ops/s messages=%d connections=%d\n",requests,errors,float64(requests)/elapsed.Seconds(),atomic.LoadUint64(&out.messages),connections)
 	if *mode == "http" {
-		fmt.Printf("latency p50=%s p90=%s p95=%s p99=%s max=%s samples=%d\\n",percentile(latencies,.50),percentile(latencies,.90),percentile(latencies,.95),percentile(latencies,.99),percentile(latencies,1),len(latencies))
+		fmt.Printf("latency p50=%s p90=%s p95=%s p99=%s max=%s samples=%d\n",percentile(latencies,.50),percentile(latencies,.90),percentile(latencies,.95),percentile(latencies,.99),percentile(latencies,1),len(latencies))
 	} else {
-		fmt.Printf("connect_latency p50=%s p90=%s p95=%s p99=%s max=%s samples=%d\\n",percentile(connectLatencies,.50),percentile(connectLatencies,.90),percentile(connectLatencies,.95),percentile(connectLatencies,.99),percentile(connectLatencies,1),len(connectLatencies))
-		fmt.Printf("message_interval p50=%s p90=%s p95=%s p99=%s max=%s samples=%d\\n",percentile(latencies,.50),percentile(latencies,.90),percentile(latencies,.95),percentile(latencies,.99),percentile(latencies,1),len(latencies))
+		fmt.Printf("connect_latency p50=%s p90=%s p95=%s p99=%s max=%s samples=%d\n",percentile(connectLatencies,.50),percentile(connectLatencies,.90),percentile(connectLatencies,.95),percentile(connectLatencies,.99),percentile(connectLatencies,1),len(connectLatencies))
+		fmt.Printf("message_interval p50=%s p90=%s p95=%s p99=%s max=%s samples=%d\n",percentile(latencies,.50),percentile(latencies,.90),percentile(latencies,.95),percentile(latencies,.99),percentile(latencies,1),len(latencies))
 	}
 	if *mode == "http" {
 		parts := make([]string, 0, len(codes))
