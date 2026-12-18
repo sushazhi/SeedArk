@@ -43,7 +43,6 @@ type Hub struct {
 	rpc          *rpc.Manager
 	plat         platform.Platform
 	pollInterval atomic.Int64 // 纳秒，支持运行期热调整
-	forceRefresh atomic.Bool  // 写操作触发的下一轮拉取必须绕过列表缓存
 
 	mu          sync.RWMutex
 	curTorrents []*models.Torrent // 最近一轮种子快照（新客户端接入时全量补发）
@@ -166,9 +165,9 @@ func (h *Hub) pollLoop(ctx context.Context) {
 		// 无客户端时跳过拉取，避免对 Transmission 无意义的高频请求；
 		// 首个客户端接入时 Bump 会唤醒这里补一次
 		if h.clientCount.Load() > 0 {
-			h.pollLocked(ctx, h.forceRefresh.Swap(false))
+			h.pollLocked(ctx)
 		} else if !h.hasLastData() {
-			h.pollLocked(ctx, h.forceRefresh.Swap(false)) // 启动预热，保证静态首屏有数据
+			h.pollLocked(ctx) // 启动预热，保证静态首屏有数据
 		}
 		if !h.wait(ctx) {
 			return
@@ -206,12 +205,9 @@ func (h *Hub) Signal() {
 	}
 }
 
-// Bump 数据变更后尽快强制拉取并广播。普通定时轮询走短 TTL 缓存，
-// 写操作触发的 Bump 则绕过缓存，避免把变更前的列表广播出去。
-func (h *Hub) Bump() {
-	h.forceRefresh.Store(true)
-	h.Signal()
-}
+// Bump 数据变更后尽快唤醒轮询；WebSocket 每轮都拉取最新快照，
+// 下载器列表刷新完成后会同步更新 TTL 缓存，REST 读取仍可复用该结果。
+func (h *Hub) Bump() { h.Signal() }
 
 // pollLocked 实际拉取逻辑（仅由 pollLoop 单协程调用）。
 // 与上一轮逐种子比较字节级差异，只广播变化部分：
@@ -220,16 +216,12 @@ func (h *Hub) Bump() {
 //
 // 大多数轮询周期里只有极少数种子在动（做种中的列表几乎全部静止），
 // 增量报文通常只有全量的几十分之一，显著降低广播序列化与带宽开销。
-func (h *Hub) pollLocked(parent context.Context, force bool) {
+func (h *Hub) pollLocked(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	var torrents []*models.Torrent
-	var err error
-	if force {
-		torrents, err = h.rpc.GetTorrentsFresh(ctx)
-	} else {
-		torrents, err = h.rpc.GetTorrents(ctx)
-	}
+	// WebSocket 轮询必须遵守用户配置的 poll_interval，不能被 6s REST 列表 TTL 降频。
+	// GetTorrentsFresh 同时更新底层 TTL 缓存，REST 请求仍能复用刚拉取的快照。
+	torrents, err := h.rpc.GetTorrentsFresh(ctx)
 	if err != nil {
 		slog.Error("轮询种子失败", "err", err)
 		return
