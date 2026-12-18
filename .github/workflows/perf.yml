@@ -121,6 +121,7 @@ jobs:
             echo "node=$(node --version)"
             echo "pnpm=$(pnpm --version)"
             echo "local_service_load=Transmission mock"
+            echo "websocket_polling=fresh snapshots; REST reuses shared TTL cache"
             echo "load_duration=$LOAD_DURATION"
             echo "load_concurrency=$LOAD_CONCURRENCY"
             echo "mock_seed_count=$PERF_SEED_COUNT"
