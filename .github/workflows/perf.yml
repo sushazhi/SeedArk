@@ -116,7 +116,7 @@ jobs:
             echo "node=$(node --version)"
             echo "pnpm=$(pnpm --version)"
             echo
-            echo "NOTE: Frontend results are directly comparable. Go microbenchmarks below are optimized-version diagnostics only; baseline does not contain equivalent benchmark functions."
+            echo "NOTE: Frontend results compare both refs with one harness. Go PT history and WebSocket serialization include test-only pre-optimization baseline implementations alongside optimized implementations; aggregate refresh and qBittorrent refresh remain optimized-version diagnostics only."
             echo
           } | tee performance.txt
 
