@@ -80,7 +80,11 @@ func BenchmarkMarshalTorrentBodies(b *testing.B) {
 				for i := 0; i < b.N; i++ {
 					for j := 0; j < n/100; j++ {
 						old := current[j]
-						current[j] = &models.Torrent{ID: old.ID, Name: old.Name + " updated", TotalSize: old.TotalSize}
+						name := fmt.Sprintf("benchmark torrent %06d", j)
+						if i%2 == 0 {
+							name += " updated"
+						}
+						current[j] = &models.Torrent{ID: old.ID, Name: name, TotalSize: old.TotalSize}
 					}
 					if _, _, err := marshalTorrentBodiesBaseline(current); err != nil {
 						b.Fatal(err)
@@ -96,7 +100,11 @@ func BenchmarkMarshalTorrentBodies(b *testing.B) {
 					next := append([]*models.Torrent(nil), current...)
 					for j := 0; j < n/100; j++ {
 						old := next[j]
-						next[j] = &models.Torrent{ID: old.ID, Name: old.Name + " updated", TotalSize: old.TotalSize}
+						name := fmt.Sprintf("benchmark torrent %06d", j)
+						if i%2 == 0 {
+							name += " updated"
+						}
+						next[j] = &models.Torrent{ID: old.ID, Name: name, TotalSize: old.TotalSize}
 					}
 					_, localByID, localPrev, err = marshalTorrentBodies(next, localByID, localPrev)
 					if err != nil {
