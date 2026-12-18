@@ -125,7 +125,10 @@ func runHTTP(ctx context.Context,client *http.Client,target,method,body string,h
 		out.addStatus(resp.StatusCode)
 		_,copyErr:=io.Copy(io.Discard,resp.Body); _=resp.Body.Close()
 		out.addLatency(time.Since(start)); atomic.AddUint64(&out.requests,1)
-		if copyErr!=nil { atomic.AddUint64(&out.errors,1); out.addErrorReason("http_body: "+copyErr.Error()) }
+		if copyErr!=nil && ctx.Err()==nil && !errors.Is(copyErr, context.Canceled) && !errors.Is(copyErr, context.DeadlineExceeded) {
+			atomic.AddUint64(&out.errors,1)
+			out.addErrorReason("http_body: "+copyErr.Error())
+		}
 		if resp.StatusCode<200 || resp.StatusCode>=400 { atomic.AddUint64(&out.errors,1); out.addErrorReason(fmt.Sprintf("http_status: %d",resp.StatusCode)) }
 	}
 }
