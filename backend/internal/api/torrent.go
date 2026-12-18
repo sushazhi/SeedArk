@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -130,6 +131,143 @@ func respondAddTargetError(c *gin.Context, err error) {
 	respondError(c, status, err.Error())
 }
 
+// parseFormInt64 解析表单里的非负整数，空串或无效值按 0 处理
+func parseFormInt64(raw string) int64 {
+	v, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || v < 0 {
+		return 0
+	}
+	return v
+}
+
+// parseOptionalFormFloat 解析可选小数：留空表示未指定（nil）
+func parseOptionalFormFloat(raw string) (*float64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// parseOptionalFormInt 解析可选整数：留空表示未指定（nil）
+func parseOptionalFormInt(raw string) (*int64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// normalizeContentLayout 把前端传入的内容布局归一成 qBittorrent Web API 的枚举值。
+// 空串表示不指定（沿用客户端默认）；非法值由调用方拒绝。
+func normalizeContentLayout(v string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return "", true
+	case "original":
+		return "Original", true
+	case "subfolder":
+		return "Subfolder", true
+	case "nosubfolder":
+		return "NoSubfolder", true
+	default:
+		return "", false
+	}
+}
+
+// normalizeStopCondition 把前端传入的停止条件归一成 qBittorrent Web API 的枚举值
+func normalizeStopCondition(v string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return "", true
+	case "none":
+		return "None", true
+	case "metadatareceived":
+		return "MetadataReceived", true
+	case "fileschecked":
+		return "FilesChecked", true
+	default:
+		return "", false
+	}
+}
+
+// addOptionsInput 添加种子的选项入参（multipart 与 JSON 两种入口统一转换到它）
+type addOptionsInput struct {
+	Sequential        bool
+	FirstLastPiece    bool
+	SkipHashCheck     bool
+	ContentLayout     string
+	Category          string
+	Rename            string
+	AutoTMM           bool
+	DownloadPath      string
+	StopCondition     string
+	AddToTopOfQueue   bool
+	Forced            bool
+	DownloadLimit     int64
+	UploadLimit       int64
+	RatioLimit        *float64
+	SeedingTimeLimit  *int64
+	InactiveSeedingTimeLimit *int64
+}
+
+// buildAddOptions 校验并组装添加种子选项。这些选项目前仅 qBittorrent 消费，
+// 其他下载器由驱动忽略；这里仍做格式校验，避免把明显非法的值传下去。
+func buildAddOptions(in addOptionsInput) (driver.AddTorrentOptions, error) {
+	layout, ok := normalizeContentLayout(in.ContentLayout)
+	if !ok {
+		return driver.AddTorrentOptions{}, errors.New("无效的内容布局")
+	}
+	stopCond, ok := normalizeStopCondition(in.StopCondition)
+	if !ok {
+		return driver.AddTorrentOptions{}, errors.New("无效的停止条件")
+	}
+	// 1 KiB/s 上限取 10 GiB/s 级别的宽裕值，防止 KiB→bytes 换算溢出
+	const maxLimitKiB = int64(10_000_000)
+	if in.DownloadLimit < 0 || in.UploadLimit < 0 {
+		return driver.AddTorrentOptions{}, errors.New("限速不能为负数")
+	}
+	if in.DownloadLimit > maxLimitKiB || in.UploadLimit > maxLimitKiB {
+		return driver.AddTorrentOptions{}, errors.New("限速值过大")
+	}
+	// 分享限制：-1 禁用、-2 跟随全局，其余须为非负数
+	if in.RatioLimit != nil && (math.IsNaN(*in.RatioLimit) || math.IsInf(*in.RatioLimit, 0) || *in.RatioLimit < -2) {
+		return driver.AddTorrentOptions{}, errors.New("无效的分享率上限")
+	}
+	if in.SeedingTimeLimit != nil && *in.SeedingTimeLimit < -2 {
+		return driver.AddTorrentOptions{}, errors.New("无效的做种时间上限")
+	}
+	if in.InactiveSeedingTimeLimit != nil && *in.InactiveSeedingTimeLimit < -2 {
+		return driver.AddTorrentOptions{}, errors.New("无效的闲置做种时间上限")
+	}
+	return driver.AddTorrentOptions{
+		SequentialDownload:       in.Sequential,
+		FirstLastPiecePrio:       in.FirstLastPiece,
+		SkipHashCheck:            in.SkipHashCheck,
+		ContentLayout:            layout,
+		DownloadLimit:            in.DownloadLimit,
+		UploadLimit:              in.UploadLimit,
+		Category:                 strings.TrimSpace(in.Category),
+		Rename:                   strings.TrimSpace(in.Rename),
+		AutoTMM:                  in.AutoTMM,
+		DownloadPath:             strings.TrimSpace(in.DownloadPath),
+		StopCondition:            stopCond,
+		AddToTopOfQueue:          in.AddToTopOfQueue,
+		Forced:                   in.Forced,
+		RatioLimit:               in.RatioLimit,
+		SeedingTimeLimit:         in.SeedingTimeLimit,
+		InactiveSeedingTimeLimit: in.InactiveSeedingTimeLimit,
+	}, nil
+}
+
 // addTorrent 添加种子（multipart 文件上传 或 JSON url/magnet）
 func (h *Handler) addTorrent(c *gin.Context) {
 	defer h.hub.Bump()
@@ -160,6 +298,35 @@ func (h *Handler) addTorrent(c *gin.Context) {
 		if v, err := strconv.ParseInt(c.PostForm("bandwidthPriority"), 10, 64); err == nil {
 			priority = &v
 		}
+		ratioLimit, rerr := parseOptionalFormFloat(c.PostForm("ratioLimit"))
+		seedingLimit, serr := parseOptionalFormInt(c.PostForm("seedingTimeLimit"))
+		inactiveLimit, ierr := parseOptionalFormInt(c.PostForm("inactiveSeedingTimeLimit"))
+		if rerr != nil || serr != nil || ierr != nil {
+			respondError(c, http.StatusBadRequest, "无效的分享限制")
+			return
+		}
+		addOpts, oerr := buildAddOptions(addOptionsInput{
+			Sequential:               c.PostForm("sequential") == "true",
+			FirstLastPiece:           c.PostForm("firstLastPiece") == "true",
+			SkipHashCheck:            c.PostForm("skipHashCheck") == "true",
+			ContentLayout:            c.PostForm("contentLayout"),
+			Category:                 c.PostForm("category"),
+			Rename:                   c.PostForm("rename"),
+			AutoTMM:                  c.PostForm("autoTMM") == "true",
+			DownloadPath:             c.PostForm("downloadPath"),
+			StopCondition:            c.PostForm("stopCondition"),
+			AddToTopOfQueue:          c.PostForm("addToTopOfQueue") == "true",
+			Forced:                   c.PostForm("forced") == "true",
+			DownloadLimit:            parseFormInt64(c.PostForm("downloadLimit")),
+			UploadLimit:              parseFormInt64(c.PostForm("uploadLimit")),
+			RatioLimit:               ratioLimit,
+			SeedingTimeLimit:         seedingLimit,
+			InactiveSeedingTimeLimit: inactiveLimit,
+		})
+		if oerr != nil {
+			respondError(c, http.StatusBadRequest, oerr.Error())
+			return
+		}
 		// 文件选择：JSON 数组索引（不传=全部下载）
 		var filesWanted, filesUnwanted []int64
 		if raw := c.PostForm("filesWanted"); raw != "" {
@@ -182,7 +349,7 @@ func (h *Handler) addTorrent(c *gin.Context) {
 			respondAddTargetError(c, terr)
 			return
 		}
-		id, err := target.AddTorrentByFile(ctx, data, downloadDir, paused, labels, priority, filesWanted, filesUnwanted)
+		id, err := target.AddTorrentByFile(ctx, data, downloadDir, paused, labels, priority, filesWanted, filesUnwanted, addOpts)
 		if err != nil {
 			respondError(c, http.StatusBadGateway, "添加种子失败: "+err.Error())
 			return
@@ -208,9 +375,48 @@ func (h *Handler) addTorrent(c *gin.Context) {
 		Labels            []string `json:"labels"`
 		BandwidthPriority *int64   `json:"bandwidthPriority"`
 		ServerIndex       *int     `json:"serverIndex"`
+		// qBittorrent 专属添加选项（能力见 Capabilities.Add*）
+		Sequential               bool     `json:"sequential"`
+		FirstLastPiece           bool     `json:"firstLastPiece"`
+		SkipHashCheck            bool     `json:"skipHashCheck"`
+		ContentLayout            string   `json:"contentLayout"`
+		Category                 string   `json:"category"`
+		Rename                   string   `json:"rename"`
+		AutoTMM                  bool     `json:"autoTMM"`
+		DownloadPath             string   `json:"downloadPath"`
+		StopCondition            string   `json:"stopCondition"`
+		AddToTopOfQueue          bool     `json:"addToTopOfQueue"`
+		Forced                   bool     `json:"forced"`
+		DownloadLimit            int64    `json:"downloadLimit"`
+		UploadLimit              int64    `json:"uploadLimit"`
+		RatioLimit               *float64 `json:"ratioLimit"`
+		SeedingTimeLimit         *int64   `json:"seedingTimeLimit"`
+		InactiveSeedingTimeLimit *int64   `json:"inactiveSeedingTimeLimit"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respondError(c, http.StatusBadRequest, "请求体无效，需要 multipart 文件或 JSON {url|magnet|path}")
+		return
+	}
+	addOpts, oerr := buildAddOptions(addOptionsInput{
+		Sequential:               body.Sequential,
+		FirstLastPiece:           body.FirstLastPiece,
+		SkipHashCheck:            body.SkipHashCheck,
+		ContentLayout:            body.ContentLayout,
+		Category:                 body.Category,
+		Rename:                   body.Rename,
+		AutoTMM:                  body.AutoTMM,
+		DownloadPath:             body.DownloadPath,
+		StopCondition:            body.StopCondition,
+		AddToTopOfQueue:          body.AddToTopOfQueue,
+		Forced:                   body.Forced,
+		DownloadLimit:            body.DownloadLimit,
+		UploadLimit:              body.UploadLimit,
+		RatioLimit:               body.RatioLimit,
+		SeedingTimeLimit:         body.SeedingTimeLimit,
+		InactiveSeedingTimeLimit: body.InactiveSeedingTimeLimit,
+	})
+	if oerr != nil {
+		respondError(c, http.StatusBadRequest, oerr.Error())
 		return
 	}
 	target, encodeID, terr := h.addTarget(body.ServerIndex)
@@ -230,7 +436,7 @@ func (h *Handler) addTorrent(c *gin.Context) {
 			respondErrorCode(c, http.StatusForbidden, models.ErrCodePathNotAllowed, "种子路径不可用")
 			return
 		}
-		id, err := target.AddTorrentByFile(ctx, data, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority, nil, nil)
+		id, err := target.AddTorrentByFile(ctx, data, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority, nil, nil, addOpts)
 		if err != nil {
 			respondError(c, http.StatusBadGateway, "添加种子失败: "+err.Error())
 			return
@@ -256,7 +462,7 @@ func (h *Handler) addTorrent(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "URL 仅支持 http(s) 链接或磁力链接")
 		return
 	}
-	id, err := target.AddTorrentByURL(ctx, link, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority)
+	id, err := target.AddTorrentByURL(ctx, link, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority, addOpts)
 	if err != nil {
 		respondError(c, http.StatusBadGateway, "添加种子失败: "+err.Error())
 		return
@@ -309,6 +515,22 @@ func (h *Handler) addTorrentBatch(c *gin.Context) {
 		Labels            []string `json:"labels"`
 		BandwidthPriority *int64   `json:"bandwidthPriority"`
 		ServerIndex       *int     `json:"serverIndex"`
+		Sequential        bool     `json:"sequential"`
+		FirstLastPiece    bool     `json:"firstLastPiece"`
+		SkipHashCheck     bool     `json:"skipHashCheck"`
+		ContentLayout     string   `json:"contentLayout"`
+		Category          string   `json:"category"`
+		Rename            string   `json:"rename"`
+		AutoTMM           bool     `json:"autoTMM"`
+		DownloadPath      string   `json:"downloadPath"`
+		StopCondition     string   `json:"stopCondition"`
+		AddToTopOfQueue   bool     `json:"addToTopOfQueue"`
+		Forced            bool     `json:"forced"`
+		DownloadLimit     int64    `json:"downloadLimit"`
+		UploadLimit       int64    `json:"uploadLimit"`
+		RatioLimit        *float64 `json:"ratioLimit"`
+		SeedingTimeLimit  *int64   `json:"seedingTimeLimit"`
+		InactiveSeedingTimeLimit *int64 `json:"inactiveSeedingTimeLimit"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respondError(c, http.StatusBadRequest, "请求体无效")
@@ -316,6 +538,28 @@ func (h *Handler) addTorrentBatch(c *gin.Context) {
 	}
 	if len(body.URLs) == 0 {
 		respondError(c, http.StatusBadRequest, "urls 不能为空")
+		return
+	}
+	addOpts, oerr := buildAddOptions(addOptionsInput{
+		Sequential:               body.Sequential,
+		FirstLastPiece:           body.FirstLastPiece,
+		SkipHashCheck:            body.SkipHashCheck,
+		ContentLayout:            body.ContentLayout,
+		Category:                 body.Category,
+		Rename:                   body.Rename,
+		AutoTMM:                  body.AutoTMM,
+		DownloadPath:             body.DownloadPath,
+		StopCondition:            body.StopCondition,
+		AddToTopOfQueue:          body.AddToTopOfQueue,
+		Forced:                   body.Forced,
+		DownloadLimit:            body.DownloadLimit,
+		UploadLimit:              body.UploadLimit,
+		RatioLimit:               body.RatioLimit,
+		SeedingTimeLimit:         body.SeedingTimeLimit,
+		InactiveSeedingTimeLimit: body.InactiveSeedingTimeLimit,
+	})
+	if oerr != nil {
+		respondError(c, http.StatusBadRequest, oerr.Error())
 		return
 	}
 	target, encodeID, terr := h.addTarget(body.ServerIndex)
@@ -337,7 +581,7 @@ func (h *Handler) addTorrentBatch(c *gin.Context) {
 			failed = append(failed, batchFailure{URL: url, Error: "仅支持 http(s) 链接或磁力链接"})
 			continue
 		}
-		id, err := target.AddTorrentByURL(ctx, url, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority)
+		id, err := target.AddTorrentByURL(ctx, url, body.DownloadDir, body.Paused, body.Labels, body.BandwidthPriority, addOpts)
 		if err != nil {
 			failed = append(failed, batchFailure{URL: url, Error: rpc.SanitizeClientMsg(err.Error())})
 			continue

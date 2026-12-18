@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -438,15 +440,84 @@ func (c *Client) trackerMap(ctx context.Context, hashes []string) (map[string][]
 
 // ---- 添加 ----
 
+// firstAddOptions 取调用方传入的首个添加选项；未传时返回零值
+func firstAddOptions(opts []driver.AddTorrentOptions) driver.AddTorrentOptions {
+	if len(opts) > 0 {
+		return opts[0]
+	}
+	return driver.AddTorrentOptions{}
+}
+
+// applyAddOptions 把添加对话框的选项写入 torrents/add 表单字段（对齐 VueTorrent）。
+// 空值/0 值不下发，保持客户端默认行为；限速按 qB 约定由 KiB/s 换算为 bytes/s。
+func (c *Client) applyAddOptions(ctx context.Context, fields map[string]string, o driver.AddTorrentOptions) map[string]string {
+	if o.SequentialDownload {
+		fields["sequentialDownload"] = "true"
+	}
+	if o.FirstLastPiecePrio {
+		fields["firstLastPiecePrio"] = "true"
+	}
+	if o.SkipHashCheck {
+		// WebAPI 2.16+（qBittorrent 5.3）把 skip_checking 改名为 seedMode
+		if ok, err := c.webAPIAtLeast(ctx, 2, 16); err == nil && ok {
+			fields["seedMode"] = "true"
+		} else {
+			fields["skip_checking"] = "true"
+		}
+	}
+	if o.ContentLayout != "" {
+		fields["contentLayout"] = o.ContentLayout
+	}
+	if o.DownloadLimit > 0 {
+		fields["dlLimit"] = strconv.FormatInt(o.DownloadLimit*1024, 10)
+	}
+	if o.UploadLimit > 0 {
+		fields["upLimit"] = strconv.FormatInt(o.UploadLimit*1024, 10)
+	}
+	if o.Category != "" {
+		fields["category"] = o.Category
+	}
+	if o.Rename != "" {
+		fields["rename"] = o.Rename
+	}
+	if o.DownloadPath != "" {
+		fields["downloadPath"] = o.DownloadPath
+		fields["useDownloadPath"] = "true"
+	}
+	if o.StopCondition != "" {
+		fields["stopCondition"] = o.StopCondition
+	}
+	if o.AddToTopOfQueue {
+		fields["addToTopOfQueue"] = "true"
+	}
+	if o.Forced {
+		fields["forced"] = "true"
+	}
+	if o.RatioLimit != nil {
+		fields["ratioLimit"] = strconv.FormatFloat(*o.RatioLimit, 'f', -1, 64)
+	}
+	if o.SeedingTimeLimit != nil {
+		fields["seedingTimeLimit"] = strconv.FormatInt(*o.SeedingTimeLimit, 10)
+	}
+	if o.InactiveSeedingTimeLimit != nil {
+		fields["inactiveSeedingTimeLimit"] = strconv.FormatInt(*o.InactiveSeedingTimeLimit, 10)
+	}
+	return fields
+}
+
 // AddTorrentByFile 以 .torrent 文件内容添加
-func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64) (int64, error) {
+func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64, opts ...driver.AddTorrentOptions) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	fields := map[string]string{
 		"paused":  boolStr(paused),
 		"stopped": boolStr(paused), // Web API 2.11+ 新增 stopped，与 paused 同时下发兼容新旧版本
 	}
-	if downloadDir != "" {
+	addOpts := firstAddOptions(opts)
+	if addOpts.AutoTMM {
+		// 自动种子管理下保存路径由下载器按分类/全局规则决定，不下发 savepath
+		fields["autoTMM"] = "true"
+	} else if downloadDir != "" {
 		fields["savepath"] = downloadDir
 		fields["autoTMM"] = "false"
 	}
@@ -454,6 +525,7 @@ func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir 
 		// 分类在面板里以标签形式呈现，这里只下发真正的 tag
 		fields["tags"] = strings.Join(labels, ",")
 	}
+	c.applyAddOptions(ctx, fields, addOpts)
 	resp, err := c.postMultipart(ctx, "torrents/add", fields, map[string][]byte{"torrents": data})
 	if err != nil {
 		return 0, err
@@ -463,12 +535,28 @@ func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir 
 	}
 	// Web API 2.15+（qBittorrent 5.2）返回 JSON 带 added_torrent_ids；
 	// 旧版本只回 "Ok."，此时用文件内容自行算出 infohash 定位刚添加的种子
-	hash := addedHash(resp)
+	reportedHash := addedHash(resp)
+	hash := reportedHash
 	if hash == "" {
 		hash = infoHashFromTorrent(data)
 	}
 	if hash == "" {
 		return 0, fmt.Errorf("添加成功但未返回种子标识")
+	}
+	if reportedHash != "" {
+		// 5.3 的种子入列是异步的：响应带 added_torrent_ids 只代表已受理，
+		// 真正添加失败时种子不会出现在列表里，必须确认后再报成功。
+		matched, waitErr := c.waitForTorrentByHashes(ctx, reportedHash)
+		if waitErr != nil {
+			return 0, waitErr
+		}
+		if matched == nil {
+			return 0, fmt.Errorf("qBittorrent 提示已受理，但种子未出现在下载器列表中（可能被 qBittorrent 拒绝或添加失败）")
+		}
+		if matched.Hash != "" {
+			hash = matched.Hash
+		}
+		c.invalidate()
 	}
 	// 文件勾选：torrents/add 没有文件选择参数（Transmission 那边是 add 原生的
 	// files_wanted/files_unwanted），只能在添加完成后立刻按索引改优先级
@@ -496,30 +584,47 @@ func (c *Client) applyFileSelection(ctx context.Context, hash string, wanted, un
 }
 
 // AddTorrentByURL 以 http(s) 链接 / 磁力链接添加。
-// HTTP 链接由 qBittorrent 异步下载种子文件：已确认接受但等待窗口内还没出现在
-// 列表中时返回 (0, nil)，表示已提交、ID 待列表刷新后可见，调用方不要当作失败。
-func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64) (int64, error) {
+// HTTP(S) 链接由面板先下载 .torrent 再以文件形式提交：qBittorrent 5.3 对 URL
+// 添加只回 202 pending，后台异步下载种子文件失败（超时、鉴权被拒、内容不是
+// torrent、重定向降级被拒）时不会通知调用方，旧实现只能一律当成功，造成
+// 「提示成功但实际没添加」。先下载把失败原因直接返回，成功率也由文件添加确认。
+// 磁力链接则提交后轮询列表，确认真正入列才算成功。
+func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64, opts ...driver.AddTorrentOptions) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+	addOpts := firstAddOptions(opts)
 
-	// qBittorrent 5.2 / WebAPI 2.15 会在 Accept: application/json 时回传
-	// added_torrent_ids；旧版（包括 4.x）只回 "Ok."。磁力可从 BTIH/BTMH
-	// 计算 hash，但 HTTP .torrent URL 没有可推导的 infohash，而且 qBittorrent
-	// 对 HTTP 链接是异步下载种子文件的：5.2 会立即返回 pending_count>0 且
-	// added_torrent_ids 为空，种子要等下载完成后才出现在列表里。因此无论
-	// WebAPI 版本，提交前都要记录现有 hash，提交后按列表差集定位新种子；
-	// 处于 pending 时轮询等待其出现，不能把已成功提交的请求误报成失败。
+	isMagnet := isMagnetLink(link)
+	if !isMagnet {
+		data, err := downloadTorrentURL(ctx, link)
+		if err != nil {
+			return 0, err
+		}
+		return c.AddTorrentByFile(ctx, data, downloadDir, paused, labels, priority, nil, nil, addOpts)
+	}
+	magnetHash := hashFromMagnet(link)
+
 	var previousHashes map[string]struct{}
-	if hashFromMagnet(link) == "" {
+	if magnetHash == "" {
 		before, err := c.GetTorrentsFresh(ctx)
 		if err != nil {
-			return 0, fmt.Errorf("添加 HTTP 种子前读取现有列表失败: %w", err)
+			return 0, fmt.Errorf("添加种子前读取现有列表失败: %w", err)
 		}
 		previousHashes = make(map[string]struct{}, len(before))
 		for _, torrent := range before {
 			if torrent != nil && torrent.HashString != "" {
 				previousHashes[torrent.HashString] = struct{}{}
 			}
+		}
+	} else {
+		// 提交前确认 qBittorrent 里还没有同一颗种子：重复提交时部分版本仍会
+		// 回成功（异步重复检测/合并 Tracker），不能当成新增。
+		before, err := c.fetchTorrentInfos(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("添加磁力链接前读取现有列表失败: %w", err)
+		}
+		if existing := findTorrentInfoByHash(before, magnetHash); existing != nil {
+			return 0, fmt.Errorf("qBittorrent 添加失败：%w（该磁力链接对应的种子已在列表中）", errAlreadyExists)
 		}
 	}
 
@@ -528,12 +633,18 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 		"paused":  {boolStr(paused)},
 		"stopped": {boolStr(paused)},
 	}
-	if downloadDir != "" {
+	if addOpts.AutoTMM {
+		form.Set("autoTMM", "true")
+	} else if downloadDir != "" {
 		form.Set("savepath", downloadDir)
 		form.Set("autoTMM", "false")
 	}
 	if len(labels) > 0 {
 		form.Set("tags", strings.Join(labels, ","))
+	}
+	extra := c.applyAddOptions(ctx, map[string]string{}, addOpts)
+	for k, v := range extra {
+		form.Set(k, v)
 	}
 	resp, err := c.raw(ctx, "POST", c.base+"/api/v2/torrents/add", formReader(form),
 		"application/x-www-form-urlencoded", true)
@@ -547,34 +658,42 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 	if reportErr != nil {
 		return 0, reportErr
 	}
-	if report != nil && len(report.AddedIDs) > 0 {
-		hash := strings.ToLower(strings.TrimSpace(report.AddedIDs[0]))
-		if hash != "" {
-			c.syncIDs([]string{hash})
-			return c.IDFor(hash), nil
+	// 请求已被 qBittorrent 受理：作废旧列表缓存，后续确认必须看到真实入列结果
+	c.invalidate()
+
+	if magnetHash != "" {
+		candidates := []string{magnetHash}
+		if report != nil {
+			candidates = append(candidates, report.AddedIDs...)
 		}
-	}
-	if hash := hashFromMagnet(link); hash != "" {
+		matched, waitErr := c.waitForTorrentByHashes(ctx, candidates...)
+		if waitErr != nil {
+			return 0, waitErr
+		}
+		if matched == nil {
+			return 0, fmt.Errorf("qBittorrent 提示已受理，但种子未出现在下载器列表中（可能被 qBittorrent 拒绝或添加失败）")
+		}
+		hash := matched.Hash
+		if hash == "" {
+			hash = matched.InfohashV1
+		}
+		if hash == "" {
+			hash = matched.InfohashV2
+		}
+		if hash == "" {
+			hash = magnetHash
+		}
 		c.syncIDs([]string{hash})
 		return c.IDFor(hash), nil
 	}
-	if previousHashes == nil {
-		return 0, fmt.Errorf("qBittorrent 未返回 HTTP 种子的标识；请刷新列表确认是否已添加")
-	}
-	// HTTP 链接的种子文件由 qBittorrent 异步下载：结构化响应可能只给出
-	// pending_count（success/pending>0 但 added_torrent_ids 为空），旧版则
-	// 返回纯文本 "Ok."。两种情况下都按提交前后的列表差集找回新增种子；
-	// 种子可能晚一点才出现在列表里，轮询等待一段时间。
-	// 轮询结束仍未出现时返回 (0, nil)：qBittorrent 已经接受了链接，只是种子
-	// 尚未落进列表，不能误报添加失败（否则用户重试会重复插入）。
-	attempts := httpAddPollAttempts
+	// 无法从磁力链接解析出 infohash 的异常格式：qBittorrent 若能受理会很快
+	// 出现在列表里，按提交前后的列表差集找回；找不到就明确报错，不报 pending 成功。
 	var added []*models.Torrent
-	for i := 0; i < attempts; i++ {
+	for i := 0; i < httpAddPollAttempts; i++ {
 		if i > 0 {
 			select {
 			case <-ctx.Done():
-				// 请求已被 qBittorrent 接受，上下文结束只影响本次等待，不算添加失败
-				return 0, nil
+				return 0, fmt.Errorf("等待 qBittorrent 确认磁力链接入列超时: %w", ctx.Err())
 			case <-time.After(httpAddPollInterval):
 			}
 		}
@@ -590,17 +709,57 @@ func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, 
 	if len(added) == 1 {
 		return added[0].ID, nil
 	}
-	// 0 个（仍在异步下载/入列）或多个（并发新增无法安全对应 ID）都按
-	// 「已提交，待列表确认」处理，由列表刷新后展示真实种子
-	return 0, nil
+	return 0, fmt.Errorf("qBittorrent 提示已受理，但磁力链接对应的种子未出现在下载器列表中")
 }
 
-// httpAddPollInterval / httpAddPollAttempts：HTTP 种子链接提交后
-// 轮询列表寻找新种子的间隔与次数（合计约 9 秒，含在 60 秒添加超时内）。
+// httpAddPollInterval / httpAddPollAttempts：提交后轮询列表确认种子入列的
+// 间隔与次数（合计约 9 秒，含在 60 秒添加超时内）。
 var (
 	httpAddPollInterval = 300 * time.Millisecond
 	httpAddPollAttempts = 30
 )
+
+const (
+	// torrentDownloadTimeout 面板代下载 .torrent 的超时时间。
+	// qBittorrent 自己下载时连接远程站点约 30 秒超时，这里保持同量级。
+	torrentDownloadTimeout = 30 * time.Second
+	// maxTorrentDownloadSize 允许下载的 .torrent 最大体积，防止链接指向大文件/流
+	maxTorrentDownloadSize = 20 << 20
+)
+
+// downloadTorrentURL 由面板后端下载 HTTP(S) .torrent 文件内容。
+// 校验 HTTP 状态、体积上限与 bencode 结构，保证不是把登录页 HTML、
+// 错误页或超大响应体误当种子文件塞给 qBittorrent。
+func downloadTorrentURL(ctx context.Context, rawURL string) ([]byte, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, torrentDownloadTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("种子链接无效: %w", err)
+	}
+	req.Header.Set("User-Agent", "SeedArk")
+	req.Header.Set("Accept", "application/x-bittorrent, application/octet-stream, */*")
+
+	resp, err := http.DefaultClient.Do(req) // 不携带任何站点 Cookie，避免把凭据发到第三方
+	if err != nil {
+		return nil, fmt.Errorf("下载种子文件失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("下载种子文件失败: 站点返回 HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxTorrentDownloadSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("下载种子文件失败: %w", err)
+	}
+	if len(data) > maxTorrentDownloadSize {
+		return nil, fmt.Errorf("下载种子文件失败: 文件超过 %d MB", maxTorrentDownloadSize>>20)
+	}
+	if infoHashFromTorrent(data) == "" {
+		return nil, fmt.Errorf("下载种子文件失败: 站点返回的不是有效的 .torrent 文件（可能需要登录、链接已过期或返回了网页）")
+	}
+	return data, nil
+}
 
 // newTorrentsSince 返回 after 中不在 previous 里的种子（按 hash 比对）
 func newTorrentsSince(previous map[string]struct{}, after []*models.Torrent) []*models.Torrent {
@@ -614,6 +773,74 @@ func newTorrentsSince(previous map[string]struct{}, after []*models.Torrent) []*
 		}
 	}
 	return added
+}
+
+// isMagnetLink 判断链接是否为磁力链接（scheme 不区分大小写）
+func isMagnetLink(link string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(link)), "magnet:")
+}
+
+// fetchTorrentInfos 绕过列表缓存直接读取 qBittorrent 原始种子记录，
+// 用于添加后的落地确认（需要 infohash_v1/v2 字段识别混合种子）。
+func (c *Client) fetchTorrentInfos(ctx context.Context) ([]torrentInfo, error) {
+	var raw []torrentInfo
+	if err := c.get(ctx, "torrents/info", nil, &raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// torrentInfoMatchesHash 判断一条记录是否对应给定 infohash。
+// 混合种子的 TorrentID（hash 字段）是 v2 hash，而磁力链接常只带 v1 BTIH，
+// 因此 hash / infohash_v1 / infohash_v2 任一匹配都算同一颗种子。
+func torrentInfoMatchesHash(t torrentInfo, hash string) bool {
+	hash = strings.ToLower(strings.TrimSpace(hash))
+	if hash == "" {
+		return false
+	}
+	for _, candidate := range []string{t.Hash, t.InfohashV1, t.InfohashV2} {
+		if candidate != "" && strings.EqualFold(candidate, hash) {
+			return true
+		}
+	}
+	return false
+}
+
+func findTorrentInfoByHash(list []torrentInfo, hashes ...string) *torrentInfo {
+	for i := range list {
+		for _, h := range hashes {
+			if torrentInfoMatchesHash(list[i], h) {
+				return &list[i]
+			}
+		}
+	}
+	return nil
+}
+
+// waitForTorrentByHashes 轮询 qBittorrent 列表直到出现匹配种子。
+// 返回 (nil, nil) 表示整个等待窗口内都没出现——调用方应按添加失败处理，
+// 不能把 qBittorrent 的异步受理响应当成已添加。
+func (c *Client) waitForTorrentByHashes(ctx context.Context, hashes ...string) (*torrentInfo, error) {
+	for i := 0; i < httpAddPollAttempts; i++ {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, fmt.Errorf("等待 qBittorrent 确认磁力链接入列超时: %w", ctx.Err())
+			case <-time.After(httpAddPollInterval):
+			}
+		}
+		infos, err := c.fetchTorrentInfos(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("等待 qBittorrent 确认磁力链接入列超时: %w", ctx.Err())
+			}
+			continue
+		}
+		if matched := findTorrentInfoByHash(infos, hashes...); matched != nil {
+			return matched, nil
+		}
+	}
+	return nil, nil
 }
 
 // checkLegacyAddFailure handles the plain-text response used by older qBittorrent

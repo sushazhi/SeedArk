@@ -230,6 +230,22 @@ func (c *Client) Capabilities() driver.Capabilities {
 		HonorsSessionLimits: false,
 		FileHandling:        false,
 		UtpToggle:           false,
+		// 添加种子对话框的 qB 专属选项（torrents/add 原生参数）
+		AddSequential:     true,
+		AddFirstLastPiece: true,
+		AddSkipHashCheck:  true,
+		AddContentLayout:  true,
+		AddSpeedLimit:     true,
+		AddCategory:       true,
+		AddRename:         true,
+		AddAutoTMM:        true,
+		AddDownloadPath:   true,
+		AddStopCondition:  true,
+		AddQueueTop:       true,
+		AddForced:         true,
+		AddShareLimits:    true,
+		// qBittorrent 没有「添加后立即校验」，对应语义是添加时跳过哈希校验
+		AddVerifyAfterAdd: false,
 	}
 }
 

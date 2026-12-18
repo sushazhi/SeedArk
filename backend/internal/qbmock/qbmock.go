@@ -1251,9 +1251,13 @@ func (s *Server) handleAdd(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// .torrent 文件（mock 不解析 bencode，用文件内容哈希定位）
+	// .torrent 文件：优先解析 bencode 计算真实 v1 infohash；
+	// 内容不是合法 .torrent 时回退文件内容哈希（兼容只测上传管线的用例）
 	for name, data := range files {
-		hash := contentHash(data)
+		hash := torrentFileHash(data)
+		if hash == "" {
+			hash = contentHash(data)
+		}
 		if _, exists := s.torrents[hash]; exists {
 			continue
 		}
@@ -1521,4 +1525,101 @@ func sha1Sum(data []byte) [20]byte { return sha1.Sum(data) }
 func contentHash(data []byte) string {
 	sum := sha1Sum(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// torrentFileHash 计算 .torrent 顶层 info 字典原始字节的 SHA-1（v1 infohash），
+// 与 qBittorrent 对上传播种的行为一致；非合法 bencode / 缺少 info 返回空。
+func torrentFileHash(data []byte) string {
+	start, end, ok := mockBencDictValue(data, "info")
+	if !ok {
+		return ""
+	}
+	sum := sha1Sum(data[start:end])
+	return hex.EncodeToString(sum[:])
+}
+
+func mockBencDictValue(b []byte, want string) (int, int, bool) {
+	if len(b) == 0 || b[0] != 'd' {
+		return 0, 0, false
+	}
+	i := 1
+	for i < len(b) && b[i] != 'e' {
+		key, next, ok := mockBencBytes(b, i)
+		if !ok {
+			return 0, 0, false
+		}
+		i = next
+		end, ok := mockBencSkip(b, i)
+		if !ok {
+			return 0, 0, false
+		}
+		if string(key) == want {
+			return i, end, true
+		}
+		i = end
+	}
+	return 0, 0, false
+}
+
+func mockBencSkip(b []byte, i int) (int, bool) {
+	if i >= len(b) {
+		return 0, false
+	}
+	switch c := b[i]; {
+	case c == 'i':
+		j := i + 1
+		if j < len(b) && b[j] == '-' {
+			j++
+		}
+		digits := j
+		for j < len(b) && b[j] >= '0' && b[j] <= '9' {
+			j++
+		}
+		if j == digits || j >= len(b) || b[j] != 'e' {
+			return 0, false
+		}
+		return j + 1, true
+	case c == 'd' || c == 'l':
+		inner := i + 1
+		for inner < len(b) && b[inner] != 'e' {
+			if c == 'd' {
+				next, ok := mockBencSkip(b, inner)
+				if !ok {
+					return 0, false
+				}
+				inner = next
+			}
+			next, ok := mockBencSkip(b, inner)
+			if !ok {
+				return 0, false
+			}
+			inner = next
+		}
+		if inner >= len(b) {
+			return 0, false
+		}
+		return inner + 1, true
+	case c >= '0' && c <= '9':
+		_, next, ok := mockBencBytes(b, i)
+		if !ok {
+			return 0, false
+		}
+		return next, true
+	}
+	return 0, false
+}
+
+func mockBencBytes(b []byte, i int) ([]byte, int, bool) {
+	j := i
+	for j < len(b) && b[j] >= '0' && b[j] <= '9' {
+		j++
+	}
+	if j == i || j >= len(b) || b[j] != ':' {
+		return nil, 0, false
+	}
+	n, err := strconv.Atoi(string(b[i:j]))
+	if err != nil || n < 0 || j+1+n > len(b) {
+		return nil, 0, false
+	}
+	return b[j+1 : j+1+n], j + 1 + n, true
 }

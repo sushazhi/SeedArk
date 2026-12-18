@@ -108,6 +108,44 @@ type TorrentFlagPatch struct {
 	Groups             []string
 }
 
+// AddTorrentOptions 添加种子时的可选参数（目前仅 qBittorrent 支持）。
+// 只有 Capabilities 中声明了对应 Add* 能力的驱动才消费这些字段，
+// 其余驱动（如 Transmission）直接忽略；前端也据此能力决定是否展示入口。
+type AddTorrentOptions struct {
+	// SequentialDownload 顺序下载
+	SequentialDownload bool
+	// FirstLastPiecePrio 首尾块优先下载
+	FirstLastPiecePrio bool
+	// SkipHashCheck 添加时跳过哈希校验（做种模式）
+	SkipHashCheck bool
+	// ContentLayout 内容布局：空=客户端默认；Original / NoSubfolder / Subfolder
+	ContentLayout string
+	// DownloadLimit 单种下载限速（KiB/s，0=不限）
+	DownloadLimit int64
+	// UploadLimit 单种上传限速（KiB/s，0=不限）
+	UploadLimit int64
+	// Category 分类（需为下载器已有分类）
+	Category string
+	// Rename 添加时重命名种子
+	Rename string
+	// AutoTMM 自动种子管理（开启后保存路径由下载器管理）
+	AutoTMM bool
+	// DownloadPath 未完成下载目录（非空即启用 useDownloadPath）
+	DownloadPath string
+	// StopCondition 停止条件：空=客户端默认；None / MetadataReceived / FilesChecked
+	StopCondition string
+	// AddToTopOfQueue 添加到等待队列顶部
+	AddToTopOfQueue bool
+	// Forced 添加强制启动状态（qB 5.1+）
+	Forced bool
+	// RatioLimit 分享率上限：nil=跟随客户端默认；-1 禁用；-2 跟随全局
+	RatioLimit *float64
+	// SeedingTimeLimit 做种时间上限（分钟）：nil=默认；-1 禁用；-2 跟随全局
+	SeedingTimeLimit *int64
+	// InactiveSeedingTimeLimit 闲置做种时间上限（分钟）：nil=默认；-1 禁用；-2 跟随全局
+	InactiveSeedingTimeLimit *int64
+}
+
 // ---- 设置界面字段自述（目前仅 qBittorrent 使用） ----
 //
 // 两个下载器的设置项差异极大（Transmission 是 RPC 的 session-* 键，
@@ -241,11 +279,13 @@ type Backend interface {
 	GetTorrentSites(ctx context.Context) (map[int64][]string, error)
 
 	// AddTorrentByFile 以 .torrent 文件内容添加，返回种子 ID
-	AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64) (int64, error)
+	// opts 为可选的下载器专属添加参数（见 AddTorrentOptions），不支持的驱动忽略。
+	AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64, opts ...AddTorrentOptions) (int64, error)
 	// AddTorrentByURL 以 http(s) 链接或磁力链接添加，返回种子 ID。
 	// 下载器已接受链接但种子尚未出现在列表（如 qBittorrent 异步下载 HTTP 种子）时，
 	// 返回 ID 0 与 nil 错误，表示已提交、稍后刷新列表可见，调用方不得当作失败重试。
-	AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64) (int64, error)
+	// opts 同 AddTorrentByFile。
+	AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64, opts ...AddTorrentOptions) (int64, error)
 
 	StartTorrents(ctx context.Context, ids []int64) error
 	// StartTorrentsNow 强制开始（忽略队列限制）

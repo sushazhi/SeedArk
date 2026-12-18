@@ -153,6 +153,22 @@ export interface DownloaderCaps {
   honorsSessionLimits: boolean
   fileHandling: boolean
   utpToggle: boolean
+  // 添加种子对话框的专属选项（目前仅 qBittorrent 支持）
+  addSequential?: boolean
+  addFirstLastPiece?: boolean
+  addSkipHashCheck?: boolean
+  addContentLayout?: boolean
+  addSpeedLimit?: boolean
+  addCategory?: boolean
+  addRename?: boolean
+  addAutoTMM?: boolean
+  addDownloadPath?: boolean
+  addStopCondition?: boolean
+  addQueueTop?: boolean
+  addForced?: boolean
+  addShareLimits?: boolean
+  // 添加后立即校验（Transmission）；qBittorrent 为 false
+  addVerifyAfterAdd?: boolean
 }
 
 // 设置项控件类型（与后端 models.Setting* 一致）

@@ -352,6 +352,35 @@ type Capabilities struct {
 	FileHandling bool `json:"fileHandling"`
 	// uTP 传输协议开关
 	UtpToggle bool `json:"utpToggle"`
+	// 添加种子时的专属选项（目前为 qBittorrent）：
+	// 顺序下载
+	AddSequential bool `json:"addSequential"`
+	// 首尾块优先
+	AddFirstLastPiece bool `json:"addFirstLastPiece"`
+	// 添加时跳过哈希校验
+	AddSkipHashCheck bool `json:"addSkipHashCheck"`
+	// 内容布局（创建 / 不创建子文件夹）
+	AddContentLayout bool `json:"addContentLayout"`
+	// 添加时的单种上传 / 下载限速
+	AddSpeedLimit bool `json:"addSpeedLimit"`
+	// 添加时的分类
+	AddCategory bool `json:"addCategory"`
+	// 添加时重命名种子
+	AddRename bool `json:"addRename"`
+	// 自动种子管理
+	AddAutoTMM bool `json:"addAutoTMM"`
+	// 未完成下载目录
+	AddDownloadPath bool `json:"addDownloadPath"`
+	// 停止条件
+	AddStopCondition bool `json:"addStopCondition"`
+	// 添加到队列顶部
+	AddQueueTop bool `json:"addQueueTop"`
+	// 强制启动状态
+	AddForced bool `json:"addForced"`
+	// 分享率 / 做种时间上限
+	AddShareLimits bool `json:"addShareLimits"`
+	// 添加后立即校验（Transmission 专有；qB 用跳过哈希校验代替）
+	AddVerifyAfterAdd bool `json:"addVerifyAfterAdd"`
 }
 
 // 设置项字段类型（driver.Field* 常量与之对应）

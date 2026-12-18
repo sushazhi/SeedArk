@@ -17,6 +17,28 @@ import (
 	"github.com/sushazhi/seedark/backend/internal/qbmock"
 )
 
+// 合法的 bencode .torrent（含 info 字典），用于 HTTP 链接下载添加的用例
+const e2eTorrentBody = "d8:announce20:http://tracker.test/4:infod6:lengthi1e4:name8:test.bin12:piece lengthi16384e6:pieces20:0123456789abcdefghijee"
+
+// startTorrentFileServer 提供 .torrent 下载（成功/HTML 错误页/404）
+func startTorrentFileServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok.torrent":
+			w.Header().Set("Content-Type", "application/x-bittorrent")
+			_, _ = io.WriteString(w, e2eTorrentBody)
+		case "/html":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, "<html><body>请先登录</body></html>")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 // startMock 启动 qbmock 并返回其 URL（随测试结束自动关闭）
 func startMock(t *testing.T, opts qbmock.Options) string {
 	t.Helper()
@@ -572,12 +594,12 @@ func TestE2ECompat4xFallbacks(t *testing.T) {
 	}
 }
 
-
-// qBittorrent 5.2 对 HTTP .torrent 链接异步下载种子文件：torrents/add 立即
-// 返回 pending_count>0、added_torrent_ids 为空，种子随后才出现在列表里。
-// 驱动必须轮询列表找回新增种子 ID，不能把已成功提交的请求误报为失败。
-func TestE2EAddHTTPURLPendingOnWebAPI215(t *testing.T) {
+// HTTP .torrent 链接：qBittorrent 5.3 自己异步下载种子文件失败时不会通知调用方
+// （torrents/add 只回 202 pending），因此驱动改为面板先下载 .torrent 再以文件
+// 上传。成功时种子立即入列并返回真实 ID。
+func TestE2EAddHTTPURLDownloadsAndUploads(t *testing.T) {
 	url := startMock(t, qbmock.Options{Seed: 1})
+	fileSrv := startTorrentFileServer(t)
 	c, err := New(url, "", "")
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -587,12 +609,12 @@ func TestE2EAddHTTPURLPendingOnWebAPI215(t *testing.T) {
 	if before := refresh(t, c); len(before) != 1 {
 		t.Fatalf("初始种子数 = %d, 期望 1", len(before))
 	}
-	id, err := c.AddTorrentByURL(ctx, "https://example.com/torrents/demo/download.torrent", "/data/http", false, nil, nil)
+	id, err := c.AddTorrentByURL(ctx, fileSrv.URL+"/ok.torrent", "/data/http", false, nil, nil)
 	if err != nil {
-		t.Fatalf("AddTorrentByURL(HTTP pending): %v", err)
+		t.Fatalf("AddTorrentByURL(HTTP): %v", err)
 	}
 	if id <= 0 {
-		t.Fatalf("HTTP pending 添加返回非法 ID: %d", id)
+		t.Fatalf("HTTP 添加返回非法 ID: %d", id)
 	}
 	after := refresh(t, c)
 	if len(after) != 2 {
@@ -604,10 +626,32 @@ func TestE2EAddHTTPURLPendingOnWebAPI215(t *testing.T) {
 	}
 }
 
-// qBittorrent 4.x 只对 torrents/add 返回 "Ok."，HTTP URL 本身没有 infohash。
-// 驱动必须通过提交前后的列表差集找回新增 ID，不能误报为添加失败。
+// HTTP 链接返回 404 / 登录页 HTML（不是 .torrent）时必须直接报错，
+// 不能像旧实现那样当 pending 提示添加成功，qBittorrent 里也不应多出种子。
+func TestE2EAddHTTPURLDownloadFailureFails(t *testing.T) {
+	url := startMock(t, qbmock.Options{Seed: 1})
+	fileSrv := startTorrentFileServer(t)
+	c, err := New(url, "", "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ctx := context.Background()
+
+	for _, path := range []string{"/html", "/missing"} {
+		if _, err := c.AddTorrentByURL(ctx, fileSrv.URL+path, "", false, nil, nil); err == nil {
+			t.Fatalf("%s 不是有效种子文件，添加应返回错误", path)
+		}
+	}
+	if after := refresh(t, c); len(after) != 1 {
+		t.Fatalf("下载失败后种子数 = %d, 期望仍为 1", len(after))
+	}
+}
+
+// qBittorrent 4.x 只对 torrents/add 返回 "Ok."（不认识 JSON 响应），
+// 文件上传后需要用 .torrent 内容自行算出 infohash 定位刚添加的种子。
 func TestE2EAddHTTPURLOnLegacyWebAPI(t *testing.T) {
 	url := startMock(t, qbmock.Options{Seed: 1, Compat: "4.x"})
+	fileSrv := startTorrentFileServer(t)
 	c, err := New(url, "", "")
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -618,7 +662,7 @@ func TestE2EAddHTTPURLOnLegacyWebAPI(t *testing.T) {
 	if len(before) != 1 {
 		t.Fatalf("初始种子数 = %d, 期望 1", len(before))
 	}
-	id, err := c.AddTorrentByURL(ctx, "https://example.com/torrents/demo/download.torrent", "/data/http", false, nil, nil)
+	id, err := c.AddTorrentByURL(ctx, fileSrv.URL+"/ok.torrent", "/data/http", false, nil, nil)
 	if err != nil {
 		t.Fatalf("AddTorrentByURL(HTTP): %v", err)
 	}

@@ -1,6 +1,54 @@
 import { client, request } from './client'
 import type { AutoMoveRule, BandwidthGroup, CreateTorrentJobStatus, CreateTorrentServerOptions, PathMapping, SeedPolicyGuard, SeedPolicyLog, SeedPolicyResult, SeedPolicyRule, ServerInfo, ServerSessionResponse, Session, SessionStats, SessionStatus, SpeedPolicyGuard, SpeedPolicyResult, SpeedPolicyRule, Torrent } from '@/types'
 
+// 添加种子时的下载器专属选项（目前仅 qBittorrent 消费，其余下载器由后端忽略）
+export interface AddTorrentExtra {
+  sequential?: boolean
+  firstLastPiece?: boolean
+  skipHashCheck?: boolean
+  // ''=跟随客户端默认；original=保留原结构；subfolder=创建子文件夹；noSubfolder=不创建子文件夹
+  contentLayout?: '' | 'original' | 'subfolder' | 'noSubfolder'
+  category?: string
+  rename?: string
+  autoTMM?: boolean
+  // 未完成下载目录（temp path）
+  downloadPath?: string
+  // ''=跟随客户端默认；none / metadataReceived / filesChecked
+  stopCondition?: '' | 'none' | 'metadataReceived' | 'filesChecked'
+  addToTopOfQueue?: boolean
+  forced?: boolean
+  // 单种限速（KiB/s，0=不限）
+  downloadLimit?: number
+  uploadLimit?: number
+  // 分享限制：-1 禁用，-2 跟随全局，留空不下发
+  ratioLimit?: number
+  seedingTimeLimit?: number
+  inactiveSeedingTimeLimit?: number
+}
+
+// 非默认值字符串/数值写成 JSON 字段；未启用/空值不下发
+function appendExtraJson(extra?: AddTorrentExtra): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (!extra) return out
+  if (extra.sequential) out.sequential = true
+  if (extra.firstLastPiece) out.firstLastPiece = true
+  if (extra.skipHashCheck) out.skipHashCheck = true
+  if (extra.contentLayout) out.contentLayout = extra.contentLayout
+  if (extra.category) out.category = extra.category
+  if (extra.rename) out.rename = extra.rename
+  if (extra.autoTMM) out.autoTMM = true
+  if (extra.downloadPath) out.downloadPath = extra.downloadPath
+  if (extra.stopCondition) out.stopCondition = extra.stopCondition
+  if (extra.addToTopOfQueue) out.addToTopOfQueue = true
+  if (extra.forced) out.forced = true
+  if (extra.downloadLimit && extra.downloadLimit > 0) out.downloadLimit = extra.downloadLimit
+  if (extra.uploadLimit && extra.uploadLimit > 0) out.uploadLimit = extra.uploadLimit
+  if (extra.ratioLimit != null && extra.ratioLimit !== 0) out.ratioLimit = extra.ratioLimit
+  if (extra.seedingTimeLimit != null && extra.seedingTimeLimit !== 0) out.seedingTimeLimit = extra.seedingTimeLimit
+  if (extra.inactiveSeedingTimeLimit != null && extra.inactiveSeedingTimeLimit !== 0) out.inactiveSeedingTimeLimit = extra.inactiveSeedingTimeLimit
+  return out
+}
+
 // 种子相关接口
 export const torrentApi = {
   // 获取种子列表
@@ -11,7 +59,7 @@ export const torrentApi = {
   detail: (id: number) => request<Torrent>(client.get(`/torrents/${id}`)),
   // 添加种子（文件；filesWanted/filesUnwanted 为文件索引，不传=全部下载）。
   // serverIndex 指定目标服务器（多服务器时用），不传落到当前活动连接
-  addFile: (file: File, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, filesWanted?: number[], filesUnwanted?: number[], serverIndex?: number) => {
+  addFile: (file: File, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, filesWanted?: number[], filesUnwanted?: number[], serverIndex?: number, extra?: AddTorrentExtra) => {
     const form = new FormData()
     form.append('file', file)
     if (downloadDir) form.append('downloadDir', downloadDir)
@@ -22,19 +70,35 @@ export const torrentApi = {
     if (filesWanted?.length) form.append('filesWanted', JSON.stringify(filesWanted))
     if (filesUnwanted?.length) form.append('filesUnwanted', JSON.stringify(filesUnwanted))
     if (serverIndex != null) form.append('serverIndex', String(serverIndex))
+    if (extra?.sequential) form.append('sequential', 'true')
+    if (extra?.firstLastPiece) form.append('firstLastPiece', 'true')
+    if (extra?.skipHashCheck) form.append('skipHashCheck', 'true')
+    if (extra?.contentLayout) form.append('contentLayout', extra.contentLayout)
+    if (extra?.category) form.append('category', extra.category)
+    if (extra?.rename) form.append('rename', extra.rename)
+    if (extra?.autoTMM) form.append('autoTMM', 'true')
+    if (extra?.downloadPath) form.append('downloadPath', extra.downloadPath)
+    if (extra?.stopCondition) form.append('stopCondition', extra.stopCondition)
+    if (extra?.addToTopOfQueue) form.append('addToTopOfQueue', 'true')
+    if (extra?.forced) form.append('forced', 'true')
+    if (extra?.downloadLimit && extra.downloadLimit > 0) form.append('downloadLimit', String(extra.downloadLimit))
+    if (extra?.uploadLimit && extra.uploadLimit > 0) form.append('uploadLimit', String(extra.uploadLimit))
+    if (extra?.ratioLimit != null && extra.ratioLimit !== 0) form.append('ratioLimit', String(extra.ratioLimit))
+    if (extra?.seedingTimeLimit != null && extra.seedingTimeLimit !== 0) form.append('seedingTimeLimit', String(extra.seedingTimeLimit))
+    if (extra?.inactiveSeedingTimeLimit != null && extra.inactiveSeedingTimeLimit !== 0) form.append('inactiveSeedingTimeLimit', String(extra.inactiveSeedingTimeLimit))
     return request<{ id: number }>(client.post('/torrents/add', form))
   },
   // 添加种子（URL/磁力链接）。HTTP 链接可能返回 pending=true（已提交，种子稍后出现在列表）
-  addUrl: (url: string, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, serverIndex?: number) =>
-    request<{ id: number; pending?: boolean }>(client.post('/torrents/add', { url, downloadDir, paused, verify, labels, bandwidthPriority: priority, serverIndex })),
+  addUrl: (url: string, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, serverIndex?: number, extra?: AddTorrentExtra) =>
+    request<{ id: number; pending?: boolean }>(client.post('/torrents/add', { url, downloadDir, paused, verify, labels, bandwidthPriority: priority, serverIndex, ...appendExtraJson(extra) })),
   // 添加种子（NAS 路径，飞牛文件选择器选中）
-  addByPath: (path: string, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, serverIndex?: number) =>
-    request<{ id: number }>(client.post('/torrents/add', { path, downloadDir, paused, verify, labels, bandwidthPriority: priority, serverIndex })),
+  addByPath: (path: string, downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, serverIndex?: number, extra?: AddTorrentExtra) =>
+    request<{ id: number }>(client.post('/torrents/add', { path, downloadDir, paused, verify, labels, bandwidthPriority: priority, serverIndex, ...appendExtraJson(extra) })),
   // 批量添加多个URL/磁力链接。后端逐条尝试：失败的链接连同原因放在 failed 里返回，
   // 已成功的 id 照常返回，前端无需重试（重试会造成重复添加）
-  addUrls: (urls: string[], downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, serverIndex?: number) =>
+  addUrls: (urls: string[], downloadDir?: string, paused = false, labels?: string[], priority?: number, verify = false, serverIndex?: number, extra?: AddTorrentExtra) =>
     request<{ ids: number[]; pending?: number; failed?: { url: string; error: string }[] }>(
-      client.post('/torrents/add-batch', { urls, downloadDir, paused, verify, labels, bandwidthPriority: priority, serverIndex }),
+      client.post('/torrents/add-batch', { urls, downloadDir, paused, verify, labels, bandwidthPriority: priority, serverIndex, ...appendExtraJson(extra) }),
     ),
   // 启动/强制启动/暂停/校验/重新宣告
   start: (id: number) => request(client.post(`/torrents/${id}/start`)),

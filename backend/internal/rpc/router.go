@@ -85,13 +85,13 @@ func (m *Manager) SystemCommand(ctx context.Context, action string) error {
 }
 
 // AddTorrentByFile 向活动下载器添加种子文件
-func (m *Manager) AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64) (int64, error) {
-	return m.Client().AddTorrentByFile(ctx, data, downloadDir, paused, labels, priority, filesWanted, filesUnwanted)
+func (m *Manager) AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64, opts ...driver.AddTorrentOptions) (int64, error) {
+	return m.Client().AddTorrentByFile(ctx, data, downloadDir, paused, labels, priority, filesWanted, filesUnwanted, opts...)
 }
 
 // AddTorrentByURL 向活动下载器添加链接 / 磁力
-func (m *Manager) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64) (int64, error) {
-	return m.Client().AddTorrentByURL(ctx, link, downloadDir, paused, labels, priority)
+func (m *Manager) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64, opts ...driver.AddTorrentOptions) (int64, error) {
+	return m.Client().AddTorrentByURL(ctx, link, downloadDir, paused, labels, priority, opts...)
 }
 
 // GetSessionStats 会话统计。聚合模式下把各成员速率与计数相加，

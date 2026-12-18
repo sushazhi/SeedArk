@@ -125,6 +125,22 @@ func (c *Client) Capabilities() driver.Capabilities {
 		HonorsSessionLimits: true,
 		FileHandling:        true,
 		UtpToggle:           true,
+		// 添加种子对话框的 qB 专属选项（顺序下载等），Transmission 不支持
+		AddSequential:     false,
+		AddFirstLastPiece: false,
+		AddSkipHashCheck:  false,
+		AddContentLayout:  false,
+		AddSpeedLimit:     false,
+		AddCategory:       false,
+		AddRename:         false,
+		AddAutoTMM:        false,
+		AddDownloadPath:   false,
+		AddStopCondition:  false,
+		AddQueueTop:       false,
+		AddForced:         false,
+		AddShareLimits:    false,
+		// Transmission 添加后可立即校验
+		AddVerifyAfterAdd: true,
 	}
 }
 
@@ -342,8 +358,9 @@ func (c *Client) GetTorrentDetail(ctx context.Context, id int64) (*Torrent, erro
 	return t, nil
 }
 
-// AddTorrentByFile 通过文件内容添加种子（filesWanted/filesUnwanted 为文件索引，空=全部下载）
-func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64) (int64, error) {
+// AddTorrentByFile 通过文件内容添加种子（filesWanted/filesUnwanted 为文件索引，空=全部下载）。
+// opts 为 qB 专属添加选项，Transmission 不支持，忽略。
+func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir string, paused bool, labels []string, priority *int64, filesWanted, filesUnwanted []int64, _ ...driver.AddTorrentOptions) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	metaInfo := base64Encode(data)
@@ -373,8 +390,8 @@ func (c *Client) AddTorrentByFile(ctx context.Context, data []byte, downloadDir 
 	return *t.ID, nil
 }
 
-// AddTorrentByURL 通过 URL/磁力链接添加种子
-func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64) (int64, error) {
+// AddTorrentByURL 通过 URL/磁力链接添加种子。opts 同 AddTorrentByFile（TR 忽略）
+func (c *Client) AddTorrentByURL(ctx context.Context, link, downloadDir string, paused bool, labels []string, priority *int64, _ ...driver.AddTorrentOptions) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	payload := trpc.TorrentAddPayload{Filename: &link, Paused: &paused}

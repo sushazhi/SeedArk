@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, FolderOpen, Inbox, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { serverApi, sessionApi, torrentApi } from '@/api/torrent'
+import type { AddTorrentExtra } from '@/api/torrent'
 import { usePlatform } from '@/platform'
 import { toast } from '@/lib/toast'
 import { TagInput } from '@/components/TagInput'
@@ -40,6 +41,24 @@ function loadDirHistory(): string[] {
   }
 }
 
+// 对话框内统一的字段标签样式
+const FIELD_LABEL_CLS = 'text-footnote font-medium text-gray-600 dark:text-gray-300'
+
+// 对话框内统一的开关行：左侧标签、右侧开关，整行可点
+function SwitchRow({ label, checked, onCheckedChange, disabled }: {
+  label: string
+  checked: boolean
+  onCheckedChange: (v: boolean) => void
+  disabled?: boolean
+}) {
+  return (
+    <label className={`flex items-center justify-between gap-3 py-1.5 ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+      <span className={FIELD_LABEL_CLS}>{label}</span>
+      <Switch checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} aria-label={label} />
+    </label>
+  )
+}
+
 // 添加种子（支持批量：多文件 / 多磁力链接；拖拽内容自动填入）
 export function AddTorrent({ open, onClose, initialFiles, initialText }: {
   open: boolean
@@ -61,6 +80,22 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
   const targetSessionCaps = selectedServer == null || selectedServer === activeServerIdx ? session?.caps : targetCaps ?? undefined
   // 当前下载器是否接受单种带宽优先级（qBittorrent 无此概念，见驱动 Capabilities）
   const canBandwidthPriority = targetSessionCaps?.perTorrentLimits !== false
+  // qBittorrent 专属添加选项（对齐 VueTorrent 添加对话框）：能力为 false/未知时一律隐藏，避免切服务器或 TR 下误显示
+  const canAddSequential = targetSessionCaps?.addSequential === true
+  const canAddFirstLastPiece = targetSessionCaps?.addFirstLastPiece === true
+  const canAddSkipHashCheck = targetSessionCaps?.addSkipHashCheck === true
+  const canAddContentLayout = targetSessionCaps?.addContentLayout === true
+  const canAddSpeedLimit = targetSessionCaps?.addSpeedLimit === true
+  const canAddCategory = targetSessionCaps?.addCategory === true
+  const canAddRename = targetSessionCaps?.addRename === true
+  const canAddAutoTMM = targetSessionCaps?.addAutoTMM === true
+  const canAddDownloadPath = targetSessionCaps?.addDownloadPath === true
+  const canAddStopCondition = targetSessionCaps?.addStopCondition === true
+  const canAddQueueTop = targetSessionCaps?.addQueueTop === true
+  const canAddForced = targetSessionCaps?.addForced === true
+  const canAddShareLimits = targetSessionCaps?.addShareLimits === true
+    // 「添加后立即校验」属于 Transmission；qBittorrent 下改为显示相反语义的「跳过哈希校验」
+  const canVerifyAfterAdd = targetSessionCaps?.addVerifyAfterAdd !== false
 
   const [tab, setTab] = useState<'file' | 'url'>('file')
   const [files, setFiles] = useState<File[]>([])
@@ -72,6 +107,25 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
   const [verify, setVerify] = useState(false)
   const [labels, setLabels] = useState<string[]>([])
   const [priority, setPriority] = useState(0)
+  // qBittorrent 专属添加选项（TR / 无对应能力时界面隐藏且不下发）
+  const [sequential, setSequential] = useState(false)
+  const [firstLastPiece, setFirstLastPiece] = useState(false)
+  const [skipHashCheck, setSkipHashCheck] = useState(false)
+  const [contentLayout, setContentLayout] = useState<'default' | 'original' | 'subfolder' | 'noSubfolder'>('default')
+  const [downloadLimit, setDownloadLimit] = useState('')
+  const [uploadLimit, setUploadLimit] = useState('')
+  const [category, setCategory] = useState('')
+  const [renameTorrent, setRenameTorrent] = useState('')
+  const [autoTMM, setAutoTMM] = useState(false)
+  const [downloadPath, setDownloadPath] = useState('')
+  const [stopCondition, setStopCondition] = useState<'default' | 'none' | 'metadataReceived' | 'filesChecked'>('default')
+  const [addToTopOfQueue, setAddToTopOfQueue] = useState(false)
+  const [forced, setForced] = useState(false)
+  const [ratioLimit, setRatioLimit] = useState('')
+  const [seedingTimeLimit, setSeedingTimeLimit] = useState('')
+  const [inactiveSeedingTimeLimit, setInactiveSeedingTimeLimit] = useState('')
+  // 跳过哈希校验与「添加后立即校验」互斥：开启前者时禁用后者
+  const skipHashCheckActive = canAddSkipHashCheck && skipHashCheck
   const [dragging, setDragging] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [dirHistory, setDirHistory] = useState<string[]>(loadDirHistory)
@@ -96,6 +150,22 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
     setVerify(false)
     setLabels([])
     setPriority(0)
+    setSequential(false)
+    setFirstLastPiece(false)
+    setSkipHashCheck(false)
+    setContentLayout('default')
+    setDownloadLimit('')
+    setUploadLimit('')
+    setCategory('')
+    setRenameTorrent('')
+    setAutoTMM(false)
+    setDownloadPath('')
+    setStopCondition('default')
+    setAddToTopOfQueue(false)
+    setForced(false)
+    setRatioLimit('')
+    setSeedingTimeLimit('')
+    setInactiveSeedingTimeLimit('')
     setParsed([])
     setParsedFiles([])
     setSelections([])
@@ -282,6 +352,35 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
     let fail = 0
     // 首个失败原因：批量接口返回的失败明细较多，只在汇总提示里带一条
     let firstError = ''
+    // 仅按当前目标下载器的能力组装专属选项：切到 Transmission 等不支持的目标时不下发
+    const extra: AddTorrentExtra = {}
+    if (canAddSequential && sequential) extra.sequential = true
+    if (canAddFirstLastPiece && firstLastPiece) extra.firstLastPiece = true
+    if (canAddSkipHashCheck && skipHashCheck) extra.skipHashCheck = true
+    if (canAddContentLayout && contentLayout !== 'default') extra.contentLayout = contentLayout
+    if (canAddCategory && category.trim()) extra.category = category.trim()
+    if (canAddRename && renameTorrent.trim()) extra.rename = renameTorrent.trim()
+    if (canAddAutoTMM && autoTMM) extra.autoTMM = true
+    if (canAddDownloadPath && !autoTMM && downloadPath.trim()) extra.downloadPath = downloadPath.trim()
+    if (canAddStopCondition && stopCondition !== 'default') extra.stopCondition = stopCondition
+    if (canAddQueueTop && addToTopOfQueue) extra.addToTopOfQueue = true
+    if (canAddForced && forced) extra.forced = true
+    if (canAddSpeedLimit) {
+      const dl = Math.floor(Number(downloadLimit))
+      const ul = Math.floor(Number(uploadLimit))
+      if (downloadLimit.trim() && Number.isFinite(dl) && dl > 0) extra.downloadLimit = dl
+      if (uploadLimit.trim() && Number.isFinite(ul) && ul > 0) extra.uploadLimit = ul
+    }
+    if (canAddShareLimits) {
+      const ratio = Number(ratioLimit)
+      const seeding = Math.floor(Number(seedingTimeLimit))
+      const inactive = Math.floor(Number(inactiveSeedingTimeLimit))
+      if (ratioLimit.trim() && Number.isFinite(ratio)) extra.ratioLimit = ratio
+      if (seedingTimeLimit.trim() && Number.isFinite(seeding)) extra.seedingTimeLimit = seeding
+      if (inactiveSeedingTimeLimit.trim() && Number.isFinite(inactive)) extra.inactiveSeedingTimeLimit = inactive
+    }
+    // 仅 TR 显示「添加后立即校验」；QB 下该选项被跳过哈希校验取代，不下发
+    const effectiveVerify = canVerifyAfterAdd && !skipHashCheckActive ? verify : false
     try {
       if (tab === 'file') {
         // 勾选状态按 parsed 组织，提交前按 File 引用映射回实际要上传的文件
@@ -299,10 +398,11 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
             sel.forEach((v, idx) => (v ? wanted : unwanted).push(idx))
             const allSelected = sel.length > 0 && wanted.length === sel.length
             await torrentApi.addFile(
-              files[i], downloadDir || undefined, paused, labels, priority, verify,
+              files[i], downloadDir || undefined, paused, labels, priority, effectiveVerify,
               allSelected ? undefined : wanted,
               allSelected ? undefined : unwanted,
               selectedServer,
+              extra,
             )
             results[i] = true
             ok++
@@ -316,7 +416,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
         const failedPaths: string[] = []
         for (const p of torrentPaths) {
           try {
-            await torrentApi.addByPath(p, downloadDir || undefined, paused, labels, priority, verify, selectedServer)
+            await torrentApi.addByPath(p, downloadDir || undefined, paused, labels, priority, effectiveVerify, selectedServer, extra)
             ok++
           } catch {
             fail++
@@ -327,7 +427,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
       } else if (urls.length > 1) {
         // 批量接口逐条尝试并返回失败明细，一次调用即可拿到成败结果。
         // 不要在此失败后逐条重试：后端可能已成功添加了前几条，重试会插入重复种子
-        const res = await torrentApi.addUrls(urls, downloadDir || undefined, paused, labels, priority, verify, selectedServer)
+        const res = await torrentApi.addUrls(urls, downloadDir || undefined, paused, labels, priority, effectiveVerify, selectedServer, extra)
         ok += (res?.ids?.length ?? 0) + (res?.pending ?? 0)
         fail += res?.failed?.length ?? 0
         firstError = res.failed?.[0]?.error ?? ''
@@ -339,7 +439,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
       } else {
         for (const u of urls) {
           try {
-            await torrentApi.addUrl(u, downloadDir || undefined, paused, labels, priority, verify, selectedServer)
+            await torrentApi.addUrl(u, downloadDir || undefined, paused, labels, priority, effectiveVerify, selectedServer, extra)
             ok++
           } catch (e) {
             fail++
@@ -378,8 +478,8 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
 
         <div className="-mr-1 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
           {serverOptions.length > 1 && targetServer != null && (
-            <div className="flex items-center gap-2">
-              <span className="text-body text-gray-600 dark:text-gray-300 shrink-0">{t('addTorrent.targetServer')}</span>
+            <div className="space-y-1.5">
+              <span className={FIELD_LABEL_CLS}>{t('addTorrent.targetServer')}</span>
               <Select
                 value={String(targetServer)}
                 onValueChange={(v) => {
@@ -388,7 +488,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
                   setTargetServer(Number(v))
                 }}
               >
-                <SelectTrigger className="h-9 text-footnote flex-1 min-w-0">
+                <SelectTrigger className="h-9 w-full text-body">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="glass-panel-solid">
@@ -603,66 +703,291 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
             />
           )}
 
-          <div className="space-y-2">
-            <div className="flex gap-2">
-              <Input
-                placeholder={t('addTorrent.downloadDir')}
-                value={downloadDir}
-                onChange={(e) => {
-                  dirEditedRef.current = true
-                  setDownloadDir(e.target.value)
-                }}
-                list="tm-dir-history"
-                className="flex-1 min-w-0"
-              />
-              {/* 宿主目录选择器：仅飞牛环境显示，浏览器 / 演示环境自动隐藏，仍可手输 */}
-              {can('fs.pickFolder') && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="shrink-0"
-                  onClick={async () => {
-                    const p = await pickFolder()
-                    if (p) {
-                      dirEditedRef.current = true
-                      setDownloadDir(p)
-                    }
+          {/* 选项按 VueTorrent 的组织顺序分为四组：保存位置 → 属性 → 布局/条件 → 开关与限制 */}
+          <div className="space-y-3 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+            {/* 1. 保存位置 */}
+            <div className="space-y-1.5">
+              <span className={FIELD_LABEL_CLS}>{t('addTorrent.downloadDirLabel')}</span>
+              <div className="flex gap-2">
+                <Input
+                  placeholder={t('addTorrent.downloadDir')}
+                  aria-label={t('addTorrent.downloadDirLabel')}
+                  value={downloadDir}
+                  disabled={canAddAutoTMM && autoTMM}
+                  onChange={(e) => {
+                    dirEditedRef.current = true
+                    setDownloadDir(e.target.value)
                   }}
-                >
-                  <FolderOpen className="w-4 h-4 mr-1.5" />
-                  {t('action.selectDir')}
-                </Button>
+                  list="tm-dir-history"
+                  className="flex-1 min-w-0 disabled:opacity-50"
+                />
+                {/* 宿主目录选择器：仅飞牛环境显示，浏览器 / 演示环境自动隐藏，仍可手输 */}
+                {can('fs.pickFolder') && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="shrink-0"
+                    disabled={canAddAutoTMM && autoTMM}
+                    onClick={async () => {
+                      const p = await pickFolder()
+                      if (p) {
+                        dirEditedRef.current = true
+                        setDownloadDir(p)
+                      }
+                    }}
+                  >
+                    <FolderOpen className="w-4 h-4 mr-1.5" />
+                    {t('action.selectDir')}
+                  </Button>
+                )}
+              </div>
+              <datalist id="tm-dir-history">
+                {dirHistory.map((d) => <option key={d} value={d} />)}
+              </datalist>
+              <ClearDirHistory count={dirHistory.length} onClear={() => setDirHistory([])} />
+            </div>
+
+            {/* 自动种子管理会影响保存路径，紧跟在目录之后 */}
+            {canAddAutoTMM && (
+              <div className="-my-1.5">
+                <SwitchRow label={t('addTorrent.autoTMM')} checked={autoTMM} onCheckedChange={setAutoTMM} />
+              </div>
+            )}
+            {canAddDownloadPath && (
+              <div className="space-y-1.5">
+                <span className={FIELD_LABEL_CLS}>{t('addTorrent.downloadPath')}</span>
+                <Input
+                  aria-label={t('addTorrent.downloadPath')}
+                  value={downloadPath}
+                  disabled={autoTMM}
+                  onChange={(e) => setDownloadPath(e.target.value)}
+                  className="w-full disabled:opacity-50"
+                />
+              </div>
+            )}
+
+            {/* 2. 标签 / 分类 / 重命名 */}
+            <div className="space-y-3 border-t border-gray-100 dark:border-gray-700 pt-3">
+              <div className={`grid gap-3 ${canBandwidthPriority ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                <div className="space-y-1.5 min-w-0">
+                  <span className={FIELD_LABEL_CLS}>{t('addTorrent.labels')}</span>
+                  <TagInput
+                    value={labels}
+                    onChange={setLabels}
+                    placeholder={t('addTorrent.labelsPlaceholder')}
+                    className="min-h-9 py-0.5 [&_input]:h-7"
+                  />
+                </div>
+                {/* 带宽优先级是 Transmission 的单种属性（能力自述里归在 perTorrentLimits）：
+                    qBittorrent 没有该概念，传过去会被驱动静默丢弃，界面上就别给这个入口 */}
+                {canBandwidthPriority && (
+                  <div className="space-y-1.5 min-w-0">
+                    <span className={FIELD_LABEL_CLS}>{t('action.priority')}</span>
+                    <Select value={String(priority)} onValueChange={(v) => setPriority(Number(v))}>
+                      <SelectTrigger className="h-9 w-full text-body" aria-label={t('action.priority')}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="glass-panel-solid">
+                        <SelectItem value="1">{t('action.priorityHigh')}</SelectItem>
+                        <SelectItem value="0">{t('action.priorityNormal')}</SelectItem>
+                        <SelectItem value="-1">{t('action.priorityLow')}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+              {(canAddCategory || canAddRename) && (
+                <div className={`grid gap-3 ${canAddCategory && canAddRename ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  {canAddCategory && (
+                    <div className="space-y-1.5 min-w-0">
+                      <span className={FIELD_LABEL_CLS}>{t('addTorrent.category')}</span>
+                      <Input
+                        aria-label={t('addTorrent.category')}
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+                  {canAddRename && (
+                    <div className="space-y-1.5 min-w-0">
+                      <span className={FIELD_LABEL_CLS}>{t('addTorrent.rename')}</span>
+                      <Input
+                        aria-label={t('addTorrent.rename')}
+                        value={renameTorrent}
+                        onChange={(e) => setRenameTorrent(e.target.value)}
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+                </div>
               )}
             </div>
-            <datalist id="tm-dir-history">
-              {dirHistory.map((d) => <option key={d} value={d} />)}
-            </datalist>
-            <ClearDirHistory count={dirHistory.length} onClear={() => setDirHistory([])} />
-            <div className={`grid gap-2 ${canBandwidthPriority ? 'grid-cols-2' : 'grid-cols-1'}`}>
-              <TagInput value={labels} onChange={setLabels} placeholder={t('addTorrent.labels')} />
-              {/* 带宽优先级是 Transmission 的单种属性（能力自述里归在 perTorrentLimits）：
-                  qBittorrent 没有该概念，传过去会被驱动静默丢弃，界面上就别给这个入口 */}
-              {canBandwidthPriority && (
-                <Select value={String(priority)} onValueChange={(v) => setPriority(Number(v))}>
-                  <SelectTrigger className="h-9 text-footnote">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="glass-panel-solid">
-                    <SelectItem value="1">{t('action.priorityHigh')}</SelectItem>
-                    <SelectItem value="0">{t('action.priorityNormal')}</SelectItem>
-                    <SelectItem value="-1">{t('action.priorityLow')}</SelectItem>
-                  </SelectContent>
-                </Select>
+
+            {/* 3. 内容布局 / 停止条件（QB） */}
+            {(canAddContentLayout || canAddStopCondition) && (
+              <div className={`grid gap-3 border-t border-gray-100 dark:border-gray-700 pt-3 ${canAddContentLayout && canAddStopCondition ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                {canAddContentLayout && (
+                  <div className="space-y-1.5 min-w-0">
+                    <span className={FIELD_LABEL_CLS}>{t('addTorrent.contentLayout')}</span>
+                    <Select
+                      value={contentLayout}
+                      onValueChange={(v) => setContentLayout(v as 'default' | 'original' | 'subfolder' | 'noSubfolder')}
+                    >
+                      <SelectTrigger className="h-9 w-full text-body" aria-label={t('addTorrent.contentLayout')}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="glass-panel-solid">
+                        <SelectItem value="default">{t('addTorrent.contentLayoutDefault')}</SelectItem>
+                        <SelectItem value="original">{t('addTorrent.contentLayoutOriginal')}</SelectItem>
+                        <SelectItem value="subfolder">{t('addTorrent.contentLayoutSubfolder')}</SelectItem>
+                        <SelectItem value="noSubfolder">{t('addTorrent.contentLayoutNoSubfolder')}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                {canAddStopCondition && (
+                  <div className="space-y-1.5 min-w-0">
+                    <span className={FIELD_LABEL_CLS}>{t('addTorrent.stopCondition')}</span>
+                    <Select
+                      value={stopCondition}
+                      onValueChange={(v) => setStopCondition(v as 'default' | 'none' | 'metadataReceived' | 'filesChecked')}
+                    >
+                      <SelectTrigger className="h-9 w-full text-body" aria-label={t('addTorrent.stopCondition')}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="glass-panel-solid">
+                        <SelectItem value="default">{t('addTorrent.stopConditionDefault')}</SelectItem>
+                        <SelectItem value="none">{t('addTorrent.stopConditionNone')}</SelectItem>
+                        <SelectItem value="metadataReceived">{t('addTorrent.stopConditionMetadata')}</SelectItem>
+                        <SelectItem value="filesChecked">{t('addTorrent.stopConditionFilesChecked')}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 4. 开关组：通用开关在前，QB 专属开关在后 */}
+            <div className="border-t border-gray-100 dark:border-gray-700 pt-1.5">
+              <SwitchRow label={t('addTorrent.paused')} checked={paused} onCheckedChange={setPaused} />
+              {/* 「添加后立即校验」只给 Transmission：qBittorrent 下相反语义是跳过哈希校验 */}
+              {canVerifyAfterAdd && (
+                <SwitchRow
+                  label={t('addTorrent.verify')}
+                  checked={verify && !skipHashCheckActive}
+                  onCheckedChange={setVerify}
+                  disabled={skipHashCheckActive}
+                />
+              )}
+              {canAddSequential && (
+                <SwitchRow label={t('addTorrent.sequential')} checked={sequential} onCheckedChange={setSequential} />
+              )}
+              {canAddFirstLastPiece && (
+                <SwitchRow label={t('addTorrent.firstLastPiece')} checked={firstLastPiece} onCheckedChange={setFirstLastPiece} />
+              )}
+              {canAddSkipHashCheck && (
+                <SwitchRow
+                  label={t('addTorrent.skipHashCheck')}
+                  checked={skipHashCheck}
+                  onCheckedChange={(v) => {
+                    setSkipHashCheck(v)
+                    if (v) setVerify(false)
+                  }}
+                />
+              )}
+              {canAddQueueTop && (
+                <SwitchRow label={t('addTorrent.addToTopOfQueue')} checked={addToTopOfQueue} onCheckedChange={setAddToTopOfQueue} />
+              )}
+              {canAddForced && (
+                <SwitchRow label={t('addTorrent.forced')} checked={forced} onCheckedChange={setForced} />
               )}
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-body text-gray-600 dark:text-gray-300">{t('addTorrent.paused')}</span>
-              <Switch checked={paused} onCheckedChange={setPaused} />
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-body text-gray-600 dark:text-gray-300">{t('addTorrent.verify')}</span>
-              <Switch checked={verify} onCheckedChange={setVerify} />
-            </div>
+
+            {/* 5. 限速与分享限制：默认折叠，避免不常用输入项拉长弹窗 */}
+            {(canAddSpeedLimit || canAddShareLimits) && (
+              <details className="group border-t border-gray-100 dark:border-gray-700 pt-1.5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-1.5 text-footnote font-medium text-gray-600 dark:text-gray-300 [&::-webkit-details-marker]:hidden">
+                  <span>{t('addTorrent.limitsSection')}</span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-90" />
+                </summary>
+                <div className="space-y-3 pt-2">
+                  {canAddSpeedLimit && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5 min-w-0">
+                        <span className={FIELD_LABEL_CLS}>{t('addTorrent.downloadLimit')}</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          inputMode="numeric"
+                          placeholder={t('addTorrent.speedLimitPlaceholder')}
+                          aria-label={t('addTorrent.downloadLimit')}
+                          value={downloadLimit}
+                          onChange={(e) => setDownloadLimit(e.target.value)}
+                          className="w-full"
+                        />
+                      </div>
+                      <div className="space-y-1.5 min-w-0">
+                        <span className={FIELD_LABEL_CLS}>{t('addTorrent.uploadLimit')}</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          inputMode="numeric"
+                          placeholder={t('addTorrent.speedLimitPlaceholder')}
+                          aria-label={t('addTorrent.uploadLimit')}
+                          value={uploadLimit}
+                          onChange={(e) => setUploadLimit(e.target.value)}
+                          className="w-full"
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {canAddShareLimits && (
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-3 gap-3">
+                        <div className="space-y-1.5 min-w-0">
+                          <span className={FIELD_LABEL_CLS}>{t('addTorrent.ratioLimit')}</span>
+                          <Input
+                            type="number"
+                            step="0.1"
+                            placeholder={t('addTorrent.shareLimitPlaceholder')}
+                            aria-label={t('addTorrent.ratioLimit')}
+                            value={ratioLimit}
+                            onChange={(e) => setRatioLimit(e.target.value)}
+                            className="w-full"
+                          />
+                        </div>
+                        <div className="space-y-1.5 min-w-0">
+                          <span className={FIELD_LABEL_CLS}>{t('addTorrent.seedingTimeLimit')}</span>
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            placeholder={t('addTorrent.shareLimitPlaceholder')}
+                            aria-label={t('addTorrent.seedingTimeLimit')}
+                            value={seedingTimeLimit}
+                            onChange={(e) => setSeedingTimeLimit(e.target.value)}
+                            className="w-full"
+                          />
+                        </div>
+                        <div className="space-y-1.5 min-w-0">
+                          <span className={FIELD_LABEL_CLS}>{t('addTorrent.inactiveSeedingTimeLimit')}</span>
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            placeholder={t('addTorrent.shareLimitPlaceholder')}
+                            aria-label={t('addTorrent.inactiveSeedingTimeLimit')}
+                            value={inactiveSeedingTimeLimit}
+                            onChange={(e) => setInactiveSeedingTimeLimit(e.target.value)}
+                            className="w-full"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-caption1 text-gray-400">{t('addTorrent.shareLimitHint')}</p>
+                    </div>
+                  )}
+                </div>
+              </details>
+            )}
           </div>
         </div>
 

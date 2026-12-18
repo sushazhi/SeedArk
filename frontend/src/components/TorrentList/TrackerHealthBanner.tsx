@@ -49,6 +49,18 @@ export function TrackerHealthBanner() {
     })
   }, [])
 
+  // 一键清除：把当前所有未关闭的告警（含“还有 N 条”里折叠的）都按“这一次故障”记下，
+  // 下次这些站出现新的故障（起始时刻变了）仍会重新出现
+  const dismissAll = useCallback(() => {
+    setDismissed((prev) => {
+      const next = new Set(prev)
+      for (const h of visible) next.add(dismissalKey(h))
+      saveDismissed(next)
+      return next
+    })
+    setExpanded(false)
+  }, [visible])
+
   const idsFor = useCallback((h: TrackerHealth) => affectedIds.get(h.host) ?? [], [affectedIds])
 
   const reannounce = useCallback(
@@ -156,18 +168,32 @@ export function TrackerHealthBanner() {
         )
       })}
 
-      {(hiddenCount > 0 || expanded) && (
+      <div className="flex items-center gap-1">
+        {(hiddenCount > 0 || expanded) && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 h-6 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-white/10"
+          >
+            {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            {expanded
+              ? t('trackerHealth.collapse')
+              : t('trackerHealth.more', { n: hiddenCount })}
+          </button>
+        )}
+        {/* 一条条点 × 太琐碎：一次清空当前全部告警（含折叠起来的），
+            仍按「这一次故障」记账，站点下次再挂还会重新提醒 */}
         <button
           type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="self-start inline-flex items-center gap-1 h-6 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-white/10"
+          onClick={dismissAll}
+          title={t('trackerHealth.dismissAllHint')}
+          aria-label={t('trackerHealth.dismissAllHint')}
+          className="tm-press ml-auto inline-flex items-center gap-1 h-6 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-white/10"
         >
-          {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          {expanded
-            ? t('trackerHealth.collapse')
-            : t('trackerHealth.more', { n: hiddenCount })}
+          <X className="w-3 h-3" />
+          {t('trackerHealth.dismissAll')}
         </button>
-      )}
+      </div>
     </div>
   )
 }
