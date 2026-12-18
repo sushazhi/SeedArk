@@ -62,8 +62,13 @@ jobs:
           AFTER: ${{ github.sha }}
         run: |
           set -e
-          if [ -z "${BEFORE}" ] || [ "${BEFORE}" = "0000000000000000000000000000000000000000" ]; then
-            files=$(git diff-tree --no-commit-id --name-only -r "${AFTER}")
+          if [ -z "${BEFORE}" ] || [ "${BEFORE}" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            # 新建分支或 force-push 后旧提交不可达时，按当前提交相对其父提交筛选。
+            if git rev-parse --verify -q "${AFTER}^" >/dev/null; then
+              files=$(git diff --name-only "${AFTER}^" "${AFTER}")
+            else
+              files=$(git diff-tree --no-commit-id --name-only -r --root "${AFTER}")
+            fi
           else
             files=$(git diff --name-only "${BEFORE}" "${AFTER}")
           fi
