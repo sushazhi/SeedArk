@@ -1,0 +1,34 @@
+package api
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/sushazhi/seedark/backend/internal/models"
+)
+func benchmarkTorrentModels(n int) []*models.Torrent {
+	out:=make([]*models.Torrent,n)
+	for i:=range out { out[i]=&models.Torrent{ID:int64(i+1),Name:fmt.Sprintf("benchmark torrent %06d",i),TotalSize:int64(i+1)*1024*1024} }
+	return out
+}
+func BenchmarkMarshalTorrentBodies(b *testing.B) {
+	for _,n:=range []int{10000,50000} {
+		b.Run(fmt.Sprintf("unchanged/%d",n),func(b *testing.B){
+			models:=benchmarkTorrentModels(n)
+			_,byID,prev,err:=marshalTorrentBodies(models,nil,nil); if err!=nil { b.Fatal(err) }
+			b.ReportAllocs(); b.ResetTimer()
+			for i:=0;i<b.N;i++ { _,byID,prev,err=marshalTorrentBodies(models,byID,prev); if err!=nil { b.Fatal(err) } }
+		})
+		b.Run(fmt.Sprintf("one-percent-changed/%d",n),func(b *testing.B){
+			models:=benchmarkTorrentModels(n)
+			_,byID,prev,err:=marshalTorrentBodies(models,nil,nil); if err!=nil { b.Fatal(err) }
+			b.ReportAllocs(); b.ResetTimer()
+			for i:=0;i<b.N;i++ {
+				next:=append([]*models.Torrent(nil),models...)
+				for j:=0;j<n/100;j++ { old:=next[j]; next[j]=&models.Torrent{ID:old.ID,Name:old.Name+" updated",TotalSize:old.TotalSize} }
+				_,byID,prev,err=marshalTorrentBodies(next,byID,prev); if err!=nil { b.Fatal(err) }
+				models=next
+			}
+		})
+	}
+}

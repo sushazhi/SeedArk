@@ -1,0 +1,104 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+type headerFlags []string
+func (h *headerFlags) String() string { return strings.Join(*h, ",") }
+func (h *headerFlags) Set(v string) error { *h = append(*h, v); return nil }
+
+type result struct {
+	latencies []time.Duration
+	requests uint64
+	errors uint64
+	messages uint64
+	mu sync.Mutex
+}
+func (r *result) addLatency(d time.Duration) { r.mu.Lock(); r.latencies=append(r.latencies,d); r.mu.Unlock() }
+func percentile(values []time.Duration, p float64) time.Duration {
+	if len(values)==0 { return 0 }
+	i:=int(float64(len(values)-1)*p+0.5)
+	if i<0 { i=0 }; if i>=len(values) { i=len(values)-1 }
+	return values[i]
+}
+func main() {
+	mode:=flag.String("mode","http","压测模式：http 或 ws")
+	target:=flag.String("url","","目标 URL（必填）")
+	concurrency:=flag.Int("concurrency",50,"并发 worker 数")
+	duration:=flag.Duration("duration",30*time.Second,"压测持续时间")
+	timeout:=flag.Duration("timeout",10*time.Second,"单次请求超时")
+	method:=flag.String("method",http.MethodGet,"HTTP 请求方法")
+	body:=flag.String("body","","HTTP 请求体")
+	var headers headerFlags
+	flag.Var(&headers,"header","请求头，格式 Name: value，可重复")
+	flag.Parse()
+	if *target=="" || *concurrency<1 || *duration<=0 || *timeout<=0 || (*mode!="http" && *mode!="ws") {
+		flag.Usage(); os.Exit(2)
+	}
+	ctx,cancel:=context.WithTimeout(context.Background(),*duration)
+	defer cancel()
+	out:=&result{}
+	start:=time.Now()
+	var wg sync.WaitGroup
+	client:=&http.Client{Timeout:*timeout,Transport:&http.Transport{MaxIdleConns:*concurrency*2,MaxIdleConnsPerHost:*concurrency,IdleConnTimeout:90*time.Second}}
+	for i:=0;i<*concurrency;i++ {
+		wg.Add(1)
+		go func(){
+			defer wg.Done()
+			if *mode=="http" { runHTTP(ctx,client,*target,*method,*body,headers,out) } else { runWS(ctx,*target,headers,*timeout,out) }
+		}()
+	}
+	wg.Wait()
+	elapsed:=time.Since(start)
+	out.mu.Lock(); latencies:=append([]time.Duration(nil),out.latencies...); out.mu.Unlock()
+	sort.Slice(latencies,func(i,j int)bool{return latencies[i]<latencies[j]})
+	requests,errors:=atomic.LoadUint64(&out.requests),atomic.LoadUint64(&out.errors)
+	fmt.Printf("mode=%s duration=%s concurrency=%d\n",*mode,elapsed.Round(time.Millisecond),*concurrency)
+	fmt.Printf("operations=%d errors=%d throughput=%.2f ops/s messages=%d\n",requests,errors,float64(requests)/elapsed.Seconds(),atomic.LoadUint64(&out.messages))
+	fmt.Printf("latency p50=%s p90=%s p95=%s p99=%s max=%s samples=%d\n",percentile(latencies,.50),percentile(latencies,.90),percentile(latencies,.95),percentile(latencies,.99),percentile(latencies,1),len(latencies))
+	if errors>0 { os.Exit(1) }
+}
+func applyHeaders(req *http.Request, headers []string) {
+	for _,h:=range headers { if k,v,ok:=strings.Cut(h,":"); ok { req.Header.Set(strings.TrimSpace(k),strings.TrimSpace(v)) } }
+}
+func runHTTP(ctx context.Context,client *http.Client,target,method,body string,headers []string,out *result) {
+	for ctx.Err()==nil {
+		start:=time.Now()
+		req,err:=http.NewRequestWithContext(ctx,method,target,strings.NewReader(body))
+		if err!=nil { atomic.AddUint64(&out.errors,1); return }
+		applyHeaders(req,headers)
+		resp,err:=client.Do(req)
+		if err!=nil { if ctx.Err()==nil { atomic.AddUint64(&out.errors,1) }; continue }
+		_,copyErr:=io.Copy(io.Discard,resp.Body); _=resp.Body.Close()
+		out.addLatency(time.Since(start)); atomic.AddUint64(&out.requests,1)
+		if copyErr!=nil || resp.StatusCode<200 || resp.StatusCode>=400 { atomic.AddUint64(&out.errors,1) }
+	}
+}
+func runWS(ctx context.Context,target string,headers []string,timeout time.Duration,out *result) {
+	h:=http.Header{}
+	for _,v:=range headers { if k,val,ok:=strings.Cut(v,":"); ok { h.Set(strings.TrimSpace(k),strings.TrimSpace(val)) } }
+	d:=websocket.Dialer{HandshakeTimeout:timeout}
+	conn,_,err:=d.DialContext(ctx,target,h)
+	if err!=nil { atomic.AddUint64(&out.errors,1); return }
+	defer conn.Close()
+	if deadline,ok:=ctx.Deadline(); ok { _=conn.SetReadDeadline(deadline) }
+	for {
+		start:=time.Now()
+		_,_,err:=conn.ReadMessage()
+		if err!=nil { if ctx.Err()==nil { atomic.AddUint64(&out.errors,1) }; return }
+		out.addLatency(time.Since(start)); atomic.AddUint64(&out.messages,1); atomic.AddUint64(&out.requests,1)
+	}
+}
