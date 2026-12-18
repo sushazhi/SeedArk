@@ -11,6 +11,7 @@ PERF_BIN="${PERF_BIN:-./optimized/seedark-perf}"
 MOCK_BIN="${MOCK_BIN:-./optimized/seedark-trmock}"
 
 active_pids=()
+load_failures=0
 cleanup() {
   for pid in "${active_pids[@]:-}"; do
     kill "$pid" 2>/dev/null || true
@@ -133,12 +134,16 @@ run_version() {
   active_pids+=("$sampler_pid")
 
   echo "=== $label HTTP SERVICE LOAD ===" | tee -a "$REPORT"
-  "$PERF_BIN" -mode http -url "http://127.0.0.1:$app_port/api/torrents" \
-    -concurrency "$CONCURRENCY" -duration "$DURATION" | tee -a "$REPORT"
+  if ! "$PERF_BIN" -mode http -url "http://127.0.0.1:$app_port/api/torrents" \
+    -concurrency "$CONCURRENCY" -duration "$DURATION" | tee -a "$REPORT"; then
+    load_failures=$((load_failures + 1))
+  fi
 
   echo "=== $label WEBSOCKET SERVICE LOAD ===" | tee -a "$REPORT"
-  "$PERF_BIN" -mode ws -url "ws://127.0.0.1:$app_port/ws" \
-    -concurrency "$CONCURRENCY" -duration "$DURATION" | tee -a "$REPORT"
+  if ! "$PERF_BIN" -mode ws -url "ws://127.0.0.1:$app_port/ws" \
+    -concurrency "$CONCURRENCY" -duration "$DURATION" | tee -a "$REPORT"; then
+    load_failures=$((load_failures + 1))
+  fi
 
   kill "$sampler_pid" 2>/dev/null || true
   wait "$sampler_pid" 2>/dev/null || true
@@ -164,3 +169,7 @@ grep -q '^=== baseline WEBSOCKET SERVICE LOAD ===$' "$REPORT"
 grep -q '^=== optimized WEBSOCKET SERVICE LOAD ===$' "$REPORT"
 grep -q '^resource version=baseline ' "$REPORT"
 grep -q '^resource version=optimized ' "$REPORT"
+if (( load_failures > 0 )); then
+  echo "load_test_failures=$load_failures" | tee -a "$REPORT"
+  exit 1
+fi
