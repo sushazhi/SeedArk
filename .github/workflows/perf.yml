@@ -1,0 +1,287 @@
+name: Performance comparison
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: Baseline Git ref
+        required: true
+        default: master
+      head_ref:
+        description: Optimized Git ref
+        required: true
+        default: refactor/full-project-hardening
+      count:
+        description: Go benchmark repetitions
+        required: true
+        default: "5"
+      benchtime:
+        description: Duration per Go benchmark
+        required: true
+        default: "2s"
+      load_duration:
+        description: Duration for each local HTTP and WebSocket load test
+        required: true
+        default: "60s"
+      load_concurrency:
+        description: Concurrent clients per service
+        required: true
+        default: "25"
+      seed_count:
+        description: Synthetic Transmission torrents per mock service
+        required: true
+        default: "5000"
+      baseline_http_url:
+        description: Optional external baseline HTTP URL
+        required: false
+        default: ""
+      optimized_http_url:
+        description: Optional external optimized HTTP URL
+        required: false
+        default: ""
+      baseline_ws_url:
+        description: Optional external baseline WebSocket URL
+        required: false
+        default: ""
+      optimized_ws_url:
+        description: Optional external optimized WebSocket URL
+        required: false
+        default: ""
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/perf.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-comparison
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Compare baseline and optimized versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BASE_REF: ${{ inputs.base_ref || 'master' }}
+      HEAD_REF: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
+      BENCH_COUNT: ${{ inputs.count || '5' }}
+      BENCH_TIME: ${{ inputs.benchtime || '2s' }}
+      LOAD_DURATION: ${{ inputs.load_duration || '60s' }}
+      LOAD_CONCURRENCY: ${{ inputs.load_concurrency || '25' }}
+      PERF_SEED_COUNT: ${{ inputs.seed_count || '5000' }}
+      BASELINE_HTTP_URL: ${{ inputs.baseline_http_url || '' }}
+      OPTIMIZED_HTTP_URL: ${{ inputs.optimized_http_url || '' }}
+      BASELINE_WS_URL: ${{ inputs.baseline_ws_url || '' }}
+      OPTIMIZED_WS_URL: ${{ inputs.optimized_ws_url || '' }}
+    steps:
+      - name: Checkout baseline
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base_ref || 'master' }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: Checkout optimized version
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
+          path: optimized
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: optimized/backend/go.mod
+          cache-dependency-path: optimized/backend/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Prepare shared frontend benchmark harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f optimized/frontend/scripts/benchmark-filter.mjs
+          mkdir -p baseline/frontend/scripts
+          cp optimized/frontend/scripts/benchmark-filter.mjs baseline/frontend/scripts/benchmark-filter.mjs
+          {
+            echo "SeedArk performance comparison"
+            echo "baseline_ref=$BASE_REF"
+            echo "baseline_sha=$(git -C baseline rev-parse HEAD)"
+            echo "optimized_ref=$HEAD_REF"
+            echo "optimized_sha=$(git -C optimized rev-parse HEAD)"
+            echo "runner=$(uname -a)"
+            echo "go=$(go version)"
+            echo "node=$(node --version)"
+            echo "pnpm=$(pnpm --version)"
+            echo "local_service_load=Transmission mock"
+            echo "websocket_polling=fresh snapshots; REST reuses shared TTL cache"
+            echo "load_duration=$LOAD_DURATION"
+            echo "load_concurrency=$LOAD_CONCURRENCY"
+            echo "mock_seed_count=$PERF_SEED_COUNT"
+            echo
+            echo "NOTE: Frontend results compare both refs with one harness. Go PT history, WebSocket serialization, aggregate refresh and qBittorrent refresh each compare a test-only pre-optimization baseline with the optimized implementation."
+            echo
+          } | tee performance.txt
+
+      - name: Install baseline frontend dependencies
+        working-directory: baseline/frontend
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+
+      - name: Run baseline frontend benchmark
+        working-directory: baseline/frontend
+        run: |
+          set -euo pipefail
+          echo "=== BASELINE FRONTEND ===" | tee -a ../../performance.txt
+          pnpm exec node scripts/benchmark-filter.mjs | tee -a ../../performance.txt
+          grep -q '^frontend-filter ' ../../performance.txt
+
+      - name: Install optimized frontend dependencies
+        working-directory: optimized/frontend
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+
+      - name: Run optimized frontend benchmark
+        working-directory: optimized/frontend
+        run: |
+          set -euo pipefail
+          echo "=== OPTIMIZED FRONTEND ===" | tee -a ../../performance.txt
+          pnpm exec node scripts/benchmark-filter.mjs | tee -a ../../performance.txt
+          grep -q '^frontend-filter ' ../../performance.txt
+
+      - name: Run comparative Go microbenchmarks
+        working-directory: optimized/backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== GO MICROBENCHMARKS ===" | tee -a ../../performance.txt
+          go test ./internal/pt ./internal/api ./internal/rpc ./internal/qbittorrent \
+            -run '^$' \
+            -bench 'Benchmark(MeasuredBonusBySite|MarshalTorrentBodies|AggregateRefresh|TorrentListRefresh)/' \
+            -benchmem -benchtime="$BENCH_TIME" -count="$BENCH_COUNT" | tee -a ../../performance.txt
+          grep -q '^Benchmark' ../../performance.txt
+          for benchmark in BenchmarkMeasuredBonusBySite BenchmarkMarshalTorrentBodies BenchmarkAggregateRefresh BenchmarkTorrentListRefresh; do
+            grep -q "^$benchmark/.*baseline-" ../../performance.txt
+            grep -q "^$benchmark/.*optimized-" ../../performance.txt
+          done
+
+      - name: Build local service load-test helpers
+        working-directory: optimized/backend
+        run: |
+          set -euo pipefail
+          go build -o ../seedark-perf ./cmd/perf
+          go build -o ../seedark-trmock ./cmd/trmock
+
+      - name: Build and load-test both SeedArk versions
+        env:
+          PERF_LOAD_DURATION: ${{ inputs.load_duration || '60s' }}
+          PERF_LOAD_CONCURRENCY: ${{ inputs.load_concurrency || '25' }}
+          PERF_SEED_COUNT: ${{ inputs.seed_count || '5000' }}
+        run: |
+          set -euo pipefail
+          bash optimized/scripts/perf/run-service-load.sh baseline optimized performance.txt
+
+      - name: Load test external baseline HTTP endpoint
+        if: env.BASELINE_HTTP_URL != ''
+        env:
+          PERF_HEADERS: ${{ secrets.PERF_BASELINE_HEADERS }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r header; do
+            [[ -z "$header" ]] || args+=(--header "$header")
+          done <<< "$PERF_HEADERS"
+          echo "=== EXTERNAL BASELINE HTTP LOAD ===" | tee -a performance.txt
+          ./optimized/seedark-perf -mode http -url "$BASELINE_HTTP_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
+
+      - name: Load test external optimized HTTP endpoint
+        if: env.OPTIMIZED_HTTP_URL != ''
+        env:
+          PERF_HEADERS: ${{ secrets.PERF_OPTIMIZED_HEADERS }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r header; do
+            [[ -z "$header" ]] || args+=(--header "$header")
+          done <<< "$PERF_HEADERS"
+          echo "=== EXTERNAL OPTIMIZED HTTP LOAD ===" | tee -a performance.txt
+          ./optimized/seedark-perf -mode http -url "$OPTIMIZED_HTTP_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
+
+      - name: Load test external baseline WebSocket endpoint
+        if: env.BASELINE_WS_URL != ''
+        env:
+          PERF_HEADERS: ${{ secrets.PERF_BASELINE_HEADERS }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r header; do
+            [[ -z "$header" ]] || args+=(--header "$header")
+          done <<< "$PERF_HEADERS"
+          echo "=== EXTERNAL BASELINE WEBSOCKET LOAD ===" | tee -a performance.txt
+          ./optimized/seedark-perf -mode ws -url "$BASELINE_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
+
+      - name: Load test external optimized WebSocket endpoint
+        if: env.OPTIMIZED_WS_URL != ''
+        env:
+          PERF_HEADERS: ${{ secrets.PERF_OPTIMIZED_HEADERS }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r header; do
+            [[ -z "$header" ]] || args+=(--header "$header")
+          done <<< "$PERF_HEADERS"
+          echo "=== EXTERNAL OPTIMIZED WEBSOCKET LOAD ===" | tee -a performance.txt
+          ./optimized/seedark-perf -mode ws -url "$OPTIMIZED_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
+
+      - name: Validate report
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s performance.txt
+          grep -q '^=== BASELINE FRONTEND ===$' performance.txt
+          grep -q '^=== OPTIMIZED FRONTEND ===$' performance.txt
+          grep -q '^frontend-filter ' performance.txt
+          grep -q '^Benchmark' performance.txt
+          for benchmark in BenchmarkMeasuredBonusBySite BenchmarkMarshalTorrentBodies BenchmarkAggregateRefresh BenchmarkTorrentListRefresh; do
+            grep -q "^$benchmark/.*baseline-" performance.txt
+            grep -q "^$benchmark/.*optimized-" performance.txt
+          done
+          grep -q '^=== baseline HTTP SERVICE LOAD ===$' performance.txt
+          grep -q '^=== optimized HTTP SERVICE LOAD ===$' performance.txt
+          grep -q '^=== baseline WEBSOCKET SERVICE LOAD ===$' performance.txt
+          grep -q '^=== optimized WEBSOCKET SERVICE LOAD ===$' performance.txt
+          grep -q '^resource version=baseline ' performance.txt
+          grep -q '^resource version=optimized ' performance.txt
+          grep -q '^http_statuses=200:' performance.txt
+          grep -q '^connect_latency ' performance.txt
+          grep -q '^message_interval ' performance.txt
+          if [[ -n "$BASELINE_HTTP_URL" && -z "$OPTIMIZED_HTTP_URL" ]] || [[ -z "$BASELINE_HTTP_URL" && -n "$OPTIMIZED_HTTP_URL" ]]; then
+            echo "Both external HTTP URLs must be provided together." >&2
+            exit 1
+          fi
+          if [[ -n "$BASELINE_WS_URL" && -z "$OPTIMIZED_WS_URL" ]] || [[ -z "$BASELINE_WS_URL" && -n "$OPTIMIZED_WS_URL" ]]; then
+            echo "Both external WebSocket URLs must be provided together." >&2
+            exit 1
+          fi
+          echo "Validated report:"
+          cat performance.txt
+
+      - name: Upload comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedark-performance-comparison-${{ github.run_id }}
+          path: performance.txt
+          if-no-files-found: error
+          retention-days: 30
