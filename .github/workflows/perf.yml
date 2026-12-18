@@ -234,6 +234,7 @@ jobs:
           ./optimized/seedark-perf -mode ws -url "$OPTIMIZED_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
 
       - name: Validate report
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -260,6 +261,7 @@ jobs:
           cat performance.txt
 
       - name: Upload comparison report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: seedark-performance-comparison-${{ github.run_id }}
