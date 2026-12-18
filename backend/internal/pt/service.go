@@ -645,8 +645,9 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 	sort.SliceStable(o.Upcoming, func(i, j int) bool { return o.Upcoming[i].Date < o.Upcoming[j].Date })
 
 	o.VaultCount, o.VaultBytes = s.local.vaultStats()
-	m, err := s.Matrix(ctx)
-	if err == nil && m != nil {
+	// refs 已由 buildRefs 计算，直接复用纯计算结果，避免再次读取下载器并重建台账。
+	m := matrixOf(refs)
+	if m != nil {
 		o.GroupCount = m.Summary.Groups
 		o.ReclaimableBytes = m.Summary.ReclaimableBytes
 		o.SharedGroups = m.Summary.SharedGroups

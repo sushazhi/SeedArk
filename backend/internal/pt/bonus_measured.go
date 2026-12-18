@@ -196,11 +196,23 @@ func monotoneBase(uniq []SiteSnapshot, key func(SiteSnapshot) int64) SiteSnapsho
 // 没命中时两边就是两套命名。实测值必须能按「规则名 / 归一化主机名 / 数据源给的域名」
 // 都查得到，否则站点分布那一行永远显示「—」。
 func (s *Service) measuredBonusBySite(profiles []state.SiteProfile) map[string]measuredBonus {
-	history := s.snaps.all() // 按时间倒序
-	latest := s.snaps.latest()
+	return measuredBonusBySiteFromHistory(s.snaps.all(), s.snaps.latest(), profiles)
+}
+
+// measuredBonusBySiteFromHistory 先按站点分组历史，再逐站计算，避免每个站点都扫描全量历史。
+func measuredBonusBySiteFromHistory(history []SiteSnapshot, latest map[string]SiteSnapshot, profiles []state.SiteProfile) map[string]measuredBonus {
+	historyBySite := make(map[string][]SiteSnapshot, len(latest))
+	for _, snap := range history {
+		if snap.Bonus <= 0 {
+			continue
+		}
+		if _, exists := latest[snap.Site]; exists {
+			historyBySite[snap.Site] = append(historyBySite[snap.Site], snap)
+		}
+	}
 	out := make(map[string]measuredBonus, len(latest))
 	for site, snap := range latest {
-		m := measuredBonusOfSite(history, site)
+		m := measuredBonusOfSite(historyBySite[site], site)
 		out[site] = m
 		// 规范名（有规则就是规则名，否则是归一化主机名）
 		if canon := state.ResolveSiteName(profiles, site); canon != "" && canon != site {

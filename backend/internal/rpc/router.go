@@ -218,7 +218,7 @@ func (m *Manager) GetTorrents(ctx context.Context) ([]*models.Torrent, error) {
 	if len(list) > 0 && time.Since(at) < aggListTTL {
 		return list, nil
 	}
-	fresh, fetchedVersion, err := m.aggregateTorrentsVersion(ctx)
+	fresh, fetchedVersion, err := m.aggregateTorrentsWithFetch(ctx, version, m.aggregateTorrentsVersion)
 	if err != nil {
 		return fresh, err
 	}
@@ -259,6 +259,64 @@ func (m *Manager) GetTorrentsFresh(ctx context.Context) ([]*models.Torrent, erro
 	}
 	m.aggList, m.aggAt = fresh, time.Now()
 	return fresh, nil
+}
+
+// aggregateTorrentsWithFetch 合并同一拓扑版本下的并发聚合刷新；调用方可独立取消等待。
+func (m *Manager) aggregateTorrentsWithFetch(
+	ctx context.Context,
+	version uint64,
+	fetch func(context.Context) ([]*models.Torrent, uint64, error),
+) ([]*models.Torrent, uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, version, err
+	}
+	m.mu.Lock()
+	if m.targetVersion != version {
+		m.mu.Unlock()
+		return nil, version, ErrTargetsChanged
+	}
+	flight := m.aggFlight
+	start := flight == nil || flight.version != version
+	if start {
+		flight = &aggregateListFlight{done: make(chan struct{}), version: version}
+		m.aggFlight = flight
+	} else {
+		flight.waiters++
+	}
+	m.mu.Unlock()
+
+	if start {
+		go func() {
+			requestCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			list, fetchedVersion, err := fetch(requestCtx)
+			cancel()
+			m.mu.Lock()
+			flight.list = list
+			flight.fetchedVersion = fetchedVersion
+			flight.err = err
+			if m.aggFlight == flight {
+				m.aggFlight = nil
+			}
+			close(flight.done)
+			m.mu.Unlock()
+		}()
+	}
+	select {
+	case <-ctx.Done():
+		if !start {
+			m.mu.Lock()
+			flight.waiters--
+			m.mu.Unlock()
+		}
+		return nil, version, ctx.Err()
+	case <-flight.done:
+		if !start {
+			m.mu.Lock()
+			flight.waiters--
+			m.mu.Unlock()
+		}
+		return flight.list, flight.fetchedVersion, flight.err
+	}
 }
 
 // tagSingle 给「非聚合（单服务器）」列表补上归属字段。

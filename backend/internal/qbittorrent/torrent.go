@@ -174,26 +174,85 @@ func (c *Client) GetTorrentsFresh(ctx context.Context) ([]*models.Torrent, error
 const listCacheTTL = 6 * time.Second
 
 func (c *Client) getTorrents(ctx context.Context, force bool) ([]*models.Torrent, error) {
+	return c.getTorrentsWithFetch(ctx, force, c.fetchTorrentList)
+}
+
+// getTorrentsWithFetch 合并重叠刷新；Fresh 遇到普通刷新时排队执行，避免返回写操作前的列表。
+func (c *Client) getTorrentsWithFetch(ctx context.Context, force bool, fetch func(context.Context) ([]*models.Torrent, error)) ([]*models.Torrent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	c.listMu.Lock()
 	if !force && c.listCache != nil && time.Since(c.listCached) < listCacheTTL {
 		out := c.listCache
 		c.listMu.Unlock()
 		return out, nil
 	}
+	if flight := c.listFlight; flight != nil {
+		target := flight
+		if force && !flight.force {
+			if flight.next == nil {
+				flight.next = &torrentListFlight{done: make(chan struct{}), fetch: fetch, force: true}
+			}
+			target = flight.next
+		}
+		target.waiters++
+		c.listMu.Unlock()
+		select {
+		case <-ctx.Done():
+			c.listMu.Lock()
+			target.waiters--
+			c.listMu.Unlock()
+			return nil, ctx.Err()
+		case <-target.done:
+			c.listMu.Lock()
+			target.waiters--
+			c.listMu.Unlock()
+			return target.list, target.err
+		}
+	}
+	flight := &torrentListFlight{done: make(chan struct{}), fetch: fetch, force: force}
+	c.listFlight = flight
 	c.listMu.Unlock()
+	c.runTorrentListFlight(flight)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-flight.done:
+		return flight.list, flight.err
+	}
+}
 
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
+// runTorrentListFlight 将共享 RPC 与调用方生命周期解耦，并在普通刷新后执行排队的 Fresh。
+func (c *Client) runTorrentListFlight(flight *torrentListFlight) {
+	go func() {
+		requestCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		list, err := flight.fetch(requestCtx)
+		cancel()
+		c.listMu.Lock()
+		flight.list, flight.err = list, err
+		if err == nil {
+			c.listCache = list
+			c.listCached = time.Now()
+		}
+		next := flight.next
+		if c.listFlight == flight {
+			c.listFlight = next
+		}
+		close(flight.done)
+		c.listMu.Unlock()
+		if next != nil {
+			c.runTorrentListFlight(next)
+		}
+	}()
+}
+
+func (c *Client) fetchTorrentList(ctx context.Context) ([]*models.Torrent, error) {
 	var raw []torrentInfo
 	if err := c.get(ctx, "torrents/info", nil, &raw); err != nil {
 		return nil, err
 	}
-	out := c.mapTorrents(raw)
-	c.listMu.Lock()
-	c.listCache = out
-	c.listCached = time.Now()
-	c.listMu.Unlock()
-	return out, nil
+	return c.mapTorrents(raw), nil
 }
 
 // GetTorrentDetail 获取单个种子详情（文件 / Peers / Tracker / 块位图）

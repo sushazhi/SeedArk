@@ -33,6 +33,17 @@ import (
 	"github.com/sushazhi/seedark/backend/internal/models"
 )
 
+// torrentListFlight 合并同一 qBittorrent 客户端上重叠的列表刷新。
+type torrentListFlight struct {
+	done chan struct{}
+	list []*models.Torrent
+	err error
+	fetch func(context.Context) ([]*models.Torrent, error)
+	force bool
+	waiters int
+	next *torrentListFlight
+}
+
 // Client qBittorrent Web API 客户端
 type Client struct {
 	base   string // 规范化后的根地址（不含 /api/v2）
@@ -54,6 +65,7 @@ type Client struct {
 	listMu     sync.Mutex
 	listCache  []*models.Torrent
 	listCached time.Time
+	listFlight *torrentListFlight
 
 	// 累计流量缓存（只有 /sync/maindata 提供，代价较高）
 	alltimeMu sync.RWMutex

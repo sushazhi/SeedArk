@@ -203,19 +203,20 @@ export const useAppStore = create<AppState>()(
       },
       // 增量推送合并：仅更新变化的种子，未变化的保持引用不变（利于 memo 跳过重渲染）
       applyTorrentDiff: ({ added, updated, removed }) => {
+        if (added.length === 0 && updated.length === 0 && removed.length === 0) return
         set((state) => {
           const map = new Map(state.torrents.map((t) => [t.id, t]))
           for (const id of removed) map.delete(id)
           for (const t of added) map.set(t.id, t)
           for (const t of updated) map.set(t.id, t)
           const torrents = Array.from(map.values())
-          // 被删除的种子同时从选区移除（removed 的 id 已不在表中）
-          const selectedIds = pruneSelection(state.selectedIds, torrents)
+          // 没有删除项时选区必然仍有效，跳过整表选区清理。
+          const selectedIds = removed.length > 0 ? pruneSelection(state.selectedIds, torrents) : state.selectedIds
           return selectedIds === state.selectedIds ? { torrents } : { torrents, selectedIds }
         })
-        // 聚合视图主要走增量推送，这里同样要能触发列自动开启
-        const changed = [...added, ...updated]
-        if (changed.some((t) => t.serverIndex != null)) get().ensureServerColumn()
+        if (added.some((t) => t.serverIndex != null) || updated.some((t) => t.serverIndex != null)) {
+          get().ensureServerColumn()
+        }
       },
       toggleSelect: (id) =>
         set((state) => ({

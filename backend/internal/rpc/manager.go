@@ -60,6 +60,16 @@ type member struct {
 	backend driver.Backend
 }
 
+// aggregateListFlight 合并同一下载器拓扑下重叠的聚合列表刷新。
+type aggregateListFlight struct {
+	done chan struct{}
+	list []*models.Torrent
+	fetchedVersion uint64
+	err error
+	version uint64
+	waiters int
+}
+
 // Manager 管理下载器后端实例，支持运行期热更新连接配置与多服务器聚合。
 type Manager struct {
 	mu       sync.RWMutex
@@ -70,8 +80,9 @@ type Manager struct {
 	lastErr  map[int]string
 	lastSeen map[int]time.Time
 	// 聚合列表缓存（见 router.go 的 GetTorrents）
-	aggList []*models.Torrent
-	aggAt   time.Time
+	aggList   []*models.Torrent
+	aggAt     time.Time
+	aggFlight *aggregateListFlight
 	targetVersion uint64 // 每次服务器拓扑/活动连接重建时递增，用于拒绝旧请求结果
 }
 
