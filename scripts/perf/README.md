@@ -52,4 +52,6 @@ GitHub Actions → Performance benchmarks → Run workflow 可运行 Go 与前�
 
 优化前后必须使用同一台机器、同一 Go / Node 版本、相同数据规模、并发数和持续时间。建议保存两次输出并比较 ns/op、B/op、allocs/op、吞吐量和延迟分位数。不要把不同机器或不同负载的结果直接换算成性能提升百分比。
 
-在线压测只建议指向隔离的测试实例；不要对生产环境执行高并发压测。当前在线压测工具只发起用户指定的 HTTP 请求或建立 WebSocket 连接，不会主动调用下载器写操作。
+master 上的 Performance comparison 工作流也支持可选黑盒压测：手动运行时填写 baseline / optimized 的 HTTP URL、WebSocket URL、并发数和持续时间。需要鉴权时，在仓库 Actions Secrets 中配置 `PERF_BASELINE_HEADERS` 与 `PERF_OPTIMIZED_HEADERS`，每行一个完整请求头（例如 `Authorization: Bearer ...`）；不要把令牌填入 workflow inputs。HTTP 与 WebSocket 分别比较吞吐量、错误数和延迟分位数。
+
+黑盒压测只能测到服务端对外响应，不能从 GitHub Runner 可靠测量远端服务的 CPU / 内存；这两项需要在两台服务所在主机同步采集，或在同一主机隔离容器后测量。在线压测只建议指向隔离的测试实例；不要对生产环境执行高并发压测。当前工具只发起用户指定的 HTTP 请求或建立 WebSocket 连接，不会主动调用下载器写操作。
