@@ -63,6 +63,7 @@ jobs:
   compare:
     name: Compare baseline and optimized versions
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       BASE_REF: ${{ inputs.base_ref || 'master' }}
       HEAD_REF: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
