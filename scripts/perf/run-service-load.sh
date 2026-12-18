@@ -86,6 +86,7 @@ run_version() {
   local data_dir="$PWD/.perf-data-$label"
   local log_file="$PWD/.perf-$label.log"
   local sample_file="$PWD/.perf-$label-resources.txt"
+  local version_failures=0
 
   rm -rf "$data_dir"
   mkdir -p "$data_dir"
@@ -137,17 +138,25 @@ run_version() {
   if ! "$PERF_BIN" -mode http -url "http://127.0.0.1:$app_port/api/torrents" \
     -concurrency "$CONCURRENCY" -duration "$DURATION" | tee -a "$REPORT"; then
     load_failures=$((load_failures + 1))
+    version_failures=$((version_failures + 1))
   fi
 
   echo "=== $label WEBSOCKET SERVICE LOAD ===" | tee -a "$REPORT"
   if ! "$PERF_BIN" -mode ws -url "ws://127.0.0.1:$app_port/ws" \
     -concurrency "$CONCURRENCY" -duration "$DURATION" | tee -a "$REPORT"; then
     load_failures=$((load_failures + 1))
+    version_failures=$((version_failures + 1))
   fi
 
   kill "$sampler_pid" 2>/dev/null || true
   wait "$sampler_pid" 2>/dev/null || true
   resource_summary "$label" "$sample_file"
+  if (( version_failures > 0 )); then
+    echo "=== $label SERVER LOG (LOAD ERRORS) ===" | tee -a "$REPORT"
+    cat "$log_file" | tee -a "$REPORT"
+    echo "=== $label MOCK LOG (LOAD ERRORS) ===" | tee -a "$REPORT"
+    cat "$PWD/.perf-$label-mock.log" | tee -a "$REPORT"
+  fi
 
   kill "$server_pid" "$mock_pid" 2>/dev/null || true
   wait "$server_pid" "$mock_pid" 2>/dev/null || true
