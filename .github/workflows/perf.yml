@@ -166,9 +166,11 @@ jobs:
           echo "=== GO MICROBENCHMARKS ===" | tee -a ../../performance.txt
           go test ./internal/pt ./internal/api ./internal/rpc ./internal/qbittorrent \
             -run '^$' \
-            -bench 'Benchmark(MeasuredBonusBySite|MarshalTorrentBodies|AggregateRefresh|TorrentListRefresh)$' \
+            -bench 'Benchmark(MeasuredBonusBySite|MarshalTorrentBodies|AggregateRefresh|TorrentListRefresh)/' \
             -benchmem -benchtime="$BENCH_TIME" -count="$BENCH_COUNT" | tee -a ../../performance.txt
           grep -q '^Benchmark' ../../performance.txt
+          grep -q 'baseline-' ../../performance.txt
+          grep -q 'optimized-' ../../performance.txt
 
       - name: Build local service load-test helpers
         working-directory: optimized/backend
@@ -248,6 +250,8 @@ jobs:
           grep -q '^=== OPTIMIZED FRONTEND ===$' performance.txt
           grep -q '^frontend-filter ' performance.txt
           grep -q '^Benchmark' performance.txt
+          grep -q 'baseline-' performance.txt
+          grep -q 'optimized-' performance.txt
           grep -q '^=== baseline HTTP SERVICE LOAD ===$' performance.txt
           grep -q '^=== optimized HTTP SERVICE LOAD ===$' performance.txt
           grep -q '^=== baseline WEBSOCKET SERVICE LOAD ===$' performance.txt
