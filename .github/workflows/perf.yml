@@ -263,6 +263,9 @@ jobs:
           grep -q '^=== optimized WEBSOCKET SERVICE LOAD ===$' performance.txt
           grep -q '^resource version=baseline ' performance.txt
           grep -q '^resource version=optimized ' performance.txt
+          grep -q '^http_statuses=200:' performance.txt
+          grep -q '^connect_latency ' performance.txt
+          grep -q '^message_interval ' performance.txt
           if [[ -n "$BASELINE_HTTP_URL" && -z "$OPTIMIZED_HTTP_URL" ]] || [[ -z "$BASELINE_HTTP_URL" && -n "$OPTIMIZED_HTTP_URL" ]]; then
             echo "Both external HTTP URLs must be provided together." >&2
             exit 1
