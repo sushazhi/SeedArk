@@ -25,9 +25,16 @@ type result struct {
 	requests uint64
 	errors uint64
 	messages uint64
+	statusCodes map[int]uint64
 	mu sync.Mutex
 }
 func (r *result) addLatency(d time.Duration) { r.mu.Lock(); r.latencies=append(r.latencies,d); r.mu.Unlock() }
+func (r *result) addStatus(code int) {
+	r.mu.Lock()
+	if r.statusCodes == nil { r.statusCodes = make(map[int]uint64) }
+	r.statusCodes[code]++
+	r.mu.Unlock()
+}
 func percentile(values []time.Duration, p float64) time.Duration {
 	if len(values)==0 { return 0 }
 	i:=int(float64(len(values)-1)*p+0.5)
@@ -50,7 +57,7 @@ func main() {
 	}
 	ctx,cancel:=context.WithTimeout(context.Background(),*duration)
 	defer cancel()
-	out:=&result{}
+	out:=&result{statusCodes: make(map[int]uint64)}
 	start:=time.Now()
 	var wg sync.WaitGroup
 	client:=&http.Client{Timeout:*timeout,Transport:&http.Transport{MaxIdleConns:*concurrency*2,MaxIdleConnsPerHost:*concurrency,IdleConnTimeout:90*time.Second}}
@@ -63,12 +70,24 @@ func main() {
 	}
 	wg.Wait()
 	elapsed:=time.Since(start)
-	out.mu.Lock(); latencies:=append([]time.Duration(nil),out.latencies...); out.mu.Unlock()
+	out.mu.Lock()
+	latencies:=append([]time.Duration(nil),out.latencies...)
+	codes:=make([]int,0,len(out.statusCodes))
+	for code:=range out.statusCodes { codes=append(codes,code) }
+	sort.Ints(codes)
+	statusCounts:=make(map[int]uint64,len(out.statusCodes))
+	for code,count:=range out.statusCodes { statusCounts[code]=count }
+	out.mu.Unlock()
 	sort.Slice(latencies,func(i,j int)bool{return latencies[i]<latencies[j]})
 	requests,errors:=atomic.LoadUint64(&out.requests),atomic.LoadUint64(&out.errors)
 	fmt.Printf("mode=%s duration=%s concurrency=%d\n",*mode,elapsed.Round(time.Millisecond),*concurrency)
 	fmt.Printf("operations=%d errors=%d throughput=%.2f ops/s messages=%d\n",requests,errors,float64(requests)/elapsed.Seconds(),atomic.LoadUint64(&out.messages))
 	fmt.Printf("latency p50=%s p90=%s p95=%s p99=%s max=%s samples=%d\n",percentile(latencies,.50),percentile(latencies,.90),percentile(latencies,.95),percentile(latencies,.99),percentile(latencies,1),len(latencies))
+	if *mode == "http" {
+		parts := make([]string, 0, len(codes))
+		for _, code := range codes { parts = append(parts, fmt.Sprintf("%d:%d", code, statusCounts[code])) }
+		fmt.Printf("http_statuses=%s\n", strings.Join(parts, ","))
+	}
 	if errors>0 { os.Exit(1) }
 }
 func applyHeaders(req *http.Request, headers []string) {
@@ -82,6 +101,7 @@ func runHTTP(ctx context.Context,client *http.Client,target,method,body string,h
 		applyHeaders(req,headers)
 		resp,err:=client.Do(req)
 		if err!=nil { if ctx.Err()==nil { atomic.AddUint64(&out.errors,1) }; continue }
+		out.addStatus(resp.StatusCode)
 		_,copyErr:=io.Copy(io.Discard,resp.Body); _=resp.Body.Close()
 		out.addLatency(time.Since(start)); atomic.AddUint64(&out.requests,1)
 		if copyErr!=nil || resp.StatusCode<200 || resp.StatusCode>=400 { atomic.AddUint64(&out.errors,1) }
