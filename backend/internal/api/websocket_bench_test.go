@@ -14,20 +14,20 @@ func benchmarkTorrentModels(n int) []*models.Torrent {
 func BenchmarkMarshalTorrentBodies(b *testing.B) {
 	for _,n:=range []int{10000,50000} {
 		b.Run(fmt.Sprintf("unchanged/%d",n),func(b *testing.B){
-			models:=benchmarkTorrentModels(n)
-			_,byID,prev,err:=marshalTorrentBodies(models,nil,nil); if err!=nil { b.Fatal(err) }
+			torrents:=benchmarkTorrentModels(n)
+			_,byID,prev,err:=marshalTorrentBodies(torrents,nil,nil); if err!=nil { b.Fatal(err) }
 			b.ReportAllocs(); b.ResetTimer()
-			for i:=0;i<b.N;i++ { _,byID,prev,err=marshalTorrentBodies(models,byID,prev); if err!=nil { b.Fatal(err) } }
+			for i:=0;i<b.N;i++ { _,byID,prev,err=marshalTorrentBodies(torrents,byID,prev); if err!=nil { b.Fatal(err) } }
 		})
 		b.Run(fmt.Sprintf("one-percent-changed/%d",n),func(b *testing.B){
-			models:=benchmarkTorrentModels(n)
-			_,byID,prev,err:=marshalTorrentBodies(models,nil,nil); if err!=nil { b.Fatal(err) }
+			torrents:=benchmarkTorrentModels(n)
+			_,byID,prev,err:=marshalTorrentBodies(torrents,nil,nil); if err!=nil { b.Fatal(err) }
 			b.ReportAllocs(); b.ResetTimer()
 			for i:=0;i<b.N;i++ {
-				next:=append([]*models.Torrent(nil),models...)
+				next:=append([]*models.Torrent(nil),torrents...)
 				for j:=0;j<n/100;j++ { old:=next[j]; next[j]=&models.Torrent{ID:old.ID,Name:old.Name+" updated",TotalSize:old.TotalSize} }
 				_,byID,prev,err=marshalTorrentBodies(next,byID,prev); if err!=nil { b.Fatal(err) }
-				models=next
+				torrents=next
 			}
 		})
 	}
