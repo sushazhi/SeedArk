@@ -54,4 +54,6 @@ GitHub Actions → Performance benchmarks → Run workflow 可运行 Go 与前�
 
 master 上的 Performance comparison 工作流也支持可选黑盒压测：手动运行时填写 baseline / optimized 的 HTTP URL、WebSocket URL、并发数和持续时间。需要鉴权时，在仓库 Actions Secrets 中配置 `PERF_BASELINE_HEADERS` 与 `PERF_OPTIMIZED_HEADERS`，每行一个完整请求头（例如 `Authorization: Bearer ...`）；不要把令牌填入 workflow inputs。HTTP 与 WebSocket 分别比较吞吐量、错误数和延迟分位数。
 
-黑盒压测只能测到服务端对外响应，不能从 GitHub Runner 可靠测量远端服务的 CPU / 内存；这两项需要在两台服务所在主机同步采集，或在同一主机隔离容器后测量。在线压测只建议指向隔离的测试实例；不要对生产环境执行高并发压测。当前工具只发起用户指定的 HTTP 请求或建立 WebSocket 连接，不会主动调用下载器写操作。
+黑盒压测只能测到服务端对外响应，不能从 GitHub Runner 可靠测量远端服务的 CPU / 内存；这两项需要在两台服务所在主机同步采集，或在同一主机隔离容器后测量。当前 master 的 Performance comparison 工作流会在 GitHub Runner 上分别构建 baseline 与 optimized 两个版本，并使用相同的本地 Transmission mock（默认 1000 个合成种子）启动服务；随后对 `GET /api/torrents` 和 `/ws` 执行相同并发与持续时间的压力测试，同时从 /proc 采集服务进程 CPU 与 RSS。可在 workflow_dispatch 中调整 `seed_count`、`load_concurrency` 和 `load_duration`。这是可重复的服务端黑盒对比，不会连接真实下载器，也不会执行写操作。
+
+工作流另保留可选的远程 HTTP / WebSocket URL 输入，适合对隔离的部署实例复测。远程服务的 CPU / 内存无法从 GitHub Runner 可靠采集，需在服务主机侧另行监控。不要对生产环境执行高并发压测。
