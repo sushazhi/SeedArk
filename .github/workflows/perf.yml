@@ -43,6 +43,10 @@ on:
         description: Black-box load test concurrency
         required: true
         default: "25"
+      seed_count:
+        description: Synthetic Transmission torrents per mock service
+        required: true
+        default: "1000"
   push:
     branches: [master]
     paths:
@@ -66,6 +70,7 @@ jobs:
       BENCH_TIME: ${{ inputs.benchtime || '2s' }}
       LOAD_DURATION: ${{ inputs.load_duration || '30s' }}
       LOAD_CONCURRENCY: ${{ inputs.load_concurrency || '25' }}
+      PERF_SEED_COUNT: ${{ inputs.seed_count || '1000' }}
       BASELINE_HTTP_URL: ${{ inputs.baseline_http_url || '' }}
       OPTIMIZED_HTTP_URL: ${{ inputs.optimized_http_url || '' }}
       BASELINE_WS_URL: ${{ inputs.baseline_ws_url || '' }}
@@ -160,12 +165,21 @@ jobs:
             -benchmem -benchtime="$BENCH_TIME" -count="$BENCH_COUNT" | tee -a ../../performance.txt
           grep -q '^Benchmark' ../../performance.txt
 
-      - name: Build black-box load tester
-        if: env.BASELINE_HTTP_URL != '' || env.OPTIMIZED_HTTP_URL != '' || env.BASELINE_WS_URL != '' || env.OPTIMIZED_WS_URL != ''
+      - name: Build local service load-test helpers
         working-directory: optimized/backend
         run: |
           set -euo pipefail
           go build -o ../seedark-perf ./cmd/perf
+          go build -o ../seedark-trmock ./cmd/trmock
+
+      - name: Build and load-test both SeedArk versions
+        env:
+          PERF_LOAD_DURATION: ${{ inputs.load_duration || '30s' }}
+          PERF_LOAD_CONCURRENCY: ${{ inputs.load_concurrency || '25' }}
+          PERF_SEED_COUNT: ${{ inputs.seed_count || '1000' }}
+        run: |
+          set -euo pipefail
+          bash optimized/scripts/perf/run-service-load.sh baseline optimized performance.txt
 
       - name: Load test baseline HTTP endpoint
         if: env.BASELINE_HTTP_URL != ''
@@ -228,6 +242,52 @@ jobs:
           grep -q '^=== OPTIMIZED FRONTEND ===$' performance.txt
           grep -q '^frontend-filter ' performance.txt
           grep -q '^Benchmark' performance.txt
+          grep -q '^=== baseline HTTP SERVICE LOAD ===          echo "Validated report:"
+          cat performance.txt
+
+      - name: Upload comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedark-performance-comparison-${{ github.run_id }}
+          path: performance.txt
+          if-no-files-found: error
+          retention-days: 30
+ performance.txt
+          grep -q '^=== optimized HTTP SERVICE LOAD ===          echo "Validated report:"
+          cat performance.txt
+
+      - name: Upload comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedark-performance-comparison-${{ github.run_id }}
+          path: performance.txt
+          if-no-files-found: error
+          retention-days: 30
+ performance.txt
+          grep -q '^=== baseline WEBSOCKET SERVICE LOAD ===          echo "Validated report:"
+          cat performance.txt
+
+      - name: Upload comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedark-performance-comparison-${{ github.run_id }}
+          path: performance.txt
+          if-no-files-found: error
+          retention-days: 30
+ performance.txt
+          grep -q '^=== optimized WEBSOCKET SERVICE LOAD ===          echo "Validated report:"
+          cat performance.txt
+
+      - name: Upload comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedark-performance-comparison-${{ github.run_id }}
+          path: performance.txt
+          if-no-files-found: error
+          retention-days: 30
+ performance.txt
+          grep -q '^resource version=baseline ' performance.txt
+          grep -q '^resource version=optimized ' performance.txt
           echo "Validated report:"
           cat performance.txt
 
