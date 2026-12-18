@@ -200,7 +200,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
       .split('\n')
       .map((x) => x.trim())
       .filter(Boolean)
-    if (tab === 'file' && files.length === 0) {
+    if (tab === 'file' && files.length === 0 && torrentPaths.length === 0) {
       toast.warning(t('addTorrent.dropHint'))
       return
     }
