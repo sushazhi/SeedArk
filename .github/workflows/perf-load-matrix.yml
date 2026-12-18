@@ -60,6 +60,14 @@ jobs:
         with:
           version: 12
 
+      - name: Install baseline frontend dependencies
+        working-directory: baseline/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Install optimized frontend dependencies
+        working-directory: optimized/frontend
+        run: pnpm install --frozen-lockfile
+
       - name: Build load-test helpers
         working-directory: optimized/backend
         run: |
