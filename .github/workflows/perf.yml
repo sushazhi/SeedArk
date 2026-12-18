@@ -19,6 +19,30 @@ on:
         description: Duration per Go benchmark
         required: true
         default: "2s"
+      baseline_http_url:
+        description: Optional baseline service HTTP URL
+        required: false
+        default: ""
+      optimized_http_url:
+        description: Optional optimized service HTTP URL
+        required: false
+        default: ""
+      baseline_ws_url:
+        description: Optional baseline service WebSocket URL
+        required: false
+        default: ""
+      optimized_ws_url:
+        description: Optional optimized service WebSocket URL
+        required: false
+        default: ""
+      load_duration:
+        description: Black-box load test duration
+        required: true
+        default: "30s"
+      load_concurrency:
+        description: Black-box load test concurrency
+        required: true
+        default: "25"
   push:
     branches: [master]
     paths:
@@ -40,6 +64,12 @@ jobs:
       HEAD_REF: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
       BENCH_COUNT: ${{ inputs.count || '5' }}
       BENCH_TIME: ${{ inputs.benchtime || '2s' }}
+      LOAD_DURATION: ${{ inputs.load_duration || '30s' }}
+      LOAD_CONCURRENCY: ${{ inputs.load_concurrency || '25' }}
+      BASELINE_HTTP_URL: ${{ inputs.baseline_http_url || '' }}
+      OPTIMIZED_HTTP_URL: ${{ inputs.optimized_http_url || '' }}
+      BASELINE_WS_URL: ${{ inputs.baseline_ws_url || '' }}
+      OPTIMIZED_WS_URL: ${{ inputs.optimized_ws_url || '' }}
     steps:
       - name: Checkout baseline
         uses: actions/checkout@v4
@@ -129,6 +159,65 @@ jobs:
             -bench 'Benchmark(MeasuredBonusBySite|MarshalTorrentBodies|AggregateRefresh|TorrentListRefresh)$' \
             -benchmem -benchtime="$BENCH_TIME" -count="$BENCH_COUNT" | tee -a ../../performance.txt
           grep -q '^Benchmark' ../../performance.txt
+
+      - name: Build black-box load tester
+        if: env.BASELINE_HTTP_URL != '' || env.OPTIMIZED_HTTP_URL != '' || env.BASELINE_WS_URL != '' || env.OPTIMIZED_WS_URL != ''
+        working-directory: optimized/backend
+        run: |
+          set -euo pipefail
+          go build -o ../seedark-perf ./cmd/perf
+
+      - name: Load test baseline HTTP endpoint
+        if: env.BASELINE_HTTP_URL != ''
+        env:
+          PERF_HEADERS: \${{ secrets.PERF_BASELINE_HEADERS }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r header; do
+            [[ -z "$header" ]] || args+=(--header "$header")
+          done <<< "$PERF_HEADERS"
+          echo "=== BASELINE HTTP LOAD ===" | tee -a performance.txt
+          ./optimized/seedark-perf -mode http -url "$BASELINE_HTTP_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "\${args[@]}" | tee -a performance.txt
+
+      - name: Load test optimized HTTP endpoint
+        if: env.OPTIMIZED_HTTP_URL != ''
+        env:
+          PERF_HEADERS: \${{ secrets.PERF_OPTIMIZED_HEADERS }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r header; do
+            [[ -z "$header" ]] || args+=(--header "$header")
+          done <<< "$PERF_HEADERS"
+          echo "=== OPTIMIZED HTTP LOAD ===" | tee -a performance.txt
+          ./optimized/seedark-perf -mode http -url "$OPTIMIZED_HTTP_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "\${args[@]}" | tee -a performance.txt
+
+      - name: Load test baseline WebSocket endpoint
+        if: env.BASELINE_WS_URL != ''
+        env:
+          PERF_HEADERS: \${{ secrets.PERF_BASELINE_HEADERS }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r header; do
+            [[ -z "$header" ]] || args+=(--header "$header")
+          done <<< "$PERF_HEADERS"
+          echo "=== BASELINE WEBSOCKET LOAD ===" | tee -a performance.txt
+          ./optimized/seedark-perf -mode ws -url "$BASELINE_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "\${args[@]}" | tee -a performance.txt
+
+      - name: Load test optimized WebSocket endpoint
+        if: env.OPTIMIZED_WS_URL != ''
+        env:
+          PERF_HEADERS: \${{ secrets.PERF_OPTIMIZED_HEADERS }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r header; do
+            [[ -z "$header" ]] || args+=(--header "$header")
+          done <<< "$PERF_HEADERS"
+          echo "=== OPTIMIZED WEBSOCKET LOAD ===" | tee -a performance.txt
+          ./optimized/seedark-perf -mode ws -url "$OPTIMIZED_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "\${args[@]}" | tee -a performance.txt
 
       - name: Validate report
         shell: bash
