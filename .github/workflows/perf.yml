@@ -169,8 +169,10 @@ jobs:
             -bench 'Benchmark(MeasuredBonusBySite|MarshalTorrentBodies|AggregateRefresh|TorrentListRefresh)/' \
             -benchmem -benchtime="$BENCH_TIME" -count="$BENCH_COUNT" | tee -a ../../performance.txt
           grep -q '^Benchmark' ../../performance.txt
-          grep -q 'baseline-' ../../performance.txt
-          grep -q 'optimized-' ../../performance.txt
+          for benchmark in BenchmarkMeasuredBonusBySite BenchmarkMarshalTorrentBodies BenchmarkAggregateRefresh BenchmarkTorrentListRefresh; do
+            grep -q "^$benchmark/.*baseline-" ../../performance.txt
+            grep -q "^$benchmark/.*optimized-" ../../performance.txt
+          done
 
       - name: Build local service load-test helpers
         working-directory: optimized/backend
@@ -250,8 +252,10 @@ jobs:
           grep -q '^=== OPTIMIZED FRONTEND ===$' performance.txt
           grep -q '^frontend-filter ' performance.txt
           grep -q '^Benchmark' performance.txt
-          grep -q 'baseline-' performance.txt
-          grep -q 'optimized-' performance.txt
+          for benchmark in BenchmarkMeasuredBonusBySite BenchmarkMarshalTorrentBodies BenchmarkAggregateRefresh BenchmarkTorrentListRefresh; do
+            grep -q "^$benchmark/.*baseline-" performance.txt
+            grep -q "^$benchmark/.*optimized-" performance.txt
+          done
           grep -q '^=== baseline HTTP SERVICE LOAD ===$' performance.txt
           grep -q '^=== optimized HTTP SERVICE LOAD ===$' performance.txt
           grep -q '^=== baseline WEBSOCKET SERVICE LOAD ===$' performance.txt
