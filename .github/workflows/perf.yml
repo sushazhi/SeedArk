@@ -120,6 +120,10 @@ jobs:
             echo "go=$(go version)"
             echo "node=$(node --version)"
             echo "pnpm=$(pnpm --version)"
+            echo "local_service_load=Transmission mock"
+            echo "load_duration=$LOAD_DURATION"
+            echo "load_concurrency=$LOAD_CONCURRENCY"
+            echo "mock_seed_count=$PERF_SEED_COUNT"
             echo
             echo "NOTE: Frontend results compare both refs with one harness. Go PT history and WebSocket serialization include test-only pre-optimization baseline implementations alongside optimized implementations; aggregate refresh and qBittorrent refresh remain optimized-version diagnostics only."
             echo
