@@ -100,27 +100,47 @@ func (h *Handler) saveServers(c *gin.Context) {
 		//  1) 地址+名称相同 —— 覆盖「仅调整顺序」的场景（纯按索引回填会在重排后串号）
 		//  2) 索引相同 —— 覆盖「改了地址或名称」的场景（此时按地址匹配必然落空）
 		byID := make(map[string]state.Server, len(st.Servers))
-		byKey := make(map[string]state.Server, len(st.Servers))
+		byKey := make(map[string][]state.Server, len(st.Servers))
 		for _, s := range st.Servers {
 			byID[s.ID] = s
-			byKey[s.URL+"\x00"+s.Name] = s
+			key := s.URL + "\x00" + s.Name
+			byKey[key] = append(byKey[key], s)
 		}
+		// 同一个旧服务器只能被一行认领：请求里出现重复 ID，或多行匹配到同一连接参数时，
+		// 后续行必须生成新 ID，否则两行会共享身份导致聚合归属错位。
+		usedIDs := make(map[string]bool, len(body.Servers))
 		next := make([]state.Server, 0, len(body.Servers))
 		for i := range body.Servers {
 			in := &body.Servers[i]
 			s := state.Server{Name: in.Name, Type: driver.NormalizeKind(in.Type).String(), URL: in.URL, User: in.User, Enabled: in.Enabled}
 			// 新版前端回传稳定 ID；旧版客户端不带 ID 时，按旧的 URL+名称及索引规则迁移。
-			old, matched := byID[in.ID]
-			if !matched {
-				old, matched = byKey[in.URL+"\x00"+in.Name]
+			old, matched := state.Server{}, false
+			if in.ID != "" && !usedIDs[in.ID] {
+				old, matched = byID[in.ID]
 			}
-			if !matched && !hasServerIDs && i < len(st.Servers) {
+			if !matched {
+				for _, cand := range byKey[in.URL+"\x00"+in.Name] {
+					if cand.ID != "" && !usedIDs[cand.ID] {
+						old, matched = cand, true
+						break
+					}
+				}
+			}
+			if !matched && !hasServerIDs && i < len(st.Servers) && !usedIDs[st.Servers[i].ID] {
 				// 仅旧版全量不带 ID 的客户端才按索引兼容迁移。
 				old, matched = st.Servers[i], true
 			}
 			if matched {
 				s.ID = old.ID
+			} else {
+				for {
+					s.ID = state.NewServerID()
+					if !usedIDs[s.ID] {
+						break
+					}
+				}
 			}
+			usedIDs[s.ID] = true
 			if in.Pass != nil {
 				s.Pass = *in.Pass
 			} else if matched {
@@ -165,9 +185,9 @@ func (h *Handler) deleteServer(c *gin.Context) {
 	var (
 		deleted         bool
 		deletionBlocked bool
-		wasActive bool
-		next      rpc.Credentials
-		hasNext   bool
+		wasActive       bool
+		next            rpc.Credentials
+		hasNext         bool
 	)
 	err = h.state.Update(func(st *state.State) {
 		if idx < 0 || idx >= len(st.Servers) {

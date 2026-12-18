@@ -43,13 +43,13 @@ type Credentials struct {
 // Target 一台可聚合的下载器（来自持久化的服务器列表）
 type Target struct {
 	ServerID string
-	Index   int
-	Kind    driver.Kind
-	Name    string
-	URL     string
-	User    string
-	Pass    string
-	Enabled bool
+	Index    int
+	Kind     driver.Kind
+	Name     string
+	URL      string
+	User     string
+	Pass     string
+	Enabled  bool
 }
 
 // member 聚合成员：一个服务器索引对应一个后端实例。
@@ -62,12 +62,12 @@ type member struct {
 
 // aggregateListFlight 合并同一下载器拓扑下重叠的聚合列表刷新。
 type aggregateListFlight struct {
-	done chan struct{}
-	list []*models.Torrent
+	done           chan struct{}
+	list           []*models.Torrent
 	fetchedVersion uint64
-	err error
-	version uint64
-	waiters int
+	err            error
+	version        uint64
+	waiters        int
 }
 
 // Manager 管理下载器后端实例，支持运行期热更新连接配置与多服务器聚合。
@@ -76,13 +76,13 @@ type Manager struct {
 	client   driver.Backend
 	cred     Credentials
 	members  map[int]*member // 服务器索引 → 后端（含活动服务器）
-	aggIndex []int // 与 members 在同一把锁下发布的聚合服务器索引（有序）
+	aggIndex []int           // 与 members 在同一把锁下发布的聚合服务器索引（有序）
 	lastErr  map[int]string
 	lastSeen map[int]time.Time
 	// 聚合列表缓存（见 router.go 的 GetTorrents）
-	aggList   []*models.Torrent
-	aggAt     time.Time
-	aggFlight *aggregateListFlight
+	aggList       []*models.Torrent
+	aggAt         time.Time
+	aggFlight     *aggregateListFlight
 	targetVersion uint64 // 每次服务器拓扑/活动连接重建时递增，用于拒绝旧请求结果
 }
 
@@ -175,6 +175,8 @@ func (m *Manager) SetTargets(targets []Target) {
 			oldByServerID[old.target.ServerID] = old
 		}
 	}
+	// 已认领的旧成员不能再次复用，否则两行会指向同一个 *member，target/归属互相覆盖。
+	claimed := make(map[*member]bool, len(m.members))
 	for _, t := range targets {
 		if !t.Enabled || t.URL == "" {
 			continue
@@ -182,11 +184,18 @@ func (m *Manager) SetTargets(targets []Target) {
 		idx := t.Index
 		index = append(index, idx)
 		old := oldByServerID[t.ServerID]
+		if old != nil && claimed[old] {
+			old = nil
+		}
 		if old == nil {
-			old = m.members[idx]
+			fallback := m.members[idx]
+			if fallback != nil && !claimed[fallback] {
+				old = fallback
+			}
 		}
 		if old != nil && sameTarget(old.target, t) {
 			// 连接参数未变：沿用已登录实例，只更新索引、身份和展示信息。
+			claimed[old] = true
 			old.target = t
 			next[idx] = old
 			delete(m.lastErr, idx)
@@ -389,9 +398,9 @@ func (m *Manager) aggregateTorrentsVersion(ctx context.Context) ([]*models.Torre
 		return tagged, version, err
 	}
 	type result struct {
-		idx int
+		idx      int
 		torrents []*models.Torrent
-		err error
+		err      error
 	}
 	results := make([]result, len(indexes))
 	var wg sync.WaitGroup

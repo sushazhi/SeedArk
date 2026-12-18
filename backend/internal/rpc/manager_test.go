@@ -98,7 +98,6 @@ func TestSameBackendRequiresMatchingUsername(t *testing.T) {
 	}
 }
 
-
 // 稳定服务器 ID 优先于连接参数：修改地址/用户名/密码后仍保持接管记录归属。
 func TestTargetIdentityPrefersPersistentServerID(t *testing.T) {
 	base := Target{ServerID: "server-uuid-1", Kind: driver.KindTransmission, URL: "http://one", User: "alice", Pass: "old"}
@@ -115,7 +114,6 @@ func TestTargetIdentityPrefersPersistentServerID(t *testing.T) {
 		t.Fatal("不同服务器 ID 不应共享身份")
 	}
 }
-
 
 func TestSameTargetReusesConnectionAcrossServerReorder(t *testing.T) {
 	before := Target{
@@ -138,7 +136,6 @@ func TestSameTargetReusesConnectionAcrossServerReorder(t *testing.T) {
 		t.Fatal("changing endpoint must rebuild the backend session")
 	}
 }
-
 
 func TestSetTargetsReindexesExistingMemberWithoutRecreatingIt(t *testing.T) {
 	oldTarget := Target{
@@ -167,6 +164,50 @@ func TestSetTargetsReindexesExistingMemberWithoutRecreatingIt(t *testing.T) {
 	}
 }
 
+func TestSetTargetsDoesNotShareMemberAcrossDuplicateIDs(t *testing.T) {
+	oldTarget := Target{
+		ServerID: "same-id", Index: 0, Kind: driver.KindQBittorrent,
+		URL: "http://downloader.local", User: "alice", Pass: "secret", Enabled: true,
+	}
+	oldMember := &member{target: oldTarget}
+	m := &Manager{members: map[int]*member{0: oldMember}}
+	dup := oldTarget
+	dup.Index = 1
+	m.SetTargets([]Target{oldTarget, dup})
+	first, second := m.members[0], m.members[1]
+	if first == nil || second == nil {
+		t.Fatalf("两份配置都应保留成员: %+v", m.members)
+	}
+	if first == second {
+		t.Fatal("重复 ServerID 不应让两个索引共享同一个成员，否则 target 与归属会互相覆盖")
+	}
+	if first != oldMember {
+		t.Fatal("第一份配置应沿用旧成员")
+	}
+	if first.target.Index != 0 || second.target.Index != 1 {
+		t.Fatalf("成员 target 索引被覆盖: %+v / %+v", first.target, second.target)
+	}
+}
+
+func TestSetTargetsDoesNotShareMemberAcrossDuplicateConnections(t *testing.T) {
+	oldTarget := Target{
+		Index: 0, Kind: driver.KindQBittorrent,
+		URL: "http://same.local", User: "alice", Pass: "secret", Enabled: true,
+	}
+	oldMember := &member{target: oldTarget}
+	m := &Manager{members: map[int]*member{0: oldMember}}
+	a := oldTarget
+	a.ServerID, a.Index = "id-a", 0
+	b := oldTarget
+	b.ServerID, b.Index = "id-b", 1
+	m.SetTargets([]Target{a, b})
+	if m.members[0] == nil || m.members[1] == nil {
+		t.Fatalf("两份配置都应保留成员: %+v", m.members)
+	}
+	if m.members[0] == m.members[1] {
+		t.Fatal("连接参数相同的两行不应复用同一个成员实例")
+	}
+}
 
 func TestSetTargetsInvalidatesAggregateTorrentCache(t *testing.T) {
 	oldTarget := Target{
@@ -200,7 +241,7 @@ func TestSetTargetsIncrementsAggregateTopologyVersion(t *testing.T) {
 		URL: "http://one.local", Enabled: true,
 	}
 	m := &Manager{
-		members: map[int]*member{0: {target: oldTarget}},
+		members:  map[int]*member{0: {target: oldTarget}},
 		aggIndex: []int{0, 1},
 	}
 	_, _, _, before := m.aggregateSnapshotVersion()
@@ -250,11 +291,11 @@ func TestAggregateRefreshRejectsResultAfterTopologyChanges(t *testing.T) {
 		URL: "http://before.local", Enabled: true,
 	}
 	m := &Manager{
-		client: backend,
-		cred: Credentials{Type: driver.KindTransmission, URL: target.URL},
-		members: map[int]*member{0: {target: target, backend: backend}},
+		client:   backend,
+		cred:     Credentials{Type: driver.KindTransmission, URL: target.URL},
+		members:  map[int]*member{0: {target: target, backend: backend}},
 		aggIndex: []int{0},
-		lastErr: map[int]string{0: "previous error"},
+		lastErr:  map[int]string{0: "previous error"},
 		lastSeen: map[int]time.Time{},
 	}
 	done := make(chan error, 1)

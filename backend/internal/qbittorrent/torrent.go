@@ -177,7 +177,9 @@ func (c *Client) getTorrents(ctx context.Context, force bool) ([]*models.Torrent
 	return c.getTorrentsWithFetch(ctx, force, c.fetchTorrentList)
 }
 
-// getTorrentsWithFetch 合并重叠刷新；Fresh 遇到普通刷新时排队执行，避免返回写操作前的列表。
+// getTorrentsWithFetch 合并重叠刷新。Fresh 调用（force=true）不能复用任何已开始的刷新，
+// 否则写操作后的确认会读到写操作前的列表；它只能排到当前刷新之后执行。
+// 缓存已被写操作作废（epoch 变化）时，普通调用同样不能复用写前开始的刷新。
 func (c *Client) getTorrentsWithFetch(ctx context.Context, force bool, fetch func(context.Context) ([]*models.Torrent, error)) ([]*models.Torrent, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -189,10 +191,13 @@ func (c *Client) getTorrentsWithFetch(ctx context.Context, force bool, fetch fun
 		return out, nil
 	}
 	if flight := c.listFlight; flight != nil {
-		target := flight
-		if force && !flight.force {
+		joinable := !force && flight.epoch == c.listEpoch
+		var target *torrentListFlight
+		if joinable {
+			target = flight
+		} else {
 			if flight.next == nil {
-				flight.next = &torrentListFlight{done: make(chan struct{}), fetch: fetch, force: true}
+				flight.next = &torrentListFlight{done: make(chan struct{}), fetch: fetch, force: true, epoch: c.listEpoch}
 			}
 			target = flight.next
 		}
@@ -211,7 +216,7 @@ func (c *Client) getTorrentsWithFetch(ctx context.Context, force bool, fetch fun
 			return target.list, target.err
 		}
 	}
-	flight := &torrentListFlight{done: make(chan struct{}), fetch: fetch, force: force}
+	flight := &torrentListFlight{done: make(chan struct{}), fetch: fetch, force: force, epoch: c.listEpoch}
 	c.listFlight = flight
 	c.listMu.Unlock()
 	c.runTorrentListFlight(flight)
@@ -223,7 +228,7 @@ func (c *Client) getTorrentsWithFetch(ctx context.Context, force bool, fetch fun
 	}
 }
 
-// runTorrentListFlight 将共享 RPC 与调用方生命周期解耦，并在普通刷新后执行排队的 Fresh。
+// runTorrentListFlight 将共享 RPC 与调用方生命周期解耦，并串行执行排队中的后续刷新。
 func (c *Client) runTorrentListFlight(flight *torrentListFlight) {
 	go func() {
 		requestCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -231,13 +236,17 @@ func (c *Client) runTorrentListFlight(flight *torrentListFlight) {
 		cancel()
 		c.listMu.Lock()
 		flight.list, flight.err = list, err
-		if err == nil {
+		// 只有本次读取所属的缓存代数仍有效（期间没有写操作作废缓存），结果才能回写缓存。
+		if err == nil && flight.epoch == c.listEpoch {
 			c.listCache = list
 			c.listCached = time.Now()
 		}
 		next := flight.next
 		if c.listFlight == flight {
 			c.listFlight = next
+			if next != nil {
+				next.epoch = c.listEpoch
+			}
 		}
 		close(flight.done)
 		c.listMu.Unlock()
@@ -745,6 +754,7 @@ func (c *Client) RemoveTorrents(ctx context.Context, ids []int64, deleteData boo
 func (c *Client) invalidate() {
 	c.listMu.Lock()
 	c.listCache = nil
+	c.listEpoch++
 	c.listMu.Unlock()
 	c.trackerMu.Lock()
 	c.trackerTime = time.Time{}

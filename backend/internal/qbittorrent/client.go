@@ -35,13 +35,15 @@ import (
 
 // torrentListFlight 合并同一 qBittorrent 客户端上重叠的列表刷新。
 type torrentListFlight struct {
-	done chan struct{}
-	list []*models.Torrent
-	err error
+	done  chan struct{}
+	list  []*models.Torrent
+	err   error
 	fetch func(context.Context) ([]*models.Torrent, error)
 	force bool
+	// epoch 是本次刷新真正开始读取时的缓存代数；开始后被写操作作废时不得回写缓存。
+	epoch   uint64
 	waiters int
-	next *torrentListFlight
+	next    *torrentListFlight
 }
 
 // Client qBittorrent Web API 客户端
@@ -66,6 +68,8 @@ type Client struct {
 	listCache  []*models.Torrent
 	listCached time.Time
 	listFlight *torrentListFlight
+	// listEpoch 每次缓存作废（写操作）递增；在途刷新按开始时代数判断能否回写缓存。
+	listEpoch uint64
 
 	// 累计流量缓存（只有 /sync/maindata 提供，代价较高）
 	alltimeMu sync.RWMutex

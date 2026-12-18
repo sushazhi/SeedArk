@@ -133,10 +133,10 @@ type SpeedPolicyGuard struct {
 // （honors 为 true 时 Transmission 会忽略本种子的限速字段），释放时再按原值还原，
 // 否则会把原本跟随全局限速的种子改成完全不限速。
 type SpeedApplied struct {
-	Down        int64 `json:"down"`                  // KB/s，0 表示该方向未接管
-	Up          int64 `json:"up"`                    // KB/s
-	Honors      bool  `json:"honors"`                // 接管前 honorsSessionLimits 的值
-	ServerIndex *int    `json:"serverIndex,omitempty"` // 兼容旧记录
+	Down        int64  `json:"down"`                  // KB/s，0 表示该方向未接管
+	Up          int64  `json:"up"`                    // KB/s
+	Honors      bool   `json:"honors"`                // 接管前 honorsSessionLimits 的值
+	ServerIndex *int   `json:"serverIndex,omitempty"` // 兼容旧记录
 	ServerKey   string `json:"serverKey,omitempty"`   // 稳定归属摘要；服务器重排后仍可识别
 	LocalID     int64  `json:"localId,omitempty"`     // 下载器内的本地种子 ID
 }
@@ -806,6 +806,11 @@ func (st *State) normalize() bool {
 		}
 	}
 	return serverIDsChanged
+}
+
+// NewServerID 为新增服务器生成一个独立身份，供启动归一化与保存接口共用。
+func NewServerID() string {
+	return newServerID()
 }
 
 // newServerID 生成独立于连接参数和列表顺序的服务器身份。
