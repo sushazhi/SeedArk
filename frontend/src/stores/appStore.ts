@@ -95,6 +95,9 @@ export interface AppState {
   // 批量删除进度（不持久化；null = 没有正在/刚结束的批量删除）
   removeJob: RemoveJob | null
   setRemoveJob: (job: RemoveJob | null) => void
+  // 未读通知数（顶栏角标；不持久化，由通知监听 hook 轮询更新）
+  notifyUnread: number
+  setNotifyUnread: (n: number) => void
 
   openSpeedPolicy: (preset?: { sites?: string[]; labels?: string[] }) => void
   closeSpeedPolicy: () => void
@@ -187,8 +190,10 @@ export const useAppStore = create<AppState>()(
       speedOpen: false,
       speedPreset: null,
       removeJob: null,
+      notifyUnread: 0,
 
       setRemoveJob: (job) => set({ removeJob: job }),
+      setNotifyUnread: (n) => set({ notifyUnread: Math.max(0, n) }),
       openSpeedPolicy: (preset) => set({ speedOpen: true, speedPreset: preset ? { sites: preset.sites ?? [], labels: preset.labels ?? [] } : null }),
       closeSpeedPolicy: () => set({ speedOpen: false, speedPreset: null }),
       setFontSize: (n) => set({ fontSize: n }),

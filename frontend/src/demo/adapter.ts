@@ -76,6 +76,19 @@ import {
   ptVaultDetail,
 } from './pt'
 import { trafficHistory } from './traffic'
+import {
+  demoLogsClear,
+  demoLogsList,
+  demoNotifyClear,
+  demoNotifyDelete,
+  demoNotifyList,
+  demoNotifyMarkAllRead,
+  demoNotifySaveSettings,
+  demoNotifySetRead,
+  demoNotifySettings,
+  demoNotifySummary,
+  demoNotifyTest,
+} from './notify'
 
 // 演示模式 axios adapter：全部 /api 请求在浏览器内应答，无需真实后端。
 // 未覆盖的接口返回 code!=0，由 request() 统一弹错
@@ -354,6 +367,31 @@ export const demoAdapter: AxiosAdapter = async (config) => {
     return ptDeleteSite(decodeURIComponent(ptSiteDel[1]))
       ? respond(config, { deleted: true })
       : fail(config, '站点规则不存在')
+  }
+
+  // —— 通知中心与系统日志 ——
+  if (url === '/notifications' && method === 'get') return respond(config, demoNotifyList(params))
+  if (url === '/notifications/summary' && method === 'get') return respond(config, demoNotifySummary())
+  if (url === '/notifications/read' && method === 'post') {
+    return respond(config, demoNotifySetRead(Array.isArray(body.ids) ? body.ids.map(String) : [], body.read !== false))
+  }
+  if (url === '/notifications/read-all' && method === 'post') return respond(config, demoNotifyMarkAllRead())
+  if (url === '/notifications/settings' && method === 'get') return respond(config, demoNotifySettings())
+  if (url === '/notifications/settings' && method === 'put') {
+    const r = demoNotifySaveSettings(body)
+    return r.ok ? respond(config, r.data) : fail(config, r.error)
+  }
+  if (url === '/notifications/test' && method === 'post') return respond(config, demoNotifyTest())
+  if (url === '/notifications' && method === 'delete') return respond(config, demoNotifyClear(String(params.scope ?? 'read')))
+  const notifyOne = /^\/notifications\/([^/]+)$/.exec(url)
+  if (notifyOne && method === 'delete') {
+    const r = demoNotifyDelete(decodeURIComponent(notifyOne[1]))
+    return r ? respond(config, r) : fail(config, '通知不存在')
+  }
+  if (url === '/logs' && method === 'get') return respond(config, demoLogsList(params))
+  if (url === '/logs' && method === 'delete') {
+    demoLogsClear()
+    return respond(config, { cleared: true })
   }
 
   return fail(config, `演示模式未提供该接口: ${method.toUpperCase()} ${url}`)

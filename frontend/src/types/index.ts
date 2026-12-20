@@ -552,3 +552,55 @@ export interface SpeedPolicyResult {
   /** 接管记录未能写入磁盘（重启后可能重复下发或漏释放） */
   persistFailed?: boolean
 }
+
+// 站内通知
+export interface NotificationItem {
+  id: string
+  time: number // Unix 秒
+  level: 'info' | 'success' | 'warning' | 'error'
+  category: string
+  event?: string
+  params?: Record<string, string>
+  title: string
+  message: string
+  read: boolean
+}
+
+export interface NotificationList {
+  items: NotificationItem[]
+  total: number
+  unread: number
+}
+
+export interface NotificationSummary {
+  unread: number
+  total: number
+}
+
+export interface WebhookSettings {
+  enabled: boolean
+  url: string
+  secret: string
+  lastDeliveredAt: number
+  lastError: string
+}
+
+export interface NotificationSettings {
+  webhook: WebhookSettings
+}
+
+// 系统日志（后端 slog 捕获）
+export interface LogEntry {
+  time: number // Unix 毫秒
+  level: 'debug' | 'info' | 'warn' | 'error' | string
+  source: string
+  message: string
+  fields?: Record<string, string>
+}
+
+export interface LogList {
+  items: LogEntry[]
+  total: number
+  counts: Record<string, number>
+  capacity: number
+}

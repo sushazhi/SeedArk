@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 
 	"github.com/sushazhi/seedark/backend/internal/api"
+	"github.com/sushazhi/seedark/backend/internal/applog"
 	"github.com/sushazhi/seedark/backend/internal/automove"
 	"github.com/sushazhi/seedark/backend/internal/config"
+	"github.com/sushazhi/seedark/backend/internal/notify"
 	"github.com/sushazhi/seedark/backend/internal/platform"
 	"github.com/sushazhi/seedark/backend/internal/pt"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
@@ -28,6 +30,7 @@ type runtimeServices struct {
 	speed      *speedpolicy.Service
 	pt         *pt.Service
 	traffic    *traffic.Service
+	notify     *notify.Service
 	mcpControl *api.McpControl
 	handler    *api.Handler
 }
@@ -40,6 +43,7 @@ func newRuntimeServices(
 	plat platform.Platform,
 	manager *rpc.Manager,
 	startBackground func(func()),
+	logStore *applog.Store,
 ) (*runtimeServices, error) {
 	geo := api.NewGeoService("mmdb/GeoLite2-City.mmdb")
 	startBackground(func() {
@@ -71,6 +75,17 @@ func newRuntimeServices(
 		trafficSvc = nil
 	}
 
+	notifySvc, err := notify.New(cfg.DataDir)
+	if err != nil {
+		slog.Warn("通知服务初始化失败，相关接口将不可用", "err", err)
+		notifySvc = nil
+	}
+	if notifySvc != nil {
+		hub.SetNotifier(notifySvc)
+		moveSvc.SetNotifier(notifySvc)
+		policySvc.SetNotifier(notifySvc)
+	}
+
 	mcpControl := &api.McpControl{}
 	mcpControl.Enabled.Store(cfg.MCPEnabled)
 	mcpControl.AllowDelete.Store(cfg.MCPAllowDelete)
@@ -80,10 +95,10 @@ func newRuntimeServices(
 		mcpControl.Token.Store(&token)
 	}
 
-	handler := api.NewHandler(manager, hub, geo, store, moveSvc, policySvc, speedSvc, cfg, plat, mcpControl, ptSvc, trafficSvc)
+	handler := api.NewHandler(manager, hub, geo, store, moveSvc, policySvc, speedSvc, cfg, plat, mcpControl, ptSvc, trafficSvc, notifySvc, logStore)
 	return &runtimeServices{
 		store: store, hub: hub, geo: geo, move: moveSvc, policy: policySvc,
-		speed: speedSvc, pt: ptSvc, traffic: trafficSvc, mcpControl: mcpControl,
-		handler: handler,
+		speed: speedSvc, pt: ptSvc, traffic: trafficSvc, notify: notifySvc,
+		mcpControl: mcpControl, handler: handler,
 	}, nil
 }

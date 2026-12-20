@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sushazhi/seedark/backend/internal/notify"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
 	"github.com/sushazhi/seedark/backend/internal/state"
 )
@@ -28,6 +29,9 @@ type Service struct {
 	// tickSem 串行化一轮执行：后台定时 tick 与「立即执行」接口可能同时触发，
 	// 并发跑会让同一批种子被下发两次删除、已处理标记互相覆盖
 	tickSem chan struct{}
+
+	// notifier 通知中心（可为 nil）
+	notifier *notify.Service
 }
 
 // Archiver 删种前留档的能力（由 pt.Service 实现）。
@@ -44,6 +48,9 @@ func New(manager *rpc.Manager, store *state.Store) *Service {
 
 // SetArchiver 注入留档能力（main 在 pt.Service 建好之后调用；可为 nil）
 func (s *Service) SetArchiver(a Archiver) { s.archiver = a }
+
+// SetNotifier 注入通知中心（可为 nil）
+func (s *Service) SetNotifier(n *notify.Service) { s.notifier = n }
 
 // archive 删种前逐颗留档，原因记为 policy + 规则名。
 // 失败只记日志、不阻断删除：这与手动删种的既定策略一致（留档是保险，
@@ -435,6 +442,29 @@ func (s *Service) execute(ctx context.Context, plan []planItem, result *Result) 
 		}
 		if !s.record(items, false) {
 			result.PersistFailed = true
+		}
+		if s.notifier != nil {
+			level := notify.LevelInfo
+			actionLabel := "暂停"
+			if rule.Action == state.PolicyActionDelete {
+				level = notify.LevelWarning
+				actionLabel = "删除"
+			} else if rule.Action == state.PolicyActionDeleteData {
+				level = notify.LevelWarning
+				actionLabel = "删除并清理文件"
+			}
+			s.notifier.Add(notify.Notification{
+				Level:    level,
+				Category: notify.CategoryPolicy,
+				Event:    "policy.executed",
+				Title:    "做种策略已执行",
+				Message:  fmt.Sprintf("规则「%s」已%s %d 个种子", rule.Name, actionLabel, len(items)),
+				Params: map[string]string{
+					"rule":   rule.Name,
+					"action": rule.Action,
+					"count":  strconv.Itoa(len(items)),
+				},
+			})
 		}
 	}
 	if result.Paused+result.Deleted > 0 {

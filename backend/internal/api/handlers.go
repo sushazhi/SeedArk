@@ -9,11 +9,13 @@ import (
 	"sync/atomic"
 
 	"github.com/gin-gonic/gin"
+	"github.com/sushazhi/seedark/backend/internal/applog"
 	"github.com/sushazhi/seedark/backend/internal/automove"
 	"github.com/sushazhi/seedark/backend/internal/config"
 	"github.com/sushazhi/seedark/backend/internal/driver"
 	"github.com/sushazhi/seedark/backend/internal/middleware"
 	"github.com/sushazhi/seedark/backend/internal/models"
+	"github.com/sushazhi/seedark/backend/internal/notify"
 	"github.com/sushazhi/seedark/backend/internal/platform"
 	"github.com/sushazhi/seedark/backend/internal/pt"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
@@ -44,6 +46,8 @@ type Handler struct {
 	speedpolicy  *speedpolicy.Service
 	ptSvc        *pt.Service
 	trafficSvc   *traffic.Service
+	notify       *notify.Service
+	logs         *applog.Store
 	plat         platform.Platform
 	dataDir      string
 	apiToken     string
@@ -64,7 +68,7 @@ type Handler struct {
 // NewHandler 创建处理器。
 // plat 提供宿主平台能力：本地文件读取白名单、同源判定策略、宿主专属路由（如 fnOS 应用更新）。
 // mcp 为 MCP 服务的运行期开关，与 main 中 /mcp 路由的 gate 共享同一实例。
-func NewHandler(manager *rpc.Manager, hub *Hub, geo *GeoService, st *state.Store, moveSvc *automove.Service, policySvc *seedpolicy.Service, speedSvc *speedpolicy.Service, cfg *config.Config, plat platform.Platform, mcp *McpControl, ptSvc *pt.Service, trafficSvc *traffic.Service) *Handler {
+func NewHandler(manager *rpc.Manager, hub *Hub, geo *GeoService, st *state.Store, moveSvc *automove.Service, policySvc *seedpolicy.Service, speedSvc *speedpolicy.Service, cfg *config.Config, plat platform.Platform, mcp *McpControl, ptSvc *pt.Service, trafficSvc *traffic.Service, notifySvc *notify.Service, logStore *applog.Store) *Handler {
 	return &Handler{
 		rpc:          manager,
 		hub:          hub,
@@ -75,6 +79,8 @@ func NewHandler(manager *rpc.Manager, hub *Hub, geo *GeoService, st *state.Store
 		speedpolicy:  speedSvc,
 		ptSvc:        ptSvc,
 		trafficSvc:   trafficSvc,
+		notify:       notifySvc,
+		logs:         logStore,
 		plat:         plat,
 		dataDir:      cfg.DataDir,
 		apiToken:     cfg.APIToken,
@@ -324,6 +330,19 @@ func (h *Handler) Register(r *gin.Engine, prefix string) {
 		api.POST("/system/:action", h.systemCommand)
 		// WebSocket 握手票据：用已鉴权的普通请求换取，避免长期令牌出现在握手查询串
 		api.POST("/ws-ticket", h.issueWsTicket)
+		// 通知中心
+		api.GET("/notifications", h.listNotifications)
+		api.GET("/notifications/summary", h.notificationSummary)
+		api.POST("/notifications/read", h.markNotificationsRead)
+		api.POST("/notifications/read-all", h.markAllNotificationsRead)
+		api.POST("/notifications/test", h.testNotification)
+		api.GET("/notifications/settings", h.getNotificationSettings)
+		api.PUT("/notifications/settings", h.saveNotificationSettings)
+		api.DELETE("/notifications/:id", h.deleteNotification)
+		api.DELETE("/notifications", h.clearNotifications)
+		// 系统日志（后端 slog 捕获）
+		api.GET("/logs", h.listLogs)
+		api.DELETE("/logs", h.clearLogs)
 	}
 	// 宿主平台专属接口（如 fnOS 的应用更新；通用平台为空实现，不挂载任何路由）
 	h.plat.RegisterRoutes(api)

@@ -13,6 +13,7 @@ import { DisconnectedList } from '@/components/TorrentList/EmptyList'
 import { useFilter } from '@/hooks/useFilter'
 import { useGlassChrome } from '@/hooks/useGlassChrome'
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
+import { useNotificationWatcher } from '@/hooks/useNotificationWatcher'
 import { useResponsive } from '@/hooks/useResponsive'
 import { useEnsureSemanticPaths } from '@/hooks/useSemanticPath'
 import { useSafeAreaGuard } from '@/hooks/useSafeAreaGuard'
@@ -43,10 +44,12 @@ const loadPTDialog = () => import('@/components/PT/PTDialog')
 const loadSpeedPolicy = () => import('@/components/SpeedPolicyManager')
 const loadToolsDialogs = () => import('@/components/ToolsDialogs')
 const loadCreateTorrent = () => import('@/components/CreateTorrentDialog')
+const loadNotifyDialog = () => import('@/components/Notify/NotifyDialog')
 const LazySettingsModal = lazy(() => loadSettingsModal().then((m) => ({ default: m.SettingsModal })))
 const LazyPTDialog = lazy(() => loadPTDialog().then((m) => ({ default: m.PTDialog })))
 const LazySpeedPolicyManager = lazy(() => loadSpeedPolicy().then((m) => ({ default: m.SpeedPolicyManager })))
 const LazyCreateTorrentDialog = lazy(() => loadCreateTorrent().then((m) => ({ default: m.CreateTorrentDialog })))
+const LazyNotifyDialog = lazy(() => loadNotifyDialog().then((m) => ({ default: m.NotifyDialog })))
 
 // 弹窗打开过一次后保持挂载，关闭时仍能播放退出动画
 
@@ -63,6 +66,7 @@ export default function App() {
   const { isMobile, isCoarse } = useResponsive()
   const { env } = usePlatform()
   useWebSocket()
+  useNotificationWatcher()
 
   // 卡片 ⋮ 菜单、hover 显现控件等触屏增强不再只靠 pointer/hover 媒体查询：
   // 窄屏（isMobile）或粗指针（isCoarse）都会打上 data-touch-ui，CSS 只认这个属性。
@@ -120,11 +124,13 @@ export default function App() {
   const [createOpen, setCreateOpen] = useState(false)
   // 统计并进保种台后只剩一个入口：一颗弹窗、一个 open 状态
   const [ptOpen, setPtOpen] = useState(false)
+  const [notifyOpen, setNotifyOpen] = useState(false)
   const [cleanOpen, setCleanOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const settingsMounted = useEverOpened(settingsOpen)
   const createMounted = useEverOpened(createOpen)
   const ptMounted = useEverOpened(ptOpen)
+  const notifyMounted = useEverOpened(notifyOpen)
   const speedMounted = useEverOpened(speedOpen)
   const [detailTorrent, setDetailTorrent] = useState<Torrent | null>(null)
   const [labelModalOpen, setLabelModalOpen] = useState(false)
@@ -320,6 +326,7 @@ export default function App() {
         loadSpeedPolicy(),
         loadToolsDialogs(),
         loadCreateTorrent(),
+        loadNotifyDialog(),
       ]).catch(() => {})
     }, 2000)
     return () => window.clearTimeout(id)
@@ -453,6 +460,7 @@ export default function App() {
           onOpenAdd={() => setAddOpen(true)}
           onOpenCreate={() => setCreateOpen(true)}
           onOpenPT={() => setPtOpen(true)}
+          onOpenNotify={() => setNotifyOpen(true)}
           onOpenLabels={() => {
             const first = torrents.find((t) => selectedIds.includes(t.id))
             setLabelMode('set')
@@ -519,6 +527,11 @@ export default function App() {
       {ptMounted && (
         <Suspense fallback={null}>
           <LazyPTDialog open={ptOpen} onClose={() => setPtOpen(false)} />
+        </Suspense>
+      )}
+      {notifyMounted && (
+        <Suspense fallback={null}>
+          <LazyNotifyDialog open={notifyOpen} onClose={() => setNotifyOpen(false)} />
         </Suspense>
       )}
       {/* 组内总限速：设置页与侧边栏分组右键共用同一实例 */}

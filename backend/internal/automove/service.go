@@ -2,11 +2,13 @@ package automove
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
-		"time"
+	"time"
 
+	"github.com/sushazhi/seedark/backend/internal/notify"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
 	"github.com/sushazhi/seedark/backend/internal/state"
 )
@@ -18,6 +20,19 @@ type Service struct {
 
 	// tickSem 防止并发 Tick，并允许等待者响应 Context 取消。
 	tickSem chan struct{}
+
+	// notifier 通知中心（可为 nil）
+	notifier *notify.Service
+}
+
+// SetNotifier 注入通知中心（可为 nil）
+func (s *Service) SetNotifier(n *notify.Service) { s.notifier = n }
+
+// moveBatch 同一轮里按规则聚合的移动结果，用于生成一条汇总通知
+type moveBatch struct {
+	rule   string
+	target string
+	names  []string
 }
 
 // New 创建自动文件管理服务
@@ -92,6 +107,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	s.pruneProcessed(&st, torrents)
 	moved := 0
+	var batches []moveBatch
 	for _, t := range torrents {
 		if t == nil || !t.IsFinished {
 			continue
@@ -124,10 +140,38 @@ func (s *Service) Tick(ctx context.Context) error {
 		s.store.PersistUpdate(func(st2 *state.State) { st2.ProcessedMoves[tt.HashString] = strconv.FormatInt(state.NowUnix(), 10) },
 			"自动文件管理：已移动标记未能写入状态文件，重启后会重新扫描该种子")
 		moved++
+		matched := false
+		for i := range batches {
+			if batches[i].rule == rule.Name && batches[i].target == rule.TargetDir {
+				batches[i].names = append(batches[i].names, tt.Name)
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			batches = append(batches, moveBatch{rule: rule.Name, target: rule.TargetDir, names: []string{tt.Name}})
+		}
 		slog.Info("自动文件管理：已移动", "torrent", tt.Name, "to", rule.TargetDir, "rule", rule.Name)
 	}
 	if moved > 0 {
 		slog.Info("自动文件管理完成", "moved", moved)
+	}
+	if s.notifier != nil {
+		for _, b := range batches {
+			s.notifier.Add(notify.Notification{
+				Level:    notify.LevelSuccess,
+				Category: notify.CategoryAutoMove,
+				Event:    "automove.moved",
+				Title:    "自动文件管理：已移动文件",
+				Message:  fmt.Sprintf("规则「%s」已将 %d 个种子移动到 %s", b.rule, len(b.names), b.target),
+				Params: map[string]string{
+					"rule":   b.rule,
+					"target": b.target,
+					"count":  strconv.Itoa(len(b.names)),
+					"names":  strings.Join(b.names, "、"),
+				},
+			})
+		}
 	}
 	return nil
 }

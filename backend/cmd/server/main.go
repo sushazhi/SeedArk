@@ -17,10 +17,12 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/sushazhi/seedark/backend/internal/applog"
 	"github.com/sushazhi/seedark/backend/internal/config"
 	"github.com/sushazhi/seedark/backend/internal/driver"
 	"github.com/sushazhi/seedark/backend/internal/mcpserver"
 	"github.com/sushazhi/seedark/backend/internal/middleware"
+	"github.com/sushazhi/seedark/backend/internal/notify"
 	"github.com/sushazhi/seedark/backend/internal/platform"
 	// 空导入即完成 fnOS 平台注册；不导入时服务自动降级为通用部署
 	_ "github.com/sushazhi/seedark/backend/internal/platform/fnos"
@@ -35,6 +37,16 @@ func main() {
 		os.Exit(1)
 	}
 	setupLogLevel(cfg.LogLevel)
+
+	// 捕获后端日志供「通知与日志」页查询；初始化失败只降级日志页，不影响主服务。
+	logStore, logErr := applog.Open(cfg.DataDir, applog.DefaultCapacity)
+	if logErr != nil {
+		slog.Warn("日志存储初始化失败，日志页将不可用", "err", logErr)
+		logStore = nil
+	} else {
+		slog.SetDefault(slog.New(applog.NewHandler(slog.Default().Handler(), logStore)))
+		defer func() { _ = logStore.Close() }()
+	}
 
 	// 创建下载器管理器（支持运行期热更新连接与多服务器聚合）
 	kind := driver.NormalizeKind(cfg.TransmissionType)
@@ -94,10 +106,19 @@ func main() {
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	r.Use(gin.Recovery(), middleware.Logger(), middleware.SecurityHeaders(plat), middleware.CORS(plat))
 
-	services, err := newRuntimeServices(ctx, cfg, plat, manager, startBackground)
+	services, err := newRuntimeServices(ctx, cfg, plat, manager, startBackground, logStore)
 	if err != nil {
 		slog.Error("初始化应用服务失败", "err", err)
 		os.Exit(1)
+	}
+	if services.notify != nil {
+		services.notify.Add(notify.Notification{
+			Level:    notify.LevelInfo,
+			Category: notify.CategorySystem,
+			Event:    "system.started",
+			Title:    "SeedArk 服务已启动",
+			Message:  "SeedArk 服务已启动，后台任务正在运行。",
+		})
 	}
 	services.handler.Register(r, gatewayPrefix)
 	// 按持久化的服务器列表建立聚合成员：配置了 2 台以上启用服务器时，

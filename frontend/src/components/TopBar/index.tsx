@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Bell,
   Check,
   FilePlus2,
   FolderCog,
@@ -57,6 +58,7 @@ interface Props {
   onOpenCreate: () => void
   onOpenLabels: () => void
   onOpenPT: () => void
+  onOpenNotify: () => void
   filteredIds: number[]
   isMobile?: boolean
   onOpenDrawer?: () => void
@@ -104,8 +106,9 @@ const THEME_PRESETS: { id: string; from: string; to: string }[] = [
 ]
 
 // 玻璃悬浮顶栏：单行 —— Logo + 搜索 + 批量操作（选中时出现在同行）+ 排序/视图/刷新 + 添加 + 头像
-export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreate, onOpenLabels, onOpenPT, filteredIds, isMobile, onOpenDrawer }) => {
+export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreate, onOpenLabels, onOpenPT, onOpenNotify, filteredIds, isMobile, onOpenDrawer }) => {
   const { t } = useTranslation()
+  const notifyUnread = useAppStore((s) => s.notifyUnread)
   const search = useAppStore((s) => s.filters.search)
   const filters = useAppStore((s) => s.filters)
   const setFilters = useAppStore((s) => s.setFilters)
@@ -381,6 +384,22 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
               <span className="hidden sm:inline">{t('topbar.addTask')}</span>
             </Button>
           )}
+
+          {/* 通知与日志：铃铛入口带未读角标，桌面与移动端都常驻顶栏 */}
+          <button
+            type="button"
+            onClick={onOpenNotify}
+            title={t('notify.bellTitle')}
+            aria-label={notifyUnread > 0 ? `${t('notify.bellTitle')} (${notifyUnread})` : t('notify.bellTitle')}
+            className="tm-press relative flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-gray-400"
+          >
+            <Bell className="h-5 w-5" strokeWidth={1.75} />
+            {notifyUnread > 0 && (
+              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm sm:right-0 sm:top-0">
+                {notifyUnread > 99 ? '99+' : notifyUnread}
+              </span>
+            )}
+          </button>
 
           {/* 头像菜单：统计 / 主题 / 语言 / 设置 */}
           <Popover open={avatarOpen} onOpenChange={setAvatarOpen}>

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/sushazhi/seedark/backend/internal/models"
+	"github.com/sushazhi/seedark/backend/internal/notify"
 	"github.com/sushazhi/seedark/backend/internal/platform"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
 )
@@ -42,7 +44,9 @@ type wsClient struct {
 type Hub struct {
 	rpc          *rpc.Manager
 	plat         platform.Platform
+	notify       *notify.Service
 	pollInterval atomic.Int64 // 纳秒，支持运行期热调整
+	connFailing  atomic.Bool  // 下载器连接是否处于失败状态（用于只在状态切换时通知）
 
 	mu          sync.RWMutex
 	curTorrents []*models.Torrent // 最近一轮种子快照（新客户端接入时全量补发）
@@ -74,6 +78,9 @@ func NewHub(manager *rpc.Manager, interval time.Duration, plat platform.Platform
 	h.pollInterval.Store(interval.Nanoseconds())
 	return h
 }
+
+// SetNotifier 注入通知服务（需在 Start 之前调用）
+func (h *Hub) SetNotifier(n *notify.Service) { h.notify = n }
 
 // Wait 等待 Hub 的广播与轮询循环退出。应在 Start 后调用。
 func (h *Hub) Wait() { h.wg.Wait() }
@@ -224,8 +231,10 @@ func (h *Hub) pollLocked(parent context.Context) {
 	torrents, err := h.rpc.GetTorrentsFresh(ctx)
 	if err != nil {
 		slog.Error("轮询种子失败", "err", err)
+		h.noteConnectionFailure(err)
 		return
 	}
+	h.noteConnectionRecovered()
 	// 下载器列表按只读快照共享；同一对象指针未变表示缓存快照未变，可复用上一轮 JSON。
 	h.mu.RLock()
 	prev := h.prevByID
@@ -235,6 +244,9 @@ func (h *Hub) pollLocked(parent context.Context) {
 	if err != nil {
 		slog.Error("序列化种子数据失败", "err", err)
 		return
+	}
+	if prev != nil {
+		h.detectTorrentEvents(prevModels, torrents)
 	}
 
 	var data []byte
@@ -306,6 +318,84 @@ func (h *Hub) pollLocked(parent context.Context) {
 	select {
 	case h.broadcast <- data:
 	case <-parent.Done():
+	}
+}
+
+// noteConnectionFailure 下载器连接异常：只在正常→失败的状态切换时发一次通知，避免每轮刷屏。
+func (h *Hub) noteConnectionFailure(err error) {
+	if h.notify == nil || err == nil {
+		return
+	}
+	if h.connFailing.Swap(true) {
+		return
+	}
+	h.notify.Add(notify.Notification{
+		Level:    notify.LevelError,
+		Category: notify.CategoryConnection,
+		Event:    "connection.lost",
+		Title:    "下载器连接中断",
+		Message:  "无法从下载器获取种子列表：" + err.Error(),
+		Params:   map[string]string{"error": err.Error()},
+	})
+}
+
+// noteConnectionRecovered 下载器连接恢复：只在失败→正常的切换时通知。
+func (h *Hub) noteConnectionRecovered() {
+	if h.notify == nil {
+		return
+	}
+	if !h.connFailing.Swap(false) {
+		return
+	}
+	h.notify.Add(notify.Notification{
+		Level:    notify.LevelSuccess,
+		Category: notify.CategoryConnection,
+		Event:    "connection.restored",
+		Title:    "下载器连接已恢复",
+		Message:  "已重新连接到下载器，种子列表恢复更新。",
+	})
+}
+
+// detectTorrentEvents 对比相邻两轮快照，为「下载完成」与「任务新出现错误」生成通知。
+// 首轮（prevModels == nil）不通知，避免启动时把历史错误一次性刷出来。
+func (h *Hub) detectTorrentEvents(prev map[int64]*models.Torrent, current []*models.Torrent) {
+	if h.notify == nil || prev == nil {
+		return
+	}
+	for _, t := range current {
+		if t == nil {
+			continue
+		}
+		old := prev[t.ID]
+		if old == nil {
+			continue
+		}
+		if old.PercentDone < 1 && t.PercentDone >= 1 {
+			h.notify.Add(notify.Notification{
+				Level:    notify.LevelSuccess,
+				Category: notify.CategoryTorrent,
+				Event:    "torrent.completed",
+				Title:    "下载完成",
+				Message:  "「" + t.Name + "」已下载完成",
+				Params:   map[string]string{"name": t.Name},
+			})
+		}
+		if t.Error > 0 && old.Error != t.Error {
+			msg := t.ErrorString
+			if msg == "" {
+				msg = "错误码 " + strconv.FormatInt(t.Error, 10)
+			}
+			h.notify.Add(notify.Notification{
+				Level:        notify.LevelWarning,
+				Category:     notify.CategoryTorrent,
+				Event:        "torrent.error",
+				Title:        "任务出错",
+				Message:      "「" + t.Name + "」出现错误：" + msg,
+				Params:       map[string]string{"name": t.Name, "error": msg},
+				DedupeKey:    "torrent-error:" + t.HashString + ":" + msg,
+				DedupeWindow: time.Hour,
+			})
+		}
 	}
 }
 
