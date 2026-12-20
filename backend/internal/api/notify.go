@@ -250,3 +250,33 @@ func (h *Handler) feishuAuthLogout(c *gin.Context) {
 	}
 	respond(c, h.notify.FeishuAuthLogout())
 }
+
+// dingtalkAuthStatus 钉钉扫码创建应用机器人状态
+func (h *Handler) dingtalkAuthStatus(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	refresh := c.DefaultQuery("refresh", "1") != "0"
+	respond(c, h.notify.DingTalkAuthStatus(refresh))
+}
+
+// dingtalkAuthQRCode 生成钉钉扫码创建应用机器人二维码
+func (h *Handler) dingtalkAuthQRCode(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	status, err := h.notify.DingTalkAuthRefreshQRCode()
+	if err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond(c, status)
+}
+
+// dingtalkAuthLogout 解除钉钉应用机器人绑定
+func (h *Handler) dingtalkAuthLogout(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	respond(c, h.notify.DingTalkAuthLogout())
+}

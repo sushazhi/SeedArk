@@ -135,6 +135,13 @@ type Service struct {
 	feishuMu           sync.Mutex
 	feishuPath         string
 	feishuState        feishuAuthState
+
+	// 钉钉扫码创建应用机器人状态与主动消息 API 基地址
+	dingtalkAPIBase  string
+	dingtalkAuthBase string
+	dingtalkMu       sync.Mutex
+	dingtalkPath     string
+	dingtalkState    dingTalkAuthState
 }
 
 // New 创建通知服务并从 dataDir 加载历史通知与推送渠道设置。
@@ -157,6 +164,8 @@ func New(dataDir string) (*Service, error) {
 		qqBindBase:         defaultQQBindBase,
 		feishuAuthBase:     defaultFeishuAuthBase,
 		feishuLarkAuthBase: defaultFeishuLarkAuthBase,
+		dingtalkAPIBase:    defaultDingTalkAPIBase,
+		dingtalkAuthBase:   defaultDingTalkAuthBase,
 		clawState: clawBotState{
 			KnownTargets:  map[string]clawBotTargetState{},
 			ContextTokens: map[string]string{},
@@ -170,9 +179,11 @@ func New(dataDir string) (*Service, error) {
 	s.clawPath = filepath.Join(dataDir, "clawbot.json")
 	s.qqPath = filepath.Join(dataDir, "qqbot.json")
 	s.feishuPath = filepath.Join(dataDir, "feishu-auth.json")
+	s.dingtalkPath = filepath.Join(dataDir, "dingtalk-auth.json")
 	s.loadClawBotState()
 	s.loadQQBotState()
 	s.loadFeishuAuthState()
+	s.loadDingTalkAuthState()
 	data, err := os.ReadFile(s.path)
 	switch {
 	case err == nil:

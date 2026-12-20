@@ -82,6 +82,9 @@ import {
   demoClawBotLogout,
   demoClawBotQRCode,
   demoClawBotStatus,
+  demoDingTalkAuthLogout,
+  demoDingTalkAuthQRCode,
+  demoDingTalkAuthStatus,
   demoFeishuAuthLogout,
   demoFeishuAuthQRCode,
   demoFeishuAuthStatus,
@@ -401,6 +404,11 @@ export const demoAdapter: AxiosAdapter = async (config) => {
   }
   if (url === '/notifications/feishu/qrcode' && method === 'post') return respond(config, demoFeishuAuthQRCode())
   if (url === '/notifications/feishu/logout' && method === 'post') return respond(config, demoFeishuAuthLogout())
+  if (url === '/notifications/dingtalk/status' && method === 'get') {
+    return respond(config, demoDingTalkAuthStatus(String(params.refresh ?? '1') !== '0'))
+  }
+  if (url === '/notifications/dingtalk/qrcode' && method === 'post') return respond(config, demoDingTalkAuthQRCode())
+  if (url === '/notifications/dingtalk/logout' && method === 'post') return respond(config, demoDingTalkAuthLogout())
   if (url === '/notifications/settings' && method === 'get') return respond(config, demoNotifySettings())
   if (url === '/notifications/settings' && method === 'put') {
     const r = demoNotifySaveSettings(body)

@@ -201,6 +201,34 @@ export const CHANNEL_META: ChannelMeta[] = [
         secret: true,
         hintKey: 'notify.settings.hints.dingtalkSecret',
       },
+      {
+        key: 'clientId',
+        labelKey: 'notify.settings.fields.dingtalkClientId',
+        placeholder: 'dingxxxxxxxxxxxx',
+        hintKey: 'notify.settings.hints.dingtalkApp',
+      },
+      {
+        key: 'clientSecret',
+        labelKey: 'notify.settings.fields.dingtalkClientSecret',
+        secret: true,
+      },
+      {
+        key: 'targetType',
+        labelKey: 'notify.settings.fields.dingtalkTargetType',
+        placeholder: 'user / group',
+        hintKey: 'notify.settings.hints.dingtalkTargetType',
+      },
+      {
+        key: 'userId',
+        labelKey: 'notify.settings.fields.dingtalkUserId',
+        placeholder: 'staffId',
+        hintKey: 'notify.settings.hints.dingtalkTarget',
+      },
+      {
+        key: 'openConversationId',
+        labelKey: 'notify.settings.fields.dingtalkOpenConversationId',
+        placeholder: 'cidxxxxxxxxxxxx',
+      },
     ],
   },
   {

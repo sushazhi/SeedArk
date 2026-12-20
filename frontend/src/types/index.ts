@@ -632,6 +632,9 @@ export interface BotQRAuthStatus {
   connected: boolean
   accountId?: string
   appId?: string
+  clientId?: string
+  userId?: string
+  openConversationId?: string
   openId?: string
   qrcode?: string
   qrcodeUrl?: string

@@ -347,6 +347,9 @@ func (h *Handler) Register(r *gin.Engine, prefix string) {
 		api.GET("/notifications/feishu/status", h.feishuAuthStatus)
 		api.POST("/notifications/feishu/qrcode", h.feishuAuthQRCode)
 		api.POST("/notifications/feishu/logout", h.feishuAuthLogout)
+		api.GET("/notifications/dingtalk/status", h.dingtalkAuthStatus)
+		api.POST("/notifications/dingtalk/qrcode", h.dingtalkAuthQRCode)
+		api.POST("/notifications/dingtalk/logout", h.dingtalkAuthLogout)
 		api.DELETE("/notifications/:id", h.deleteNotification)
 		api.DELETE("/notifications", h.clearNotifications)
 		// 系统日志（后端 slog 捕获）

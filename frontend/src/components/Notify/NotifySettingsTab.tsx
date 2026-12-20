@@ -49,10 +49,10 @@ function statusesFromSettings(settings: NotificationSettings): Record<string, Ch
   return next
 }
 
-type QRChannelType = 'wechatclawbot' | 'qqbot' | 'feishu'
+type QRChannelType = 'wechatclawbot' | 'qqbot' | 'feishu' | 'dingtalk'
 
 function isQRChannel(type: string | null | undefined): type is QRChannelType {
-  return type === 'wechatclawbot' || type === 'qqbot' || type === 'feishu'
+  return type === 'wechatclawbot' || type === 'qqbot' || type === 'feishu' || type === 'dingtalk'
 }
 
 interface BotQRLoginPanelProps {
@@ -107,7 +107,7 @@ function BotQRLoginPanel({
   }, [qrcodeUrl])
 
   const connected = Boolean(status?.connected)
-  const accountId = status?.accountId || status?.appId
+  const accountId = status?.accountId || status?.appId || status?.clientId
 
   return (
     <div className="mb-3 rounded-lg border border-gray-200/70 bg-white/55 p-3 dark:border-white/10 dark:bg-white/[0.04]">
@@ -205,9 +205,10 @@ export function NotifySettingsTab() {
   const [clawStatus, setClawStatus] = useState<ClawBotStatus | null>(null)
   const [clawBusy, setClawBusy] = useState(false)
   const [clawLogoutBusy, setClawLogoutBusy] = useState(false)
-  const [botStatuses, setBotStatuses] = useState<Record<'qqbot' | 'feishu', BotQRAuthStatus | null>>({
+  const [botStatuses, setBotStatuses] = useState<Record<'qqbot' | 'feishu' | 'dingtalk', BotQRAuthStatus | null>>({
     qqbot: null,
     feishu: null,
+    dingtalk: null,
   })
   const [qrBusyType, setQrBusyType] = useState<string | null>(null)
   const [qrLogoutType, setQrLogoutType] = useState<string | null>(null)
@@ -255,20 +256,27 @@ export function NotifySettingsTab() {
     void load()
   }, [load])
 
-  const applyBotStatusDraft = useCallback((type: 'qqbot' | 'feishu', st: BotQRAuthStatus) => {
+  const applyBotStatusDraft = useCallback((type: 'qqbot' | 'feishu' | 'dingtalk', st: BotQRAuthStatus) => {
     if (!st.connected) return
     setDrafts((prev) => {
       const current = prev[type]
       if (!current) return prev
       const config = { ...current.config }
       let changed = false
-      if (!config.appId && st.appId) {
-        config.appId = st.appId
-        changed = true
-      }
-      if (!config.openId && st.openId) {
-        config.openId = st.openId
-        changed = true
+      if (type === 'dingtalk') {
+        if (!config.clientId && st.clientId) {
+          config.clientId = st.clientId
+          changed = true
+        }
+      } else {
+        if (!config.appId && st.appId) {
+          config.appId = st.appId
+          changed = true
+        }
+        if (!config.openId && st.openId) {
+          config.openId = st.openId
+          changed = true
+        }
       }
       return changed ? { ...prev, [type]: { ...current, config } } : prev
     })
@@ -290,11 +298,16 @@ export function NotifySettingsTab() {
           if (cancelled) return
           setBotStatuses((prev) => ({ ...prev, qqbot: st }))
           applyBotStatusDraft('qqbot', st)
-        } else {
+        } else if (expanded === 'feishu') {
           const st = await notifyApi.feishuAuthStatus(true)
           if (cancelled) return
           setBotStatuses((prev) => ({ ...prev, feishu: st }))
           applyBotStatusDraft('feishu', st)
+        } else if (expanded === 'dingtalk') {
+          const st = await notifyApi.dingtalkAuthStatus(true)
+          if (cancelled) return
+          setBotStatuses((prev) => ({ ...prev, dingtalk: st }))
+          applyBotStatusDraft('dingtalk', st)
         }
       } catch {
         // 状态轮询静默失败，避免每轮弹出错误提示
@@ -416,11 +429,16 @@ export function NotifySettingsTab() {
     }
   }
 
-  const handleBotQRCode = async (type: 'qqbot' | 'feishu') => {
+  const handleBotQRCode = async (type: 'qqbot' | 'feishu' | 'dingtalk') => {
     if (qrBusyType) return
     setQrBusyType(type)
     try {
-      const st = type === 'qqbot' ? await notifyApi.qqBotQRCode() : await notifyApi.feishuAuthQRCode()
+      const st =
+        type === 'qqbot'
+          ? await notifyApi.qqBotQRCode()
+          : type === 'feishu'
+            ? await notifyApi.feishuAuthQRCode()
+            : await notifyApi.dingtalkAuthQRCode()
       setBotStatuses((prev) => ({ ...prev, [type]: st }))
       applyBotStatusDraft(type, st)
     } catch {
@@ -430,22 +448,38 @@ export function NotifySettingsTab() {
     }
   }
 
-  const handleBotLogout = async (type: 'qqbot' | 'feishu') => {
+  const handleBotLogout = async (type: 'qqbot' | 'feishu' | 'dingtalk') => {
     if (qrLogoutType) return
     setQrLogoutType(type)
     try {
-      const st = type === 'qqbot' ? await notifyApi.qqBotLogout() : await notifyApi.feishuAuthLogout()
+      const st =
+        type === 'qqbot'
+          ? await notifyApi.qqBotLogout()
+          : type === 'feishu'
+            ? await notifyApi.feishuAuthLogout()
+            : await notifyApi.dingtalkAuthLogout()
       setBotStatuses((prev) => ({ ...prev, [type]: st }))
       setDrafts((prev) => {
         const current = prev[type]
         if (!current) return prev
         const config = { ...current.config }
-        delete config.appId
-        delete config.appSecret
+        if (type === 'dingtalk') {
+          delete config.clientId
+          delete config.clientSecret
+        } else {
+          delete config.appId
+          delete config.appSecret
+        }
         return { ...prev, [type]: { ...current, config } }
       })
       toast.success(
-        t(type === 'qqbot' ? 'notify.settings.botAuth.qqbotLogoutDone' : 'notify.settings.botAuth.feishuLogoutDone'),
+        t(
+          type === 'qqbot'
+            ? 'notify.settings.botAuth.qqbotLogoutDone'
+            : type === 'feishu'
+              ? 'notify.settings.botAuth.feishuLogoutDone'
+              : 'notify.settings.botAuth.dingtalkLogoutDone',
+        ),
       )
     } catch {
       // 请求层统一提示
@@ -645,17 +679,25 @@ export function NotifySettingsTab() {
                           ? 'notify.settings.clawbot.loginTitle'
                           : qrType === 'qqbot'
                             ? 'notify.settings.botAuth.qqbotTitle'
-                            : 'notify.settings.botAuth.feishuTitle',
+                            : qrType === 'feishu'
+                              ? 'notify.settings.botAuth.feishuTitle'
+                              : 'notify.settings.botAuth.dingtalkTitle',
                       )}
                       hint={t(
                         qrType === 'wechatclawbot'
                           ? 'notify.settings.clawbot.loginHint'
                           : qrType === 'qqbot'
                             ? 'notify.settings.botAuth.qqbotHint'
-                            : 'notify.settings.botAuth.feishuHint',
+                            : qrType === 'feishu'
+                              ? 'notify.settings.botAuth.feishuHint'
+                              : 'notify.settings.botAuth.dingtalkHint',
                       )}
                       accountLabelKey={
-                        qrType === 'wechatclawbot' ? 'notify.settings.clawbot.account' : 'notify.settings.botAuth.appId'
+                        qrType === 'wechatclawbot'
+                          ? 'notify.settings.clawbot.account'
+                          : qrType === 'dingtalk'
+                            ? 'notify.settings.botAuth.clientId'
+                            : 'notify.settings.botAuth.appId'
                       }
                       scanHint={t(
                         qrType === 'wechatclawbot' ? 'notify.settings.clawbot.scanHint' : 'notify.settings.botAuth.scanHint',

@@ -33,6 +33,11 @@ func (s *Service) preserveManagedChannelConfig(raw Channel) Channel {
 			return raw
 		}
 		keys = []string{"appId", "appSecret"}
+	case ChannelDingTalk:
+		if !s.dingtalkManaged() {
+			return raw
+		}
+		keys = []string{"clientId", "clientSecret"}
 	default:
 		return raw
 	}

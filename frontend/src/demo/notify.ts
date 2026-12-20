@@ -112,7 +112,6 @@ const REQUIRED_FIELDS: Record<string, string[]> = {
   telegram: ['botToken', 'chatId'],
   feishu: ['appId', 'appSecret'],
   wechat: ['corpId', 'agentId', 'appSecret'],
-  dingtalk: ['webhook'],
   slack: ['botToken', 'channel'],
   discord: ['botToken', 'channelId'],
   synologychat: ['webhook'],
@@ -148,6 +147,28 @@ let demoFeishuQrAt = 0
 let demoFeishuQrCode = ''
 let demoQQManaged = false
 let demoFeishuManaged = false
+let demoDingQrAt = 0
+let demoDingQrCode = ''
+let demoDingManaged = false
+
+function validateDingTalkConfig(config: Record<string, string>): string | null {
+  const clientId = (config.clientId ?? '').trim()
+  const clientSecret = (config.clientSecret ?? '').trim()
+  if (clientId || clientSecret) {
+    if (!clientId || !clientSecret) return '钉钉 Client ID 和 Client Secret 不能为空'
+    let targetType = (config.targetType ?? '').trim().toLowerCase()
+    if (targetType === 'private') targetType = 'user'
+    if (targetType && targetType !== 'user' && targetType !== 'group') return '接收目标类型仅支持 user 或 group'
+    const userId = (config.userId ?? '').trim()
+    const conversationId = (config.openConversationId ?? '').trim()
+    if (!targetType) targetType = conversationId && !userId ? 'group' : 'user'
+    if (targetType === 'user' && !userId) return '选择单聊时需填写接收用户 userId'
+    if (targetType === 'group' && !conversationId) return '选择群聊时需填写群 openConversationId'
+    return null
+  }
+  if (!(config.webhook ?? '').trim()) return 'Webhook 地址不能为空'
+  return null
+}
 
 function unreadCount(): number {
   return items.filter((x) => !x.read).length
@@ -255,6 +276,25 @@ export function demoNotifySaveSettings(body: Record<string, unknown>): { ok: tru
         if (!config[key] && prev?.config[key]) config[key] = prev.config[key]
       }
     }
+    if (type === 'dingtalk') {
+      if (demoDingManaged) {
+        for (const key of ['clientId', 'clientSecret']) {
+          if (!config[key] && prev?.config[key]) config[key] = prev.config[key]
+        }
+      }
+      if (enabled) {
+        const err = validateDingTalkConfig(config)
+        if (err) return { ok: false, error: err }
+      }
+      next.push({
+        type,
+        enabled,
+        config,
+        lastDeliveredAt: prev?.lastDeliveredAt ?? 0,
+        lastError: prev?.lastError ?? '',
+      })
+      continue
+    }
     if (enabled) {
       for (const key of REQUIRED_FIELDS[type] ?? []) {
         if (!config[key]) {
@@ -297,6 +337,10 @@ export function demoNotifyTestChannel(type: string): { ok: true; data: { ok: tru
   }
   if (type === 'qqbot' && !ch.config.openId && !ch.config.groupOpenId) {
     return { ok: false, error: '单聊 OpenID 和群聊 Group OpenID 至少填写一项' }
+  }
+  if (type === 'dingtalk') {
+    const err = validateDingTalkConfig(ch.config)
+    if (err) return { ok: false, error: err }
   }
   ch.lastDeliveredAt = now()
   ch.lastError = ''
@@ -528,4 +572,61 @@ export function demoFeishuAuthLogout(): BotQRAuthStatus {
   demoFeishuQrAt = 0
   demoFeishuQrCode = ''
   return demoFeishuAuthStatus(false)
+}
+
+export function demoDingTalkAuthStatus(refresh = true): BotQRAuthStatus {
+  const ch = channels.find((c) => c.type === 'dingtalk')
+  if (!ch) return { connected: false }
+  if (ch.config.clientId && ch.config.clientSecret) {
+    return {
+      connected: true,
+      clientId: ch.config.clientId,
+      userId: ch.config.userId,
+      openConversationId: ch.config.openConversationId,
+    }
+  }
+  if (demoDingQrAt > 0 && refresh && Date.now() - demoDingQrAt > 2500) {
+    ch.config = {
+      ...ch.config,
+      clientId: 'ding_demo_client',
+      clientSecret: 'demo-dingtalk-secret',
+    }
+    demoDingManaged = true
+    demoDingQrAt = 0
+    demoDingQrCode = ''
+    return demoDingTalkAuthStatus(false)
+  }
+  return {
+    connected: false,
+    qrcode: demoDingQrAt > 0 ? demoDingQrCode : undefined,
+    qrcodeUrl: demoDingQrAt > 0
+      ? `https://open.dingtalk.com/scan?device_code=${encodeURIComponent(demoDingQrCode)}`
+      : undefined,
+    qrcodeStatus: demoDingQrAt > 0 ? 'waiting' : undefined,
+    qrcodeUpdatedAt: demoDingQrAt > 0 ? Math.floor(demoDingQrAt / 1000) : undefined,
+  }
+}
+
+export function demoDingTalkAuthQRCode(): BotQRAuthStatus {
+  const ch = channels.find((c) => c.type === 'dingtalk')
+  if (!ch) return { connected: false }
+  if (!ch.config.clientId || !ch.config.clientSecret) {
+    demoDingQrAt = Date.now()
+    demoDingQrCode = `demo-dingtalk-device-${demoDingQrAt}`
+  }
+  return demoDingTalkAuthStatus(false)
+}
+
+export function demoDingTalkAuthLogout(): BotQRAuthStatus {
+  const ch = channels.find((c) => c.type === 'dingtalk')
+  if (ch) {
+    const config = { ...ch.config }
+    delete config.clientId
+    delete config.clientSecret
+    ch.config = config
+  }
+  demoDingManaged = false
+  demoDingQrAt = 0
+  demoDingQrCode = ''
+  return demoDingTalkAuthStatus(false)
 }

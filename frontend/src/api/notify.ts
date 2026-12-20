@@ -88,6 +88,15 @@ export const notifyApi = {
   feishuAuthLogout() {
     return request<BotQRAuthStatus>(client.post('/notifications/feishu/logout'))
   },
+  dingtalkAuthStatus(refresh = true) {
+    return request<BotQRAuthStatus>(client.get('/notifications/dingtalk/status', { params: { refresh: refresh ? 1 : 0 } }))
+  },
+  dingtalkAuthQRCode() {
+    return request<BotQRAuthStatus>(client.post('/notifications/dingtalk/qrcode'))
+  },
+  dingtalkAuthLogout() {
+    return request<BotQRAuthStatus>(client.post('/notifications/dingtalk/logout'))
+  },
 }
 
 export const logApi = {

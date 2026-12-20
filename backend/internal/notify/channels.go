@@ -69,7 +69,7 @@ var channelFields = map[string][]string{
 	ChannelQQBot:         {"appId", "appSecret", "openId", "groupOpenId", "targetType"},
 	ChannelFeishu:        {"appId", "appSecret", "openId", "chatId", "baseUrl"},
 	ChannelTelegram:      {"botToken", "chatId", "topicId", "apiUrl", "proxy"},
-	ChannelDingTalk:      {"webhook", "secret"},
+	ChannelDingTalk:      {"webhook", "secret", "clientId", "clientSecret", "targetType", "userId", "openConversationId"},
 	ChannelSlack:         {"botToken", "channel"},
 	ChannelDiscord:       {"botToken", "channelId"},
 	ChannelSynologyChat:  {"webhook"},
@@ -344,6 +344,43 @@ func validateChannelConfig(typ string, cfg map[string]string, enabled bool) erro
 			}
 		}
 	case ChannelDingTalk:
+		clientID := strings.TrimSpace(cfg["clientId"])
+		clientSecret := strings.TrimSpace(cfg["clientSecret"])
+		// 填了 Client ID / Client Secret 即使用应用机器人主动消息，否则沿用群自定义机器人 Webhook。
+		if clientID != "" || clientSecret != "" {
+			targetType := strings.ToLower(strings.TrimSpace(cfg["targetType"]))
+			if targetType != "" && targetType != "user" && targetType != "private" && targetType != "group" {
+				return errors.New("接收目标类型仅支持 user 或 group")
+			}
+			if targetType == "private" {
+				targetType = "user"
+			}
+			if !enabled {
+				return nil
+			}
+			if clientID == "" || clientSecret == "" {
+				return errors.New("钉钉 Client ID 和 Client Secret 不能为空")
+			}
+			userID := strings.TrimSpace(cfg["userId"])
+			conversationID := strings.TrimSpace(cfg["openConversationId"])
+			if targetType == "" {
+				if conversationID != "" && userID == "" {
+					targetType = "group"
+				} else {
+					targetType = "user"
+				}
+			}
+			if targetType == "user" && userID == "" {
+				return errors.New("选择单聊时需填写接收用户 userId")
+			}
+			if targetType == "group" && conversationID == "" {
+				return errors.New("选择群聊时需填写群 openConversationId")
+			}
+			return nil
+		}
+		if !enabled {
+			return nil
+		}
 		return checkURL("webhook", "Webhook 地址", true)
 	case ChannelSlack:
 		return require("Bot Token 和频道", "botToken", "channel")
@@ -663,6 +700,9 @@ func (s *Service) sendWeChat(ctx context.Context, cfg map[string]string, n Notif
 }
 
 func (s *Service) sendDingTalk(ctx context.Context, cfg map[string]string, n Notification) error {
+	if strings.TrimSpace(cfg["clientId"]) != "" || strings.TrimSpace(cfg["clientSecret"]) != "" {
+		return s.sendDingTalkRobot(ctx, cfg, n)
+	}
 	endpoint := cfg["webhook"]
 	if secret := cfg["secret"]; secret != "" {
 		u, err := url.Parse(endpoint)
@@ -699,6 +739,108 @@ func dingTalkSign(secret, timestamp string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(timestamp + "\n" + secret))
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// sendDingTalkRobot 通过钉钉开放平台发送应用机器人主动消息。
+// 协议参考 dsh-im src/channels/dingtalk/dingtalk-api.mjs：
+// 先用 clientId/clientSecret 换取 accessToken，再按 userId 或 openConversationId 调用机器人消息接口。
+func (s *Service) sendDingTalkRobot(ctx context.Context, cfg map[string]string, n Notification) error {
+	clientID := strings.TrimSpace(cfg["clientId"])
+	clientSecret := strings.TrimSpace(cfg["clientSecret"])
+	if clientID == "" || clientSecret == "" {
+		return errors.New("钉钉 Client ID 和 Client Secret 不能为空")
+	}
+	apiBase := s.dingtalkAPIClientBaseURL()
+	raw, _, err := s.postJSON(ctx, s.client, apiBase+"/v1.0/oauth2/accessToken", nil, map[string]string{
+		"appKey":    clientID,
+		"appSecret": clientSecret,
+	})
+	if err != nil {
+		return fmt.Errorf("钉钉获取访问令牌失败：%w", err)
+	}
+	var tokenRes struct {
+		AccessToken string `json:"accessToken"`
+		ExpireIn    int    `json:"expireIn"`
+		ErrCode     int    `json:"errcode"`
+		ErrMsg      string `json:"errmsg"`
+		Code        string `json:"code"`
+		Message     string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &tokenRes); err != nil {
+		return errors.New("钉钉访问令牌返回无法解析")
+	}
+	if tokenRes.AccessToken == "" {
+		msg := strings.TrimSpace(tokenRes.ErrMsg)
+		if msg == "" {
+			msg = strings.TrimSpace(tokenRes.Message)
+		}
+		if msg == "" {
+			msg = "响应缺少 accessToken"
+		}
+		return errors.New("钉钉获取访问令牌失败：" + msg)
+	}
+
+	targetType := strings.ToLower(strings.TrimSpace(cfg["targetType"]))
+	if targetType == "private" {
+		targetType = "user"
+	}
+	userID := strings.TrimSpace(cfg["userId"])
+	conversationID := strings.TrimSpace(cfg["openConversationId"])
+	if targetType == "" {
+		if conversationID != "" && userID == "" {
+			targetType = "group"
+		} else {
+			targetType = "user"
+		}
+	}
+	title := singleLine(n.Title)
+	if title == "" {
+		title = "SeedArk 通知"
+	}
+	msgParam, err := json.Marshal(map[string]string{
+		"title": title,
+		"text":  truncateUTF8(renderMarkdown(n), 18000),
+	})
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{
+		"robotCode": clientID,
+		"msgKey":    "sampleMarkdown",
+		"msgParam":  string(msgParam),
+	}
+	endpoint := apiBase + "/v1.0/robot/oToMessages/batchSend"
+	if targetType == "group" {
+		if conversationID == "" {
+			return errors.New("钉钉群 openConversationId 不能为空")
+		}
+		payload["openConversationId"] = conversationID
+		endpoint = apiBase + "/v1.0/robot/groupMessages/send"
+	} else {
+		if userID == "" {
+			return errors.New("钉钉接收用户 userId 不能为空")
+		}
+		payload["userIds"] = []string{userID}
+	}
+	raw, _, err = s.postJSON(ctx, s.client, endpoint, map[string]string{
+		"x-acs-dingtalk-access-token": tokenRes.AccessToken,
+	}, payload)
+	if err != nil {
+		return fmt.Errorf("钉钉应用机器人发送失败：%w", err)
+	}
+	var sendRes struct {
+		ProcessQueryKey string `json:"processQueryKey"`
+		Code            string `json:"code"`
+		Message         string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &sendRes); err == nil && sendRes.Code != "" && sendRes.ProcessQueryKey == "" {
+		msg := strings.TrimSpace(sendRes.Message)
+		if msg == "" {
+			msg = sendRes.Code
+		}
+		return errors.New("钉钉应用机器人返回错误：" + msg)
+	}
+	return nil
 }
 
 func (s *Service) sendSlack(ctx context.Context, cfg map[string]string, n Notification) error {
