@@ -1784,7 +1784,7 @@ export default {
         app: '应用',
         policy: '做种策略',
         automove: '自动管理',
-        pt: 'PT 中心',
+        pt: '保种台',
         traffic: '流量',
         notify: '通知',
       },

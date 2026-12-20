@@ -1780,7 +1780,7 @@ export default {
         app: 'App',
         policy: 'Seed policy',
         automove: 'Auto manage',
-        pt: 'PT center',
+        pt: 'Seed Desk',
         traffic: 'Traffic',
         notify: 'Notify',
       },

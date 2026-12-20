@@ -62,7 +62,7 @@ func newRuntimeServices(
 
 	ptSvc, err := pt.New(manager, store, cfg.DataDir)
 	if err != nil {
-		slog.Warn("PT 中心服务初始化失败，相关接口将不可用", "err", err)
+		slog.Warn("保种台服务初始化失败，相关接口将不可用", "err", err)
 		ptSvc = nil
 	}
 	if ptSvc != nil {

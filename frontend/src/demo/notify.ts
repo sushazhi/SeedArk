@@ -390,7 +390,7 @@ let logs: LogEntry[] = [
   { time: base - 42000, level: 'info', source: 'automove', message: '自动文件管理：已移动', fields: { torrent: 'Big.Buck.Bunny.2008.1080p', to: '/volume1/video', rule: '电影归档' } },
   { time: base - 43000, level: 'info', source: 'automove', message: '自动文件管理完成', fields: { moved: '2' } },
   { time: base - 90000, level: 'warn', source: 'notify', message: '通知：推送失败', fields: { channel: 'webhook', err: 'HTTP 502' } },
-  { time: base - 120000, level: 'warn', source: 'pt', message: 'PT 中心：采样失败', fields: { err: 'context deadline exceeded' } },
+  { time: base - 120000, level: 'warn', source: 'pt', message: '保种台：采样失败', fields: { err: 'context deadline exceeded' } },
   { time: base - 180000, level: 'error', source: 'http', message: 'request', fields: { method: 'POST', path: '/api/torrents/delete', status: '502', duration: '10012ms' } },
   { time: base - 240000, level: 'info', source: 'http', message: 'request', fields: { method: 'GET', path: '/api/torrents', status: '200', duration: '18ms' } },
   { time: base - 300000, level: 'info', source: 'app', message: '已连接下载器', fields: { kind: 'qbittorrent', version: '5.1.2' } },

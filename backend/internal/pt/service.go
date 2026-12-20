@@ -52,12 +52,12 @@ func New(manager *rpc.Manager, st *state.Store, dataDir string) (*Service, error
 
 // Run 后台循环：每 60s 采样一次上传高水位。采样失败只记日志，不影响面板。
 func (s *Service) Run(ctx context.Context) {
-	slog.Info("PT 中心服务已启动")
+	slog.Info("保种台服务已启动")
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	for {
 		if _, err := s.Sample(ctx); err != nil && ctx.Err() == nil {
-			slog.Warn("PT 中心：采样失败", "err", err)
+			slog.Warn("保种台：采样失败", "err", err)
 		}
 		select {
 		case <-ctx.Done():
