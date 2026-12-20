@@ -577,16 +577,33 @@ export interface NotificationSummary {
   total: number
 }
 
-export interface WebhookSettings {
+export type NotificationChannelType =
+  | 'wechat'
+  | 'feishu'
+  | 'telegram'
+  | 'dingtalk'
+  | 'slack'
+  | 'discord'
+  | 'synologychat'
+  | 'vocechat'
+  | 'webhook'
+
+export interface NotificationChannel {
+  type: string
   enabled: boolean
-  url: string
-  secret: string
+  config?: Record<string, string>
+}
+
+export interface NotificationChannelStatus {
+  type: string
+  enabled: boolean
+  config: Record<string, string>
   lastDeliveredAt: number
   lastError: string
 }
 
 export interface NotificationSettings {
-  webhook: WebhookSettings
+  channels: NotificationChannelStatus[]
 }
 
 // 系统日志（后端 slog 捕获）

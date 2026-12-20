@@ -1,5 +1,13 @@
 import { client, request } from './client'
-import type { ApiResponse, LogList, NotificationItem, NotificationList, NotificationSettings, NotificationSummary } from '@/types'
+import type {
+  ApiResponse,
+  LogList,
+  NotificationChannel,
+  NotificationItem,
+  NotificationList,
+  NotificationSettings,
+  NotificationSummary,
+} from '@/types'
 
 export interface NotificationListParams {
   filter?: 'all' | 'unread'
@@ -42,11 +50,14 @@ export const notifyApi = {
   getSettings() {
     return request<NotificationSettings>(client.get('/notifications/settings'))
   },
-  saveSettings(payload: { enabled: boolean; url: string; secret: string }) {
+  saveSettings(payload: { channels: NotificationChannel[] }) {
     return request<NotificationSettings>(client.put('/notifications/settings', payload))
   },
   test() {
     return request<NotificationItem>(client.post('/notifications/test'))
+  },
+  testChannel(channel: string) {
+    return request<{ ok: boolean }>(client.post('/notifications/test', { channel }))
   },
 }
 

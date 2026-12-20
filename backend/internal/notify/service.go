@@ -1,20 +1,17 @@
 // Package notify 提供站内通知中心：事件落盘、已读管理、筛选查询，
-// 以及可选的 Webhook 推送。设计参考成熟通知项目的常见做法：
-// 通知带级别/分类/未读态、同类事件去重、最多保留固定条数、Webhook 异步投递不阻塞主流程。
+// 以及可选的多种外部推送渠道（企业微信、飞书、Telegram、钉钉、Slack、Discord、
+// Synology Chat、VoceChat 与通用 Webhook）。渠道选型参考 MoviePilot v3 通知模块，
+// 结合单机 NAS 面板场景只保留无需公网回调/机器人交互的单向推送方式：通知带级别/分类/
+// 未读态、同类事件去重、最多保留固定条数，外部推送异步投递不阻塞主流程。
 package notify
 
 import (
-	"bytes"
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,48 +79,53 @@ type SummaryResult struct {
 	Total  int `json:"total"`
 }
 
-// WebhookConfig Webhook 推送配置（持久化）
-type WebhookConfig struct {
+// legacyWebhookConfig 旧版单 Webhook 配置，仅用于兼容读取并迁移到 Channels。
+type legacyWebhookConfig struct {
 	Enabled bool   `json:"enabled"`
 	URL     string `json:"url"`
 	Secret  string `json:"secret,omitempty"`
 }
 
-// WebhookStatus 设置接口返回的 Webhook 配置与最近投递状态
-type WebhookStatus struct {
-	Enabled         bool   `json:"enabled"`
-	URL             string `json:"url"`
-	Secret          string `json:"secret"`
-	LastDeliveredAt int64  `json:"lastDeliveredAt"`
-	LastError       string `json:"lastError"`
-}
-
 type persisted struct {
-	Items   []Notification `json:"items"`
-	Webhook WebhookConfig  `json:"webhook"`
+	Items    []Notification       `json:"items"`
+	Channels []Channel            `json:"channels,omitempty"`
+	Webhook  *legacyWebhookConfig `json:"webhook,omitempty"`
 }
 
 // Service 通知中心服务（并发安全，所有变更同步落盘）
 type Service struct {
-	mu              sync.Mutex
-	path            string
-	items           []Notification
-	webhook         WebhookConfig
-	max             int
-	dedupe          map[string]int64
-	client          *http.Client
-	lastDeliveredAt int64
-	lastError       string
-	seq             uint64
+	mu       sync.Mutex
+	path     string
+	items    []Notification
+	channels map[string]Channel
+	states   map[string]channelState
+	max      int
+	dedupe   map[string]int64
+	client   *http.Client
+	seq      uint64
+
+	// 第三方 API Base 地址（测试时可替换为 httptest 地址）
+	telegramBase string
+	feishuBase   string
+	wechatBase   string
+	slackBase    string
+	discordBase  string
 }
 
-// New 创建通知服务并从 dataDir 加载历史通知与 Webhook 设置。
+// New 创建通知服务并从 dataDir 加载历史通知与推送渠道设置。
 // 存储文件损坏时按空通知继续运行，不阻塞服务启动。
 func New(dataDir string) (*Service, error) {
 	s := &Service{
-		max:    DefaultMaxItems,
-		dedupe: make(map[string]int64),
-		client: &http.Client{Timeout: 8 * time.Second},
+		max:          DefaultMaxItems,
+		dedupe:       make(map[string]int64),
+		channels:     make(map[string]Channel),
+		states:       make(map[string]channelState),
+		client:       &http.Client{Timeout: 8 * time.Second},
+		telegramBase: "https://api.telegram.org",
+		feishuBase:   "https://open.feishu.cn",
+		wechatBase:   "https://qyapi.weixin.qq.com",
+		slackBase:    "https://slack.com",
+		discordBase:  "https://discord.com/api/v10",
 	}
 	if strings.TrimSpace(dataDir) == "" {
 		s.items = []Notification{}
@@ -138,7 +140,28 @@ func New(dataDir string) (*Service, error) {
 			slog.Warn("通知：通知存储文件解析失败，已从空通知继续", "err", uerr)
 		} else {
 			s.items = p.Items
-			s.webhook = p.Webhook
+			for _, ch := range p.Channels {
+				typ := strings.ToLower(strings.TrimSpace(ch.Type))
+				if !isSupportedChannel(typ) {
+					continue
+				}
+				if ch.Config == nil {
+					ch.Config = map[string]string{}
+				}
+				ch.Type = typ
+				s.channels[typ] = ch
+			}
+			// 兼容旧版单 Webhook 配置：首次读取时迁移为 webhook 渠道。
+			if len(s.channels) == 0 && p.Webhook != nil && (p.Webhook.Enabled || strings.TrimSpace(p.Webhook.URL) != "") {
+				cfg := map[string]string{}
+				if u := strings.TrimSpace(p.Webhook.URL); u != "" {
+					cfg["url"] = u
+				}
+				if secret := strings.TrimSpace(p.Webhook.Secret); secret != "" {
+					cfg["secret"] = secret
+				}
+				s.channels[ChannelWebhook] = Channel{Type: ChannelWebhook, Enabled: p.Webhook.Enabled, Config: cfg}
+			}
 		}
 	case os.IsNotExist(err):
 	default:
@@ -188,12 +211,12 @@ func (s *Service) Add(n Notification) *Notification {
 		s.items = s.items[:s.max]
 	}
 	s.persistLocked()
-	cfg := s.webhook
+	targets := s.enabledChannelsLocked()
 	item := n
 	s.mu.Unlock()
 
-	if cfg.Enabled && strings.TrimSpace(cfg.URL) != "" {
-		go s.deliver(item, cfg)
+	for _, ch := range targets {
+		go s.deliverOne(ch, item)
 	}
 	return &item
 }
@@ -366,111 +389,11 @@ func (s *Service) Clear(scope string) int {
 	return removed
 }
 
-// WebhookSettings 返回 Webhook 配置与最近投递状态。
-func (s *Service) WebhookSettings() WebhookStatus {
-	if s == nil {
-		return WebhookStatus{}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return WebhookStatus{
-		Enabled:         s.webhook.Enabled,
-		URL:             s.webhook.URL,
-		Secret:          s.webhook.Secret,
-		LastDeliveredAt: s.lastDeliveredAt,
-		LastError:       s.lastError,
-	}
-}
-
-// SaveWebhook 校验并保存 Webhook 配置。
-func (s *Service) SaveWebhook(cfg WebhookConfig) error {
-	if s == nil {
-		return errors.New("通知服务未启用")
-	}
-	cfg.URL = strings.TrimSpace(cfg.URL)
-	cfg.Secret = strings.TrimSpace(cfg.Secret)
-	if cfg.Enabled && cfg.URL == "" {
-		return errors.New("启用 Webhook 前请填写推送地址")
-	}
-	if cfg.URL != "" {
-		u, err := url.Parse(cfg.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return errors.New("Webhook 地址必须是有效的 http(s) URL")
-		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	prev := s.webhook
-	s.webhook = cfg
-	s.persistLocked()
-	if prev.URL != cfg.URL || prev.Enabled != cfg.Enabled || prev.Secret != cfg.Secret {
-		s.lastError = ""
-	}
-	return nil
-}
-
-type webhookPayload struct {
-	ID       string            `json:"id"`
-	Time     int64             `json:"time"`
-	Level    string            `json:"level"`
-	Category string            `json:"category"`
-	Event    string            `json:"event,omitempty"`
-	Title    string            `json:"title"`
-	Message  string            `json:"message"`
-	Params   map[string]string `json:"params,omitempty"`
-}
-
-func (s *Service) deliver(n Notification, cfg WebhookConfig) {
-	payload := webhookPayload{
-		ID: n.ID, Time: n.Time, Level: n.Level, Category: n.Category,
-		Event: n.Event, Title: n.Title, Message: n.Message, Params: n.Params,
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.URL, bytes.NewReader(body))
-	if err != nil {
-		s.recordFailure(err)
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "SeedArk-Notify/1.0")
-	req.Header.Set("X-SeedArk-Event", n.Event)
-	if cfg.Secret != "" {
-		req.Header.Set("X-SeedArk-Secret", cfg.Secret)
-	}
-	resp, err := s.client.Do(req)
-	if err != nil {
-		s.recordFailure(err)
-		return
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		s.recordFailure(fmt.Errorf("HTTP %d", resp.StatusCode))
-		return
-	}
-	s.mu.Lock()
-	s.lastDeliveredAt = time.Now().Unix()
-	s.lastError = ""
-	s.mu.Unlock()
-}
-
-func (s *Service) recordFailure(err error) {
-	s.mu.Lock()
-	s.lastError = err.Error()
-	s.mu.Unlock()
-	slog.Warn("通知：Webhook 推送失败", "err", err)
-}
-
 func (s *Service) persistLocked() {
 	if s.path == "" {
 		return
 	}
-	data, err := json.Marshal(persisted{Items: s.items, Webhook: s.webhook})
+	data, err := json.Marshal(persisted{Items: s.items, Channels: s.channelListLocked()})
 	if err != nil {
 		slog.Warn("通知：序列化通知存储失败", "err", err)
 		return

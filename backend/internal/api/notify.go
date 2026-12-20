@@ -105,43 +105,49 @@ func (h *Handler) clearNotifications(c *gin.Context) {
 	respond(c, gin.H{"cleared": cleared, "unread": sum.Unread})
 }
 
-// getNotificationSettings 读取 Webhook 通知设置与最近投递状态
+// getNotificationSettings 读取推送渠道设置与最近投递状态
 func (h *Handler) getNotificationSettings(c *gin.Context) {
 	if !h.notifyReady(c) {
 		return
 	}
-	respond(c, gin.H{"webhook": h.notify.WebhookSettings()})
+	respond(c, h.notify.Channels())
 }
 
-// saveNotificationSettings 保存 Webhook 通知设置
+// saveNotificationSettings 保存全部推送渠道设置
 func (h *Handler) saveNotificationSettings(c *gin.Context) {
 	if !h.notifyReady(c) {
 		return
 	}
 	var body struct {
-		Enabled bool   `json:"enabled"`
-		URL     string `json:"url"`
-		Secret  string `json:"secret"`
+		Channels []notify.Channel `json:"channels"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respondError(c, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	err := h.notify.SaveWebhook(notify.WebhookConfig{
-		Enabled: body.Enabled,
-		URL:     body.URL,
-		Secret:  body.Secret,
-	})
-	if err != nil {
+	if err := h.notify.SaveChannels(body.Channels); err != nil {
 		respondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	respond(c, gin.H{"webhook": h.notify.WebhookSettings()})
+	respond(c, h.notify.Channels())
 }
 
-// testNotification 写入一条测试通知（同时触发 Webhook 推送）
+// testNotification 写入一条站内测试通知（同时推送到所有已启用渠道）；
+// 指定 channel 时只向该渠道同步发送测试消息，便于逐渠道排查配置。
 func (h *Handler) testNotification(c *gin.Context) {
 	if !h.notifyReady(c) {
+		return
+	}
+	var body struct {
+		Channel string `json:"channel"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	if channel := strings.ToLower(strings.TrimSpace(body.Channel)); channel != "" {
+		if err := h.notify.TestChannel(channel); err != nil {
+			respondError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		respond(c, gin.H{"ok": true})
 		return
 	}
 	item := h.notify.Add(notify.Notification{
@@ -149,7 +155,7 @@ func (h *Handler) testNotification(c *gin.Context) {
 		Category: notify.CategorySystem,
 		Event:    "notify.test",
 		Title:    "测试通知",
-		Message:  "这是一条测试通知，用于验证通知中心与 Webhook 推送是否正常。",
+		Message:  "这是一条测试通知，用于验证通知中心与推送渠道是否正常。",
 	})
 	respond(c, item)
 }

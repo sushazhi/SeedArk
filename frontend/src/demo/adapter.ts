@@ -88,6 +88,7 @@ import {
   demoNotifySettings,
   demoNotifySummary,
   demoNotifyTest,
+  demoNotifyTestChannel,
 } from './notify'
 
 // 演示模式 axios adapter：全部 /api 请求在浏览器内应答，无需真实后端。
@@ -381,7 +382,14 @@ export const demoAdapter: AxiosAdapter = async (config) => {
     const r = demoNotifySaveSettings(body)
     return r.ok ? respond(config, r.data) : fail(config, r.error)
   }
-  if (url === '/notifications/test' && method === 'post') return respond(config, demoNotifyTest())
+  if (url === '/notifications/test' && method === 'post') {
+    const channel = typeof body.channel === 'string' ? body.channel.trim().toLowerCase() : ''
+    if (channel) {
+      const r = demoNotifyTestChannel(channel)
+      return r.ok ? respond(config, r.data) : fail(config, r.error)
+    }
+    return respond(config, demoNotifyTest())
+  }
   if (url === '/notifications' && method === 'delete') return respond(config, demoNotifyClear(String(params.scope ?? 'read')))
   const notifyOne = /^\/notifications\/([^/]+)$/.exec(url)
   if (notifyOne && method === 'delete') {

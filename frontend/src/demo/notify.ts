@@ -1,4 +1,12 @@
-import type { LogEntry, LogList, NotificationItem, NotificationList, NotificationSettings, NotificationSummary } from '@/types'
+import type {
+  LogEntry,
+  LogList,
+  NotificationChannelStatus,
+  NotificationItem,
+  NotificationList,
+  NotificationSettings,
+  NotificationSummary,
+} from '@/types'
 
 // 演示模式的通知中心与系统日志内存后端（数据形态与真实接口一致）
 
@@ -82,7 +90,43 @@ let items: NotificationItem[] = [
   },
 ]
 
-let webhook = { enabled: false, url: '', secret: '', lastDeliveredAt: 0, lastError: '' }
+const DEMO_CHANNEL_TYPES = [
+  'wechat',
+  'feishu',
+  'telegram',
+  'dingtalk',
+  'slack',
+  'discord',
+  'synologychat',
+  'vocechat',
+  'webhook',
+]
+const REQUIRED_FIELDS: Record<string, string[]> = {
+  webhook: ['url'],
+  telegram: ['botToken', 'chatId'],
+  feishu: ['appId', 'appSecret'],
+  wechat: ['corpId', 'agentId', 'appSecret'],
+  dingtalk: ['webhook'],
+  slack: ['botToken', 'channel'],
+  discord: ['botToken', 'channelId'],
+  synologychat: ['webhook'],
+  vocechat: ['host', 'apiKey', 'channelId'],
+}
+const URL_FIELDS: Record<string, string[]> = {
+  webhook: ['url'],
+  dingtalk: ['webhook'],
+  synologychat: ['webhook'],
+  vocechat: ['host'],
+  feishu: ['baseUrl'],
+  telegram: ['apiUrl'],
+}
+let channels: NotificationChannelStatus[] = DEMO_CHANNEL_TYPES.map((type) => ({
+  type,
+  enabled: false,
+  config: {},
+  lastDeliveredAt: 0,
+  lastError: '',
+}))
 
 function unreadCount(): number {
   return items.filter((x) => !x.read).length
@@ -142,18 +186,73 @@ export function demoNotifyClear(scope: string): { cleared: number; unread: numbe
   return { cleared: before - items.length, unread: unreadCount() }
 }
 
+function cloneChannels(): NotificationChannelStatus[] {
+  return channels.map((ch) => ({ ...ch, config: { ...ch.config } }))
+}
+
 export function demoNotifySettings(): NotificationSettings {
-  return { webhook: { ...webhook } }
+  return { channels: cloneChannels() }
 }
 
 export function demoNotifySaveSettings(body: Record<string, unknown>): { ok: true; data: NotificationSettings } | { ok: false; error: string } {
-  const enabled = Boolean(body.enabled)
-  const url = String(body.url ?? '').trim()
-  const secret = String(body.secret ?? '').trim()
-  if (enabled && !url) return { ok: false, error: '启用 Webhook 前请填写推送地址' }
-  if (url && !/^https?:\/\/[^/\s]+/i.test(url)) return { ok: false, error: 'Webhook 地址必须是有效的 http(s) URL' }
-  webhook = { enabled, url, secret, lastDeliveredAt: webhook.lastDeliveredAt, lastError: webhook.lastError }
-  return { ok: true, data: { webhook: { ...webhook } } }
+  const rawChannels = Array.isArray(body.channels) ? body.channels : []
+  const next: NotificationChannelStatus[] = []
+  for (const raw of rawChannels) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as { type?: unknown; enabled?: unknown; config?: unknown }
+    const type = String(item.type ?? '').trim().toLowerCase()
+    if (!DEMO_CHANNEL_TYPES.includes(type)) return { ok: false, error: `不支持的通知渠道：${type}` }
+    const enabled = Boolean(item.enabled)
+    const config: Record<string, string> = {}
+    if (item.config && typeof item.config === 'object') {
+      for (const [key, value] of Object.entries(item.config as Record<string, unknown>)) {
+        let text = String(value ?? '').trim()
+        if (key === 'baseUrl' || key === 'apiUrl' || key === 'host') text = text.replace(/\/+$/, '')
+        if (text) config[key] = text
+      }
+    }
+    for (const key of URL_FIELDS[type] ?? []) {
+      const value = config[key]
+      if (value && !/^https?:\/\/[^/\s]+/i.test(value)) {
+        return { ok: false, error: `${key} 必须是有效的 http(s) URL` }
+      }
+    }
+    if (enabled) {
+      for (const key of REQUIRED_FIELDS[type] ?? []) {
+        if (!config[key]) return { ok: false, error: `${key} 不能为空` }
+      }
+      if (type === 'feishu' && !config.openId && !config.chatId) {
+        return { ok: false, error: 'Open ID 和 Chat ID 至少填写一项' }
+      }
+    }
+    const prev = channels.find((c) => c.type === type)
+    next.push({
+      type,
+      enabled,
+      config,
+      lastDeliveredAt: prev?.lastDeliveredAt ?? 0,
+      lastError: prev?.lastError ?? '',
+    })
+  }
+  if (next.length === 0) return { ok: false, error: '缺少推送渠道配置' }
+  channels = next
+  return { ok: true, data: { channels: cloneChannels() } }
+}
+
+export function demoNotifyTestChannel(type: string): { ok: true; data: { ok: true } } | { ok: false; error: string } {
+  const ch = channels.find((c) => c.type === type)
+  if (!ch || Object.values(ch.config).every((v) => !v.trim())) {
+    return { ok: false, error: '请先保存渠道配置' }
+  }
+  for (const key of REQUIRED_FIELDS[type] ?? []) {
+    if (!ch.config[key]) return { ok: false, error: `${key} 不能为空` }
+  }
+  if (type === 'feishu' && !ch.config.openId && !ch.config.chatId) {
+    return { ok: false, error: 'Open ID 和 Chat ID 至少填写一项' }
+  }
+  ch.lastDeliveredAt = now()
+  ch.lastError = ''
+  return { ok: true, data: { ok: true } }
 }
 
 export function demoNotifyTest(): NotificationItem {
@@ -164,7 +263,7 @@ export function demoNotifyTest(): NotificationItem {
     category: 'system',
     event: 'notify.test',
     title: '测试通知',
-    message: '这是一条测试通知，用于验证通知中心与 Webhook 推送是否正常。',
+    message: '这是一条测试通知，用于验证通知中心与推送渠道是否正常。',
     read: false,
   }
   items = [item, ...items]
@@ -180,7 +279,7 @@ let logs: LogEntry[] = [
   { time: base - 16000, level: 'debug', source: 'traffic', message: '流量历史：采样完成', fields: { up: '12.8 GB', down: '3.1 GB' } },
   { time: base - 42000, level: 'info', source: 'automove', message: '自动文件管理：已移动', fields: { torrent: 'Big.Buck.Bunny.2008.1080p', to: '/volume1/video', rule: '电影归档' } },
   { time: base - 43000, level: 'info', source: 'automove', message: '自动文件管理完成', fields: { moved: '2' } },
-  { time: base - 90000, level: 'warn', source: 'notify', message: '通知：Webhook 推送失败', fields: { err: 'HTTP 502' } },
+  { time: base - 90000, level: 'warn', source: 'notify', message: '通知：推送失败', fields: { channel: 'webhook', err: 'HTTP 502' } },
   { time: base - 120000, level: 'warn', source: 'pt', message: 'PT 中心：采样失败', fields: { err: 'context deadline exceeded' } },
   { time: base - 180000, level: 'error', source: 'http', message: 'request', fields: { method: 'POST', path: '/api/torrents/delete', status: '502', duration: '10012ms' } },
   { time: base - 240000, level: 'info', source: 'http', message: 'request', fields: { method: 'GET', path: '/api/torrents', status: '200', duration: '18ms' } },
