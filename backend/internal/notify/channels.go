@@ -78,10 +78,13 @@ var channelFields = map[string][]string{
 }
 
 // Channel 一个外部推送渠道的配置（按类型唯一，持久化到 notifications.json）。
+// Categories 为空表示接收全部通知分类；MinLevel 为空或 info 表示不限制级别。
 type Channel struct {
-	Type    string            `json:"type"`
-	Enabled bool              `json:"enabled"`
-	Config  map[string]string `json:"config,omitempty"`
+	Type       string            `json:"type"`
+	Enabled    bool              `json:"enabled"`
+	Config     map[string]string `json:"config,omitempty"`
+	Categories []string          `json:"categories,omitempty"`
+	MinLevel   string            `json:"minLevel,omitempty"`
 }
 
 // ChannelStatus 设置接口返回的渠道配置与最近投递状态。
@@ -89,8 +92,19 @@ type ChannelStatus struct {
 	Type            string            `json:"type"`
 	Enabled         bool              `json:"enabled"`
 	Config          map[string]string `json:"config"`
+	Categories      []string          `json:"categories,omitempty"`
+	MinLevel        string            `json:"minLevel,omitempty"`
 	LastDeliveredAt int64             `json:"lastDeliveredAt"`
 	LastError       string            `json:"lastError"`
+}
+
+// notifyCategoryOrder 是后端允许订阅的通知分类（与前端筛选项保持一致）。
+var notifyCategoryOrder = []string{
+	CategorySystem,
+	CategoryConnection,
+	CategoryTorrent,
+	CategoryPolicy,
+	CategoryAutoMove,
 }
 
 // Settings 通知推送设置响应。
@@ -112,7 +126,103 @@ func cloneStringMap(in map[string]string) map[string]string {
 }
 
 func cloneChannel(ch Channel) Channel {
-	return Channel{Type: ch.Type, Enabled: ch.Enabled, Config: cloneStringMap(ch.Config)}
+	categories := make([]string, len(ch.Categories))
+	copy(categories, ch.Categories)
+	return Channel{
+		Type:       ch.Type,
+		Enabled:    ch.Enabled,
+		Config:     cloneStringMap(ch.Config),
+		Categories: categories,
+		MinLevel:   ch.MinLevel,
+	}
+}
+
+func stringSlicesEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func notifyLevelRank(level string) int {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case LevelError:
+		return 2
+	case LevelWarning:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func normalizeNotifyCategories(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		cat := strings.ToLower(strings.TrimSpace(item))
+		if cat == "" || seen[cat] {
+			continue
+		}
+		valid := false
+		for _, known := range notifyCategoryOrder {
+			if cat == known {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return nil, fmt.Errorf("不支持的推送分类：%s", item)
+		}
+		seen[cat] = true
+		out = append(out, cat)
+	}
+	if len(out) == len(notifyCategoryOrder) {
+		// 选中全部分类等价于不限制分类，保持存储精简。
+		return nil, nil
+	}
+	return out, nil
+}
+
+func normalizeNotifyMinLevel(raw string) (string, error) {
+	level := strings.ToLower(strings.TrimSpace(raw))
+	switch level {
+	case "", LevelInfo:
+		return "", nil
+	case LevelWarning, LevelError:
+		return level, nil
+	case "warn":
+		return LevelWarning, nil
+	default:
+		return "", errors.New("推送级别仅支持 info、warning 或 error")
+	}
+}
+
+// channelMatchesNotification 判断通知是否满足渠道的订阅筛选条件。
+func channelMatchesNotification(ch Channel, n Notification) bool {
+	if len(ch.Categories) > 0 {
+		matched := false
+		for _, cat := range ch.Categories {
+			if strings.EqualFold(cat, n.Category) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if ch.MinLevel != "" && notifyLevelRank(n.Level) < notifyLevelRank(ch.MinLevel) {
+		return false
+	}
+	return true
 }
 
 func isSupportedChannel(typ string) bool {
@@ -156,6 +266,8 @@ func (s *Service) Channels() Settings {
 			Type:            typ,
 			Enabled:         ch.Enabled,
 			Config:          cfg,
+			Categories:      ch.Categories,
+			MinLevel:        ch.MinLevel,
 			LastDeliveredAt: st.lastDeliveredAt,
 			LastError:       st.lastError,
 		})
@@ -187,7 +299,8 @@ func (s *Service) SaveChannels(channels []Channel) error {
 	}
 	for typ, ch := range next {
 		prev, existed := s.channels[typ]
-		if existed && prev.Enabled == ch.Enabled && mapsEqual(prev.Config, ch.Config) {
+		if existed && prev.Enabled == ch.Enabled && mapsEqual(prev.Config, ch.Config) &&
+			stringSlicesEqual(prev.Categories, ch.Categories) && prev.MinLevel == ch.MinLevel {
 			continue
 		}
 		st := s.states[typ]
@@ -230,7 +343,15 @@ func normalizeChannel(raw Channel) (Channel, error) {
 			}
 		}
 	}
-	ch := Channel{Type: typ, Enabled: raw.Enabled, Config: clean}
+	categories, err := normalizeNotifyCategories(raw.Categories)
+	if err != nil {
+		return Channel{}, fmt.Errorf("%s：%w", name, err)
+	}
+	minLevel, err := normalizeNotifyMinLevel(raw.MinLevel)
+	if err != nil {
+		return Channel{}, fmt.Errorf("%s：%w", name, err)
+	}
+	ch := Channel{Type: typ, Enabled: raw.Enabled, Config: clean, Categories: categories, MinLevel: minLevel}
 	if err := validateChannelConfig(typ, clean, raw.Enabled); err != nil {
 		return Channel{}, fmt.Errorf("%s：%w", name, err)
 	}

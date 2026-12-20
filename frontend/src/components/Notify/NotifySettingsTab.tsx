@@ -5,18 +5,28 @@ import QRCode from 'qrcode'
 import { notifyApi } from '@/api/notify'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/utils/format'
-import { BROWSER_NOTIFY_KEY, emitNotifyChanged } from '@/utils/notifyText'
+import {
+  BROWSER_NOTIFY_KEY,
+  browserNotifyMinLevel,
+  categoryLabel,
+  emitNotifyChanged,
+  setBrowserNotifyMinLevel,
+  type BrowserNotifyMinLevel,
+} from '@/utils/notifyText'
 import type { BotQRAuthStatus, ClawBotStatus, NotificationSettings } from '@/types'
-import { CHANNEL_META } from './channelMeta'
+import { CHANNEL_META, NOTIFY_CATEGORIES, NOTIFY_MIN_LEVELS } from './channelMeta'
 
 interface ChannelDraft {
   type: string
   enabled: boolean
   config: Record<string, string>
+  categories: string[]
+  minLevel: string
 }
 
 interface ChannelStateInfo {
@@ -32,7 +42,13 @@ function draftsFromSettings(settings: NotificationSettings): Record<string, Chan
     for (const field of meta.fields) {
       config[field.key] = found?.config?.[field.key] ?? ''
     }
-    next[meta.type] = { type: meta.type, enabled: Boolean(found?.enabled), config }
+    next[meta.type] = {
+      type: meta.type,
+      enabled: Boolean(found?.enabled),
+      config,
+      categories: Array.isArray(found?.categories) ? [...found.categories] : [],
+      minLevel: found?.minLevel ?? '',
+    }
   }
   return next
 }
@@ -192,7 +208,7 @@ function BotQRLoginPanel({
 }
 
 export function NotifySettingsTab() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [testingAll, setTestingAll] = useState(false)
@@ -220,6 +236,7 @@ export function NotifySettingsTab() {
   const [browserOn, setBrowserOn] = useState(
     () => supported && Notification.permission === 'granted' && window.localStorage.getItem(BROWSER_NOTIFY_KEY) === '1',
   )
+  const [browserMinLevel, setBrowserMinLevelState] = useState<BrowserNotifyMinLevel>(() => browserNotifyMinLevel())
 
   const applySettings = useCallback((settings: NotificationSettings) => {
     setDrafts(draftsFromSettings(settings))
@@ -336,6 +353,8 @@ export function NotifySettingsTab() {
           type: meta.type,
           enabled: Boolean(draft?.enabled),
           config: draft?.config ?? {},
+          categories: draft?.categories ?? [],
+          minLevel: draft?.minLevel ?? '',
         }
       })
       const res = await notifyApi.saveSettings({ channels })
@@ -396,6 +415,43 @@ export function NotifySettingsTab() {
         [type]: { ...current, config: { ...current.config, [key]: value } },
       }
     })
+  }
+
+  const toggleChannelCategory = (type: string, category: string) => {
+    setDrafts((prev) => {
+      const current = prev[type]
+      if (!current) return prev
+      const allSelected = current.categories.length === 0
+      const active = allSelected || current.categories.includes(category)
+      const base = allSelected ? [...NOTIFY_CATEGORIES] : current.categories
+      const next = active ? base.filter((item) => item !== category) : [...base, category]
+      if (next.length === 0) {
+        toast.error(t('notify.settings.categoryRequired'))
+        return prev
+      }
+      const ordered = NOTIFY_CATEGORIES.filter((item) => next.includes(item))
+      return {
+        ...prev,
+        [type]: {
+          ...current,
+          categories: ordered.length === NOTIFY_CATEGORIES.length ? [] : ordered,
+        },
+      }
+    })
+  }
+
+  const updateChannelMinLevel = (type: string, value: string) => {
+    setDrafts((prev) => {
+      const current = prev[type]
+      if (!current) return prev
+      return { ...prev, [type]: { ...current, minLevel: value === 'info' ? '' : value } }
+    })
+  }
+
+  const handleBrowserMinLevelChange = (value: string) => {
+    const level: BrowserNotifyMinLevel = value === 'error' ? 'error' : value === 'warning' ? 'warning' : 'info'
+    setBrowserNotifyMinLevel(level)
+    setBrowserMinLevelState(level)
   }
 
   const toggleExpanded = (type: string) => {
@@ -778,6 +834,82 @@ export function NotifySettingsTab() {
                       </div>
                     ))}
                   </div>
+                  <div className="mt-3 grid gap-3 rounded-lg border border-gray-200/60 bg-white/40 p-3 dark:border-white/10 dark:bg-white/[0.02]">
+                    <div className="grid gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-footnote font-medium text-gray-600 dark:text-gray-300">
+                          {t('notify.settings.pushCategories')}
+                        </span>
+                        <button
+                          type="button"
+                          className="text-caption1 text-primary hover:underline"
+                          onClick={() => {
+                            setDrafts((prev) => {
+                              const current = prev[meta.type]
+                              if (!current) return prev
+                              return { ...prev, [meta.type]: { ...current, categories: [] } }
+                            })
+                          }}
+                        >
+                          {t('notify.settings.selectAllCategories')}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {NOTIFY_CATEGORIES.map((cat) => {
+                          const active = draft.categories.length === 0 || draft.categories.includes(cat)
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => toggleChannelCategory(meta.type, cat)}
+                              className={cn(
+                                'rounded-full border px-2.5 py-1 text-caption1 transition-colors',
+                                active
+                                  ? 'border-primary/40 bg-primary/12 text-primary'
+                                  : 'border-gray-200 bg-transparent text-gray-500 hover:border-gray-300 dark:border-white/10 dark:text-gray-400',
+                              )}
+                            >
+                              {categoryLabel(cat, t, i18n)}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <p className="text-caption1 leading-relaxed text-gray-400 dark:text-gray-500">
+                        {t('notify.settings.pushCategoriesHint')}
+                      </p>
+                    </div>
+                    <div className="grid gap-1.5">
+                      <label
+                        htmlFor={`notify-ch-${meta.type}-min-level`}
+                        className="text-footnote font-medium text-gray-600 dark:text-gray-300"
+                      >
+                        {t('notify.settings.minLevel')}
+                      </label>
+                      <Select
+                        value={draft.minLevel || 'info'}
+                        onValueChange={(value) => updateChannelMinLevel(meta.type, value)}
+                      >
+                        <SelectTrigger
+                          id={`notify-ch-${meta.type}-min-level`}
+                          className="h-9 text-footnote"
+                          aria-label={t('notify.settings.minLevel')}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {NOTIFY_MIN_LEVELS.map((level) => (
+                            <SelectItem key={level.value} value={level.value}>
+                              {t(level.labelKey)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-caption1 leading-relaxed text-gray-400 dark:text-gray-500">
+                        {t('notify.settings.minLevelHint')}
+                      </p>
+                    </div>
+                  </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
@@ -829,6 +961,31 @@ export function NotifySettingsTab() {
             onCheckedChange={(v) => void toggleBrowser(v)}
             aria-label={t('notify.settings.browserTitle')}
           />
+        </div>
+        <div className="mt-3 flex flex-col gap-2 border-t border-gray-200/60 pt-3 dark:border-white/10 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <span className="text-footnote font-medium text-gray-600 dark:text-gray-300">
+              {t('notify.settings.browserMinLevel')}
+            </span>
+            <p className="text-caption1 leading-relaxed text-gray-400 dark:text-gray-500">
+              {t('notify.settings.browserMinLevelHint')}
+            </p>
+          </div>
+          <Select value={browserMinLevel} onValueChange={handleBrowserMinLevelChange}>
+            <SelectTrigger
+              className="h-9 w-full text-footnote sm:w-[180px]"
+              aria-label={t('notify.settings.browserMinLevel')}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {NOTIFY_MIN_LEVELS.map((level) => (
+                <SelectItem key={level.value} value={level.value}>
+                  {t(level.labelKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </section>
 

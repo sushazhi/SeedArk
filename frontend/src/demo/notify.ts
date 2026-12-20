@@ -229,7 +229,11 @@ export function demoNotifyClear(scope: string): { cleared: number; unread: numbe
 }
 
 function cloneChannels(): NotificationChannelStatus[] {
-  return channels.map((ch) => ({ ...ch, config: { ...ch.config } }))
+  return channels.map((ch) => ({
+    ...ch,
+    config: { ...ch.config },
+    categories: ch.categories ? [...ch.categories] : undefined,
+  }))
 }
 
 export function demoNotifySettings(): NotificationSettings {
@@ -241,10 +245,20 @@ export function demoNotifySaveSettings(body: Record<string, unknown>): { ok: tru
   const next: NotificationChannelStatus[] = []
   for (const raw of rawChannels) {
     if (!raw || typeof raw !== 'object') continue
-    const item = raw as { type?: unknown; enabled?: unknown; config?: unknown }
+    const item = raw as { type?: unknown; enabled?: unknown; config?: unknown; categories?: unknown; minLevel?: unknown }
     const type = String(item.type ?? '').trim().toLowerCase()
     if (!DEMO_CHANNEL_TYPES.includes(type)) return { ok: false, error: `不支持的通知渠道：${type}` }
     const enabled = Boolean(item.enabled)
+    const validCategories = ['system', 'connection', 'torrent', 'policy', 'automove']
+    const categories = Array.isArray(item.categories)
+      ? Array.from(new Set(item.categories.map((c) => String(c).trim().toLowerCase()).filter((c) => validCategories.includes(c))))
+      : []
+    const rawMinLevel = String(item.minLevel ?? '').trim().toLowerCase()
+    const minLevel = rawMinLevel === 'warning' || rawMinLevel === 'warn'
+      ? 'warning'
+      : rawMinLevel === 'error'
+        ? 'error'
+        : ''
     const config: Record<string, string> = {}
     if (item.config && typeof item.config === 'object') {
       for (const [key, value] of Object.entries(item.config as Record<string, unknown>)) {
@@ -290,6 +304,8 @@ export function demoNotifySaveSettings(body: Record<string, unknown>): { ok: tru
         type,
         enabled,
         config,
+        categories: categories.length === validCategories.length ? undefined : categories,
+        minLevel: minLevel || undefined,
         lastDeliveredAt: prev?.lastDeliveredAt ?? 0,
         lastError: prev?.lastError ?? '',
       })
@@ -312,6 +328,8 @@ export function demoNotifySaveSettings(body: Record<string, unknown>): { ok: tru
       type,
       enabled,
       config,
+      categories: categories.length === validCategories.length ? undefined : categories,
+      minLevel: minLevel || undefined,
       lastDeliveredAt: prev?.lastDeliveredAt ?? 0,
       lastError: prev?.lastError ?? '',
     })

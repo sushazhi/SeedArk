@@ -5,8 +5,37 @@ type I18nLike = { exists: (key: string) => boolean }
 
 // 通知变更后广播事件：顶栏角标/监听 hook 立即刷新，不必等下一轮轮询
 export const NOTIFY_CHANGED_EVENT = 'sa:notify-changed'
-// 浏览器桌面通知开关（本地偏好，按设备保存）
+// 浏览器桌面通知开关与最低级别（本地偏好，按设备保存）
 export const BROWSER_NOTIFY_KEY = 'sa-browser-notify'
+export const BROWSER_NOTIFY_MIN_LEVEL_KEY = 'sa-browser-notify-min-level'
+export type BrowserNotifyMinLevel = 'info' | 'warning' | 'error'
+
+function normalizeNotifyLevel(level?: string): BrowserNotifyMinLevel {
+  const v = (level ?? '').toLowerCase()
+  if (v === 'error') return 'error'
+  if (v === 'warning' || v === 'warn') return 'warning'
+  return 'info'
+}
+
+export function browserNotifyMinLevel(): BrowserNotifyMinLevel {
+  if (typeof window === 'undefined') return 'info'
+  return normalizeNotifyLevel(window.localStorage.getItem(BROWSER_NOTIFY_MIN_LEVEL_KEY) ?? 'info')
+}
+
+export function setBrowserNotifyMinLevel(level: BrowserNotifyMinLevel) {
+  if (typeof window === 'undefined') return
+  if (level === 'info') window.localStorage.removeItem(BROWSER_NOTIFY_MIN_LEVEL_KEY)
+  else window.localStorage.setItem(BROWSER_NOTIFY_MIN_LEVEL_KEY, level)
+}
+
+// 判断单条通知是否达到浏览器桌面通知的最低级别要求。
+export function notificationMeetsMinLevel(level: string | undefined, minLevel: BrowserNotifyMinLevel): boolean {
+  const rank = (v?: string) => {
+    const normalized = normalizeNotifyLevel(v)
+    return normalized === 'error' ? 2 : normalized === 'warning' ? 1 : 0
+  }
+  return rank(level) >= rank(minLevel)
+}
 
 export function emitNotifyChanged() {
   window.dispatchEvent(new Event(NOTIFY_CHANGED_EVENT))

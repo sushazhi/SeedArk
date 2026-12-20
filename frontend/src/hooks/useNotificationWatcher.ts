@@ -2,7 +2,13 @@ import { useEffect } from 'react'
 import { notifyApi } from '@/api/notify'
 import i18n from '@/i18n'
 import { useAppStore } from '@/stores/appStore'
-import { browserNotifyEnabled, NOTIFY_CHANGED_EVENT, notificationText } from '@/utils/notifyText'
+import {
+  browserNotifyEnabled,
+  browserNotifyMinLevel,
+  NOTIFY_CHANGED_EVENT,
+  notificationMeetsMinLevel,
+  notificationText,
+} from '@/utils/notifyText'
 
 // 全局通知监听：轮询未读摘要更新顶栏角标；开启浏览器桌面通知时，
 // 未读数增加会拉取最新未读通知并弹出系统通知（点击聚焦窗口）。
@@ -18,9 +24,12 @@ export function useNotificationWatcher() {
       if (!browserNotifyEnabled()) return
       try {
         const res = await notifyApi.list({ filter: 'unread', limit: 10 })
-        const fresh = res.items.filter((n) => !n.read && n.time > lastNotified).reverse()
+        const freshAll = res.items.filter((n) => !n.read && n.time > lastNotified).reverse()
+        if (freshAll.length === 0) return
+        lastNotified = Math.max(lastNotified, ...freshAll.map((n) => n.time))
+        const minLevel = browserNotifyMinLevel()
+        const fresh = freshAll.filter((n) => notificationMeetsMinLevel(n.level, minLevel))
         if (fresh.length === 0) return
-        lastNotified = Math.max(lastNotified, ...fresh.map((n) => n.time))
         for (const n of fresh) {
           if (cancelled) return
           const text = notificationText(n, i18n.t.bind(i18n), i18n)

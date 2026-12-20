@@ -594,12 +594,16 @@ export interface NotificationChannel {
   type: string
   enabled: boolean
   config?: Record<string, string>
+  categories?: string[]
+  minLevel?: string
 }
 
 export interface NotificationChannelStatus {
   type: string
   enabled: boolean
   config: Record<string, string>
+  categories?: string[]
+  minLevel?: string
   lastDeliveredAt: number
   lastError: string
 }

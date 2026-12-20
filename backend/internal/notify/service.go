@@ -268,6 +268,9 @@ func (s *Service) Add(n Notification) *Notification {
 	s.mu.Unlock()
 
 	for _, ch := range targets {
+		if !channelMatchesNotification(ch, item) {
+			continue
+		}
 		go s.deliverOne(ch, item)
 	}
 	return &item

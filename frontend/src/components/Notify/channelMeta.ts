@@ -13,6 +13,15 @@ import {
 } from 'lucide-react'
 import type { NotificationChannelType } from '@/types'
 
+// 通知推送筛选：分类顺序与后端 notifyCategoryOrder 保持一致。
+export const NOTIFY_CATEGORIES = ['system', 'connection', 'torrent', 'policy', 'automove'] as const
+
+export const NOTIFY_MIN_LEVELS = [
+  { value: 'info', labelKey: 'notify.settings.minLevelAll' },
+  { value: 'warning', labelKey: 'notify.settings.minLevelWarning' },
+  { value: 'error', labelKey: 'notify.settings.minLevelError' },
+] as const
+
 export interface ChannelFieldMeta {
   key: string
   labelKey: string
