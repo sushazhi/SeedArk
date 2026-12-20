@@ -190,3 +190,63 @@ func (h *Handler) clawBotLogout(c *gin.Context) {
 	}
 	respond(c, h.notify.ClawBotLogout())
 }
+
+// qqBotStatus QQ 机器人扫码绑定状态
+func (h *Handler) qqBotStatus(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	refresh := c.DefaultQuery("refresh", "1") != "0"
+	respond(c, h.notify.QQBotStatus(refresh))
+}
+
+// qqBotQRCode 生成 QQ 机器人扫码绑定二维码
+func (h *Handler) qqBotQRCode(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	status, err := h.notify.QQBotRefreshQRCode()
+	if err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond(c, status)
+}
+
+// qqBotLogout 解除 QQ 机器人扫码绑定
+func (h *Handler) qqBotLogout(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	respond(c, h.notify.QQBotLogout())
+}
+
+// feishuAuthStatus 飞书扫码创建机器人状态
+func (h *Handler) feishuAuthStatus(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	refresh := c.DefaultQuery("refresh", "1") != "0"
+	respond(c, h.notify.FeishuAuthStatus(refresh))
+}
+
+// feishuAuthQRCode 生成飞书扫码创建机器人二维码
+func (h *Handler) feishuAuthQRCode(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	status, err := h.notify.FeishuAuthRefreshQRCode()
+	if err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond(c, status)
+}
+
+// feishuAuthLogout 解除飞书扫码绑定
+func (h *Handler) feishuAuthLogout(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	respond(c, h.notify.FeishuAuthLogout())
+}

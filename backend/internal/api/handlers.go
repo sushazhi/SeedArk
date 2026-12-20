@@ -341,6 +341,12 @@ func (h *Handler) Register(r *gin.Engine, prefix string) {
 		api.GET("/notifications/clawbot/status", h.clawBotStatus)
 		api.POST("/notifications/clawbot/qrcode", h.clawBotQRCode)
 		api.POST("/notifications/clawbot/logout", h.clawBotLogout)
+		api.GET("/notifications/qqbot/status", h.qqBotStatus)
+		api.POST("/notifications/qqbot/qrcode", h.qqBotQRCode)
+		api.POST("/notifications/qqbot/logout", h.qqBotLogout)
+		api.GET("/notifications/feishu/status", h.feishuAuthStatus)
+		api.POST("/notifications/feishu/qrcode", h.feishuAuthQRCode)
+		api.POST("/notifications/feishu/logout", h.feishuAuthLogout)
 		api.DELETE("/notifications/:id", h.deleteNotification)
 		api.DELETE("/notifications", h.clearNotifications)
 		// 系统日志（后端 slog 捕获）

@@ -627,6 +627,19 @@ export interface ClawBotStatus {
   message?: string
 }
 
+// 扫码绑定型机器人渠道（QQ 机器人、飞书）的登录状态（不返回 AppSecret）
+export interface BotQRAuthStatus {
+  connected: boolean
+  accountId?: string
+  appId?: string
+  openId?: string
+  qrcode?: string
+  qrcodeUrl?: string
+  qrcodeStatus?: string
+  qrcodeUpdatedAt?: number
+  message?: string
+}
+
 // 系统日志（后端 slog 捕获）
 export interface LogEntry {
   time: number // Unix 毫秒

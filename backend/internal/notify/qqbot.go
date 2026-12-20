@@ -15,11 +15,25 @@ const (
 	defaultQQAPIBase   = "https://api.sgroup.qq.com"
 )
 
-// preserveManagedChannelConfig 保留由扫码登录等流程托管、前端表单不直接回传的凭据字段。
-// 目前仅微信 ClawBot 的 botToken / accountId 由扫码登录与退出接口维护。
+// preserveManagedChannelConfig 保留由扫码登录等流程托管、前端表单不直接回传的凭据字段：
+// 微信 ClawBot 的 botToken / accountId，以及扫码绑定的 QQ 机器人、飞书应用凭据。
 func (s *Service) preserveManagedChannelConfig(raw Channel) Channel {
 	typ := strings.ToLower(strings.TrimSpace(raw.Type))
-	if typ != ChannelWeChatClawBot {
+	var keys []string
+	switch typ {
+	case ChannelWeChatClawBot:
+		keys = []string{"botToken", "accountId"}
+	case ChannelQQBot:
+		if !s.qqBotManaged() {
+			return raw
+		}
+		keys = []string{"appId", "appSecret"}
+	case ChannelFeishu:
+		if !s.feishuManaged() {
+			return raw
+		}
+		keys = []string{"appId", "appSecret"}
+	default:
 		return raw
 	}
 	s.mu.Lock()
@@ -29,7 +43,7 @@ func (s *Service) preserveManagedChannelConfig(raw Channel) Channel {
 		return raw
 	}
 	merged := cloneStringMap(raw.Config)
-	for _, key := range []string{"botToken", "accountId"} {
+	for _, key := range keys {
 		if strings.TrimSpace(merged[key]) == "" && prev.Config[key] != "" {
 			merged[key] = prev.Config[key]
 		}

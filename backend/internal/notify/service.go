@@ -122,25 +122,41 @@ type Service struct {
 	clawPollCancel   context.CancelFunc
 	clawPollDone     chan struct{}
 	clawPollDisabled bool
+
+	// QQ 机器人扫码绑定状态
+	qqBindBase string
+	qqMu       sync.Mutex
+	qqPath     string
+	qqState    qqBotAuthState
+
+	// 飞书扫码创建机器人状态
+	feishuAuthBase     string
+	feishuLarkAuthBase string
+	feishuMu           sync.Mutex
+	feishuPath         string
+	feishuState        feishuAuthState
 }
 
 // New 创建通知服务并从 dataDir 加载历史通知与推送渠道设置。
 // 存储文件损坏时按空通知继续运行，不阻塞服务启动。
 func New(dataDir string) (*Service, error) {
 	s := &Service{
-		max:          DefaultMaxItems,
-		dedupe:       make(map[string]int64),
-		channels:     make(map[string]Channel),
-		states:       make(map[string]channelState),
-		client:       &http.Client{Timeout: 8 * time.Second},
-		telegramBase: "https://api.telegram.org",
-		feishuBase:   "https://open.feishu.cn",
-		wechatBase:   "https://qyapi.weixin.qq.com",
-		slackBase:    "https://slack.com",
-		discordBase:  "https://discord.com/api/v10",
-		clawbotBase:  defaultClawBotBase,
-		qqTokenBase:  defaultQQTokenBase,
-		qqAPIBase:    defaultQQAPIBase,
+		max:                DefaultMaxItems,
+		dedupe:             make(map[string]int64),
+		channels:           make(map[string]Channel),
+		states:             make(map[string]channelState),
+		client:             &http.Client{Timeout: 8 * time.Second},
+		telegramBase:       "https://api.telegram.org",
+		feishuBase:         "https://open.feishu.cn",
+		wechatBase:         "https://qyapi.weixin.qq.com",
+		slackBase:          "https://slack.com",
+		discordBase:        "https://discord.com/api/v10",
+		clawbotBase:        defaultClawBotBase,
+		qqTokenBase:        defaultQQTokenBase,
+		qqAPIBase:          defaultQQAPIBase,
+		qqBindBase:         defaultQQBindBase,
+		feishuAuthBase:     defaultFeishuAuthBase,
+		feishuLarkAuthBase: defaultFeishuLarkAuthBase,
 		clawState: clawBotState{
 			KnownTargets:  map[string]clawBotTargetState{},
 			ContextTokens: map[string]string{},
@@ -152,7 +168,11 @@ func New(dataDir string) (*Service, error) {
 	}
 	s.path = filepath.Join(dataDir, "notifications.json")
 	s.clawPath = filepath.Join(dataDir, "clawbot.json")
+	s.qqPath = filepath.Join(dataDir, "qqbot.json")
+	s.feishuPath = filepath.Join(dataDir, "feishu-auth.json")
 	s.loadClawBotState()
+	s.loadQQBotState()
+	s.loadFeishuAuthState()
 	data, err := os.ReadFile(s.path)
 	switch {
 	case err == nil:

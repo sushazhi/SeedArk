@@ -82,6 +82,12 @@ import {
   demoClawBotLogout,
   demoClawBotQRCode,
   demoClawBotStatus,
+  demoFeishuAuthLogout,
+  demoFeishuAuthQRCode,
+  demoFeishuAuthStatus,
+  demoQQBotLogout,
+  demoQQBotQRCode,
+  demoQQBotStatus,
   demoNotifyClear,
   demoNotifyDelete,
   demoNotifyList,
@@ -385,6 +391,16 @@ export const demoAdapter: AxiosAdapter = async (config) => {
   }
   if (url === '/notifications/clawbot/qrcode' && method === 'post') return respond(config, demoClawBotQRCode())
   if (url === '/notifications/clawbot/logout' && method === 'post') return respond(config, demoClawBotLogout())
+  if (url === '/notifications/qqbot/status' && method === 'get') {
+    return respond(config, demoQQBotStatus(String(params.refresh ?? '1') !== '0'))
+  }
+  if (url === '/notifications/qqbot/qrcode' && method === 'post') return respond(config, demoQQBotQRCode())
+  if (url === '/notifications/qqbot/logout' && method === 'post') return respond(config, demoQQBotLogout())
+  if (url === '/notifications/feishu/status' && method === 'get') {
+    return respond(config, demoFeishuAuthStatus(String(params.refresh ?? '1') !== '0'))
+  }
+  if (url === '/notifications/feishu/qrcode' && method === 'post') return respond(config, demoFeishuAuthQRCode())
+  if (url === '/notifications/feishu/logout' && method === 'post') return respond(config, demoFeishuAuthLogout())
   if (url === '/notifications/settings' && method === 'get') return respond(config, demoNotifySettings())
   if (url === '/notifications/settings' && method === 'put') {
     const r = demoNotifySaveSettings(body)

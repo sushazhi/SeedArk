@@ -1,4 +1,5 @@
 import type {
+  BotQRAuthStatus,
   ClawBotStatus,
   LogEntry,
   LogList,
@@ -141,6 +142,12 @@ const DEMO_CLAWBOT_TARGET = {
 }
 let demoClawQrAt = 0
 let demoClawQrCode = ''
+let demoQQQrAt = 0
+let demoQQQrCode = ''
+let demoFeishuQrAt = 0
+let demoFeishuQrCode = ''
+let demoQQManaged = false
+let demoFeishuManaged = false
 
 function unreadCount(): number {
   return items.filter((x) => !x.read).length
@@ -235,6 +242,16 @@ export function demoNotifySaveSettings(body: Record<string, unknown>): { ok: tru
     if (type === 'wechatclawbot') {
       // 扫码登录得到的凭据由 ClawBot 登录接口维护，前端表单不回传时保留原值
       for (const key of ['botToken', 'accountId']) {
+        if (!config[key] && prev?.config[key]) config[key] = prev.config[key]
+      }
+    }
+    if (type === 'qqbot' && demoQQManaged) {
+      for (const key of ['appId', 'appSecret']) {
+        if (!config[key] && prev?.config[key]) config[key] = prev.config[key]
+      }
+    }
+    if (type === 'feishu' && demoFeishuManaged) {
+      for (const key of ['appId', 'appSecret']) {
         if (!config[key] && prev?.config[key]) config[key] = prev.config[key]
       }
     }
@@ -403,4 +420,112 @@ export function demoClawBotLogout(): ClawBotStatus {
   demoClawQrAt = 0
   demoClawQrCode = ''
   return demoClawBotStatus(false)
+}
+
+export function demoQQBotStatus(refresh = true): BotQRAuthStatus {
+  const ch = channels.find((c) => c.type === 'qqbot')
+  if (!ch) return { connected: false }
+  if (ch.config.appId && ch.config.appSecret) {
+    if (!ch.config.openId) ch.config = { ...ch.config, openId: 'demo-qq-openid' }
+    return { connected: true, appId: ch.config.appId, openId: ch.config.openId }
+  }
+  if (demoQQQrAt > 0 && refresh && Date.now() - demoQQQrAt > 2500) {
+    ch.config = {
+      ...ch.config,
+      appId: '102456789',
+      appSecret: 'demo-qq-secret',
+      openId: ch.config.openId || 'demo-qq-openid',
+    }
+    demoQQManaged = true
+    demoQQQrAt = 0
+    demoQQQrCode = ''
+    return demoQQBotStatus(false)
+  }
+  return {
+    connected: false,
+    qrcode: demoQQQrAt > 0 ? demoQQQrCode : undefined,
+    qrcodeUrl: demoQQQrAt > 0
+      ? `https://q.qq.com/qqbot/openclaw/connect.html?task_id=${encodeURIComponent(demoQQQrCode)}&source=seedark&_wv=2`
+      : undefined,
+    qrcodeStatus: demoQQQrAt > 0 ? 'waiting' : undefined,
+    qrcodeUpdatedAt: demoQQQrAt > 0 ? Math.floor(demoQQQrAt / 1000) : undefined,
+  }
+}
+
+export function demoQQBotQRCode(): BotQRAuthStatus {
+  const ch = channels.find((c) => c.type === 'qqbot')
+  if (!ch) return { connected: false }
+  if (!ch.config.appId || !ch.config.appSecret) {
+    demoQQQrAt = Date.now()
+    demoQQQrCode = `demo-qq-task-${demoQQQrAt}`
+  }
+  return demoQQBotStatus(false)
+}
+
+export function demoQQBotLogout(): BotQRAuthStatus {
+  const ch = channels.find((c) => c.type === 'qqbot')
+  if (ch) {
+    const config = { ...ch.config }
+    delete config.appId
+    delete config.appSecret
+    ch.config = config
+  }
+  demoQQManaged = false
+  demoQQQrAt = 0
+  demoQQQrCode = ''
+  return demoQQBotStatus(false)
+}
+
+export function demoFeishuAuthStatus(refresh = true): BotQRAuthStatus {
+  const ch = channels.find((c) => c.type === 'feishu')
+  if (!ch) return { connected: false }
+  if (ch.config.appId && ch.config.appSecret) {
+    if (!ch.config.openId) ch.config = { ...ch.config, openId: 'ou_demo_owner' }
+    return { connected: true, appId: ch.config.appId, openId: ch.config.openId }
+  }
+  if (demoFeishuQrAt > 0 && refresh && Date.now() - demoFeishuQrAt > 2500) {
+    ch.config = {
+      ...ch.config,
+      appId: 'cli_demo_feishu',
+      appSecret: 'demo-feishu-secret',
+      openId: ch.config.openId || 'ou_demo_owner',
+    }
+    demoFeishuManaged = true
+    demoFeishuQrAt = 0
+    demoFeishuQrCode = ''
+    return demoFeishuAuthStatus(false)
+  }
+  return {
+    connected: false,
+    qrcode: demoFeishuQrAt > 0 ? demoFeishuQrCode : undefined,
+    qrcodeUrl: demoFeishuQrAt > 0
+      ? `https://accounts.feishu.cn/oauth/v1/app/registration?device_code=${encodeURIComponent(demoFeishuQrCode)}&from=sdk&source=node-sdk/seedark`
+      : undefined,
+    qrcodeStatus: demoFeishuQrAt > 0 ? 'waiting' : undefined,
+    qrcodeUpdatedAt: demoFeishuQrAt > 0 ? Math.floor(demoFeishuQrAt / 1000) : undefined,
+  }
+}
+
+export function demoFeishuAuthQRCode(): BotQRAuthStatus {
+  const ch = channels.find((c) => c.type === 'feishu')
+  if (!ch) return { connected: false }
+  if (!ch.config.appId || !ch.config.appSecret) {
+    demoFeishuQrAt = Date.now()
+    demoFeishuQrCode = `demo-feishu-device-${demoFeishuQrAt}`
+  }
+  return demoFeishuAuthStatus(false)
+}
+
+export function demoFeishuAuthLogout(): BotQRAuthStatus {
+  const ch = channels.find((c) => c.type === 'feishu')
+  if (ch) {
+    const config = { ...ch.config }
+    delete config.appId
+    delete config.appSecret
+    ch.config = config
+  }
+  demoFeishuManaged = false
+  demoFeishuQrAt = 0
+  demoFeishuQrCode = ''
+  return demoFeishuAuthStatus(false)
 }

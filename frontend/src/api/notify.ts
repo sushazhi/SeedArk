@@ -1,6 +1,7 @@
 import { client, request } from './client'
 import type {
   ApiResponse,
+  BotQRAuthStatus,
   ClawBotStatus,
   LogList,
   NotificationChannel,
@@ -68,6 +69,24 @@ export const notifyApi = {
   },
   clawBotLogout() {
     return request<ClawBotStatus>(client.post('/notifications/clawbot/logout'))
+  },
+  qqBotStatus(refresh = true) {
+    return request<BotQRAuthStatus>(client.get('/notifications/qqbot/status', { params: { refresh: refresh ? 1 : 0 } }))
+  },
+  qqBotQRCode() {
+    return request<BotQRAuthStatus>(client.post('/notifications/qqbot/qrcode'))
+  },
+  qqBotLogout() {
+    return request<BotQRAuthStatus>(client.post('/notifications/qqbot/logout'))
+  },
+  feishuAuthStatus(refresh = true) {
+    return request<BotQRAuthStatus>(client.get('/notifications/feishu/status', { params: { refresh: refresh ? 1 : 0 } }))
+  },
+  feishuAuthQRCode() {
+    return request<BotQRAuthStatus>(client.post('/notifications/feishu/qrcode'))
+  },
+  feishuAuthLogout() {
+    return request<BotQRAuthStatus>(client.post('/notifications/feishu/logout'))
   },
 }
 
