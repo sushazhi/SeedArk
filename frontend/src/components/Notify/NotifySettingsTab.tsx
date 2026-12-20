@@ -623,8 +623,8 @@ export function NotifySettingsTab() {
         </div>
       )}
 
-      {/* 推送渠道工具栏 */}
-      <div className="glass-subcard sticky top-0 z-10 flex flex-col gap-2 rounded-tile p-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* 推送渠道工具栏：移动端滚动时需使用不透明背景，避免透出下方渠道卡片文字 */}
+      <div className="sticky top-0 z-10 flex flex-col gap-2 rounded-tile border border-gray-200/70 bg-white p-3 shadow-sm dark:bg-gray-900 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-body font-semibold text-gray-900 dark:text-gray-100">{t('notify.settings.channelsTitle')}</h3>
