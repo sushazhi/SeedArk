@@ -79,6 +79,9 @@ import { trafficHistory } from './traffic'
 import {
   demoLogsClear,
   demoLogsList,
+  demoClawBotLogout,
+  demoClawBotQRCode,
+  demoClawBotStatus,
   demoNotifyClear,
   demoNotifyDelete,
   demoNotifyList,
@@ -377,6 +380,11 @@ export const demoAdapter: AxiosAdapter = async (config) => {
     return respond(config, demoNotifySetRead(Array.isArray(body.ids) ? body.ids.map(String) : [], body.read !== false))
   }
   if (url === '/notifications/read-all' && method === 'post') return respond(config, demoNotifyMarkAllRead())
+  if (url === '/notifications/clawbot/status' && method === 'get') {
+    return respond(config, demoClawBotStatus(String(params.refresh ?? '1') !== '0'))
+  }
+  if (url === '/notifications/clawbot/qrcode' && method === 'post') return respond(config, demoClawBotQRCode())
+  if (url === '/notifications/clawbot/logout' && method === 'post') return respond(config, demoClawBotLogout())
   if (url === '/notifications/settings' && method === 'get') return respond(config, demoNotifySettings())
   if (url === '/notifications/settings' && method === 'put') {
     const r = demoNotifySaveSettings(body)

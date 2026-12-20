@@ -1,0 +1,116 @@
+package notify
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strings"
+)
+
+const (
+	defaultQQTokenBase = "https://bots.qq.com"
+	defaultQQAPIBase   = "https://api.sgroup.qq.com"
+)
+
+// preserveManagedChannelConfig 保留由扫码登录等流程托管、前端表单不直接回传的凭据字段。
+// 目前仅微信 ClawBot 的 botToken / accountId 由扫码登录与退出接口维护。
+func (s *Service) preserveManagedChannelConfig(raw Channel) Channel {
+	typ := strings.ToLower(strings.TrimSpace(raw.Type))
+	if typ != ChannelWeChatClawBot {
+		return raw
+	}
+	s.mu.Lock()
+	prev := s.channels[typ]
+	s.mu.Unlock()
+	if len(prev.Config) == 0 {
+		return raw
+	}
+	merged := cloneStringMap(raw.Config)
+	for _, key := range []string{"botToken", "accountId"} {
+		if strings.TrimSpace(merged[key]) == "" && prev.Config[key] != "" {
+			merged[key] = prev.Config[key]
+		}
+	}
+	raw.Config = merged
+	return raw
+}
+
+// sendQQBot 通过 QQ 开放平台发送主动通知。
+// 协议参考 MoviePilot v3 app/modules/qqbot/api.py：
+// 先用 appId/clientSecret 换取应用访问令牌，再调用单聊或群聊主动消息接口。
+func (s *Service) sendQQBot(ctx context.Context, cfg map[string]string, n Notification) error {
+	tokenBase := strings.TrimRight(s.qqTokenBase, "/")
+	if tokenBase == "" {
+		tokenBase = defaultQQTokenBase
+	}
+	raw, _, err := s.postJSON(ctx, s.client, tokenBase+"/app/getAppAccessToken", nil, map[string]string{
+		"appId":        cfg["appId"],
+		"clientSecret": cfg["appSecret"],
+	})
+	if err != nil {
+		return fmt.Errorf("QQ 获取访问令牌失败：%w", err)
+	}
+	var tokenRes struct {
+		AccessToken string          `json:"access_token"`
+		ExpiresIn   json.RawMessage `json:"expires_in"`
+		Code        int             `json:"code"`
+		Message     string          `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &tokenRes); err != nil {
+		return errors.New("QQ 访问令牌返回无法解析")
+	}
+	if tokenRes.AccessToken == "" {
+		if tokenRes.Message != "" {
+			return fmt.Errorf("QQ 获取访问令牌失败 %d：%s", tokenRes.Code, tokenRes.Message)
+		}
+		return errors.New("QQ 获取访问令牌失败：响应缺少 access_token")
+	}
+
+	apiBase := strings.TrimRight(s.qqAPIBase, "/")
+	if apiBase == "" {
+		apiBase = defaultQQAPIBase
+	}
+	targetType := strings.ToLower(strings.TrimSpace(cfg["targetType"]))
+	useGroup := targetType == "group" || (targetType != "private" && cfg["groupOpenId"] != "")
+	var endpoint, target string
+	if useGroup {
+		target = strings.TrimSpace(cfg["groupOpenId"])
+		if target == "" {
+			return errors.New("QQ 机器人：未配置群聊 Group OpenID")
+		}
+		endpoint = apiBase + "/v2/groups/" + url.PathEscape(target) + "/messages"
+	} else {
+		target = strings.TrimSpace(cfg["openId"])
+		if target == "" {
+			return errors.New("QQ 机器人：未配置单聊 OpenID")
+		}
+		endpoint = apiBase + "/v2/users/" + url.PathEscape(target) + "/messages"
+	}
+
+	payload := map[string]any{
+		"content":  truncateRunes(renderText(n), 1800),
+		"msg_type": 0,
+	}
+	raw, _, err = s.postJSON(ctx, s.client, endpoint, map[string]string{
+		"Authorization": "QQBot " + tokenRes.AccessToken,
+	}, payload)
+	if err != nil {
+		slog.Warn("通知：QQ 机器人发送失败", "err", err)
+		return err
+	}
+	var res struct {
+		ID      string `json:"id"`
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &res) == nil && res.Code != 0 {
+		if res.Message != "" {
+			return fmt.Errorf("QQ 机器人返回错误 %d：%s", res.Code, res.Message)
+		}
+		return fmt.Errorf("QQ 机器人返回错误 %d", res.Code)
+	}
+	return nil
+}

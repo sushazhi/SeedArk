@@ -1,6 +1,7 @@
 import { client, request } from './client'
 import type {
   ApiResponse,
+  ClawBotStatus,
   LogList,
   NotificationChannel,
   NotificationItem,
@@ -58,6 +59,15 @@ export const notifyApi = {
   },
   testChannel(channel: string) {
     return request<{ ok: boolean }>(client.post('/notifications/test', { channel }))
+  },
+  clawBotStatus(refresh = true) {
+    return request<ClawBotStatus>(client.get('/notifications/clawbot/status', { params: { refresh: refresh ? 1 : 0 } }))
+  },
+  clawBotQRCode() {
+    return request<ClawBotStatus>(client.post('/notifications/clawbot/qrcode'))
+  },
+  clawBotLogout() {
+    return request<ClawBotStatus>(client.post('/notifications/clawbot/logout'))
   },
 }
 

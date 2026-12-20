@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bell, ChevronDown, Loader2, Send } from 'lucide-react'
+import { Bell, ChevronDown, Loader2, LogOut, QrCode, RefreshCw, Send } from 'lucide-react'
+import QRCode from 'qrcode'
 import { notifyApi } from '@/api/notify'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,7 +10,7 @@ import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/utils/format'
 import { BROWSER_NOTIFY_KEY, emitNotifyChanged } from '@/utils/notifyText'
-import type { NotificationSettings } from '@/types'
+import type { ClawBotStatus, NotificationSettings } from '@/types'
 import { CHANNEL_META } from './channelMeta'
 
 interface ChannelDraft {
@@ -59,6 +60,10 @@ export function NotifySettingsTab() {
   const [drafts, setDrafts] = useState<Record<string, ChannelDraft>>({})
   const [statuses, setStatuses] = useState<Record<string, ChannelStateInfo>>({})
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [clawStatus, setClawStatus] = useState<ClawBotStatus | null>(null)
+  const [clawQRImage, setClawQRImage] = useState('')
+  const [clawBusy, setClawBusy] = useState(false)
+  const [clawLogoutBusy, setClawLogoutBusy] = useState(false)
 
   const supported = typeof window !== 'undefined' && 'Notification' in window
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(
@@ -102,6 +107,52 @@ export function NotifySettingsTab() {
   useEffect(() => {
     void load()
   }, [load])
+
+  // 展开微信 ClawBot 配置时轮询扫码/接收用户状态；收起后停止轮询
+  useEffect(() => {
+    if (expanded !== 'wechatclawbot') return
+    let cancelled = false
+    let timer: number | undefined
+    const tick = async () => {
+      try {
+        const st = await notifyApi.clawBotStatus(true)
+        if (cancelled) return
+        setClawStatus(st)
+      } catch {
+        // 状态轮询静默失败，避免每轮弹出错误提示
+      }
+      if (!cancelled) timer = window.setTimeout(() => void tick(), 2500)
+    }
+    void tick()
+    return () => {
+      cancelled = true
+      if (timer) window.clearTimeout(timer)
+    }
+  }, [expanded])
+
+  // 将 ClawBot 登录链接渲染成二维码图片
+  useEffect(() => {
+    const url = clawStatus?.qrcodeUrl
+    if (!url) {
+      setClawQRImage('')
+      return
+    }
+    if (url.startsWith('data:image/')) {
+      setClawQRImage(url)
+      return
+    }
+    let cancelled = false
+    QRCode.toDataURL(url, { width: 220, margin: 1, errorCorrectionLevel: 'M' })
+      .then((data) => {
+        if (!cancelled) setClawQRImage(data)
+      })
+      .catch(() => {
+        if (!cancelled) setClawQRImage('')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [clawStatus?.qrcodeUrl])
 
   const enabledCount = useMemo(
     () => CHANNEL_META.filter((meta) => drafts[meta.type]?.enabled).length,
@@ -182,6 +233,47 @@ export function NotifySettingsTab() {
 
   const toggleExpanded = (type: string) => {
     setExpanded((prev) => (prev === type ? null : type))
+  }
+
+  const handleClawQRCode = async () => {
+    if (clawBusy) return
+    setClawBusy(true)
+    try {
+      const st = await notifyApi.clawBotQRCode()
+      setClawStatus(st)
+    } catch {
+      toast.error(t('notify.settings.clawbot.qrFailed'))
+    } finally {
+      setClawBusy(false)
+    }
+  }
+
+  const handleClawLogout = async () => {
+    if (clawLogoutBusy) return
+    setClawLogoutBusy(true)
+    try {
+      const st = await notifyApi.clawBotLogout()
+      setClawStatus(st)
+      toast.success(t('notify.settings.clawbot.logoutDone'))
+    } catch {
+      // 请求层统一提示
+    } finally {
+      setClawLogoutBusy(false)
+    }
+  }
+
+  const useClawTarget = (userId: string) => {
+    updateChannelField('wechatclawbot', 'toUser', userId)
+    toast.success(t('notify.settings.clawbot.targetUsed'))
+  }
+
+  const clawStatusLabel = (raw?: string) => {
+    const s = (raw ?? '').toLowerCase()
+    if (!s || s === 'waiting') return t('notify.settings.clawbot.waiting')
+    if (s === 'scanned' || s === 'scaned' || s === 'scan_success') return t('notify.settings.clawbot.scanned')
+    if (s === 'expired') return t('notify.settings.clawbot.expired')
+    if (s === 'confirmed' || s === 'success' || s === 'connected') return t('notify.settings.clawbot.confirmed')
+    return raw || t('notify.settings.clawbot.waiting')
   }
 
   const renderStatus = (info?: ChannelStateInfo) => {
@@ -351,7 +443,142 @@ export function NotifySettingsTab() {
               </div>
               {isOpen && (
                 <div className="border-t border-gray-200/60 px-3 pb-3 pt-3 dark:border-white/10">
-                  <div className="grid gap-3">
+                  {meta.type === 'wechatclawbot' && (
+                    <div className="mb-3 rounded-lg border border-gray-200/70 bg-white/55 p-3 dark:border-white/10 dark:bg-white/[0.04]">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-start gap-2">
+                          <span
+                            className={cn(
+                              'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
+                              clawStatus?.connected
+                                ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-primary/12 text-primary',
+                            )}
+                          >
+                            <QrCode className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h5 className="text-footnote font-semibold text-gray-900 dark:text-gray-100">
+                                {t('notify.settings.clawbot.loginTitle')}
+                              </h5>
+                              <span
+                                className={cn(
+                                  'rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none',
+                                  clawStatus?.connected
+                                    ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-gray-500/10 text-gray-500 dark:text-gray-400',
+                                )}
+                              >
+                                {clawStatus?.connected
+                                  ? t('notify.settings.clawbot.connected')
+                                  : t('notify.settings.clawbot.notConnected')}
+                              </span>
+                            </div>
+                            {clawStatus?.connected && clawStatus.accountId && (
+                              <p className="mt-1 text-caption1 text-gray-500 dark:text-gray-400">
+                                {t('notify.settings.clawbot.account', { id: clawStatus.accountId })}
+                              </p>
+                            )}
+                            <p className="mt-1 text-caption1 leading-relaxed text-gray-500 dark:text-gray-400">
+                              {t('notify.settings.clawbot.loginHint')}
+                            </p>
+                          </div>
+                        </div>
+                        {clawStatus?.connected ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-caption1"
+                            disabled={clawLogoutBusy}
+                            onClick={() => void handleClawLogout()}
+                          >
+                            {clawLogoutBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <LogOut className="h-3.5 w-3.5" />
+                            )}
+                            {t('notify.settings.clawbot.logout')}
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-caption1"
+                            disabled={clawBusy}
+                            onClick={() => void handleClawQRCode()}
+                          >
+                            {clawBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3.5 w-3.5" />
+                            )}
+                            {clawStatus?.qrcodeUrl
+                              ? t('notify.settings.clawbot.refreshQR')
+                              : t('notify.settings.clawbot.login')}
+                          </Button>
+                        )}
+                      </div>
+                      {!clawStatus?.connected && clawStatus?.qrcodeUrl && (
+                        <div className="mt-3 flex flex-col items-center gap-2 rounded-lg bg-white p-3 dark:bg-white/95">
+                          {clawQRImage ? (
+                            <img
+                              src={clawQRImage}
+                              alt="WeChat ClawBot QR Code"
+                              className="h-44 w-44"
+                            />
+                          ) : (
+                            <div className="flex h-44 w-44 items-center justify-center px-3 text-center text-caption1 text-gray-400">
+                              {t('notify.settings.clawbot.qrImageFailed')}
+                            </div>
+                          )}
+                          <p className="text-caption1 text-gray-600 dark:text-gray-700">
+                            {t('notify.settings.clawbot.scanHint', {
+                              status: clawStatusLabel(clawStatus.qrcodeStatus),
+                            })}
+                          </p>
+                        </div>
+                      )}
+                      {clawStatus?.message && !clawStatus.connected && (
+                        <p className="mt-2 break-all text-caption1 text-amber-600 dark:text-amber-400">
+                          {clawStatus.message}
+                        </p>
+                      )}
+                      <div className="mt-3 border-t border-gray-200/60 pt-2 dark:border-white/10">
+                        <p className="text-caption1 font-medium text-gray-600 dark:text-gray-300">
+                          {t('notify.settings.clawbot.targetsTitle')}
+                        </p>
+                        {clawStatus?.knownTargets?.length ? (
+                          <div className="mt-1.5 flex flex-col gap-1">
+                            {clawStatus.knownTargets.slice(0, 5).map((target) => (
+                              <div
+                                key={target.userId}
+                                className="flex items-center justify-between gap-2 text-caption1"
+                              >
+                                <span className="min-w-0 truncate text-gray-600 dark:text-gray-300">
+                                  {target.username || target.userId}
+                                  <span className="ml-1 text-gray-400">({target.userId})</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  className="shrink-0 text-primary hover:underline"
+                                  onClick={() => useClawTarget(target.userId)}
+                                >
+                                  {t('notify.settings.clawbot.useTarget')}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-caption1 text-gray-400 dark:text-gray-500">
+                            {t('notify.settings.clawbot.noTargets')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}                  <div className="grid gap-3">
                     {meta.fields.map((field) => (
                       <div key={field.key} className="grid gap-1.5">
                         <label

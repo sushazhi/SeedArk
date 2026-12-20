@@ -1,11 +1,12 @@
 // Package notify 提供站内通知中心：事件落盘、已读管理、筛选查询，
 // 以及可选的多种外部推送渠道（企业微信、飞书、Telegram、钉钉、Slack、Discord、
-// Synology Chat、VoceChat 与通用 Webhook）。渠道选型参考 MoviePilot v3 通知模块，
-// 结合单机 NAS 面板场景只保留无需公网回调/机器人交互的单向推送方式：通知带级别/分类/
-// 未读态、同类事件去重、最多保留固定条数，外部推送异步投递不阻塞主流程。
+// Synology Chat、VoceChat、微信 ClawBot、QQ 机器人 与通用 Webhook）。渠道选型与协议
+// 参考 MoviePilot v3 通知模块：通知带级别/分类/未读态、同类事件去重、最多保留固定条数，
+// 外部推送异步投递不阻塞主流程；微信 ClawBot 支持扫码登录与长轮询记录接收目标。
 package notify
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -110,6 +111,17 @@ type Service struct {
 	wechatBase   string
 	slackBase    string
 	discordBase  string
+	clawbotBase  string
+	qqTokenBase  string
+	qqAPIBase    string
+
+	// 微信 ClawBot 扫码登录状态、接收目标缓存与长轮询生命周期
+	clawMu           sync.Mutex
+	clawPath         string
+	clawState        clawBotState
+	clawPollCancel   context.CancelFunc
+	clawPollDone     chan struct{}
+	clawPollDisabled bool
 }
 
 // New 创建通知服务并从 dataDir 加载历史通知与推送渠道设置。
@@ -126,12 +138,21 @@ func New(dataDir string) (*Service, error) {
 		wechatBase:   "https://qyapi.weixin.qq.com",
 		slackBase:    "https://slack.com",
 		discordBase:  "https://discord.com/api/v10",
+		clawbotBase:  defaultClawBotBase,
+		qqTokenBase:  defaultQQTokenBase,
+		qqAPIBase:    defaultQQAPIBase,
+		clawState: clawBotState{
+			KnownTargets:  map[string]clawBotTargetState{},
+			ContextTokens: map[string]string{},
+		},
 	}
 	if strings.TrimSpace(dataDir) == "" {
 		s.items = []Notification{}
 		return s, nil
 	}
 	s.path = filepath.Join(dataDir, "notifications.json")
+	s.clawPath = filepath.Join(dataDir, "clawbot.json")
+	s.loadClawBotState()
 	data, err := os.ReadFile(s.path)
 	switch {
 	case err == nil:

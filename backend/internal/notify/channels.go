@@ -18,22 +18,26 @@ import (
 	"time"
 )
 
-// 推送渠道类型（参考 MoviePilot v3 内置通知渠道，结合单机 NAS 面板场景
-// 只保留无需公网回调/机器人交互的单向推送方式；通用 Webhook 作为额外扩展入口保留）。
+// 推送渠道类型（参考 MoviePilot v3 内置通知渠道：企业微信、微信 ClawBot、QQ 机器人、
+// 飞书、Telegram、钉钉、Slack、Discord、Synology Chat、VoceChat；通用 Webhook 作为扩展入口）。
 const (
-	ChannelWeChat       = "wechat"
-	ChannelFeishu       = "feishu"
-	ChannelTelegram     = "telegram"
-	ChannelDingTalk     = "dingtalk"
-	ChannelSlack        = "slack"
-	ChannelDiscord      = "discord"
-	ChannelSynologyChat = "synologychat"
-	ChannelVoceChat     = "vocechat"
-	ChannelWebhook      = "webhook"
+	ChannelWeChat        = "wechat"
+	ChannelWeChatClawBot = "wechatclawbot"
+	ChannelQQBot         = "qqbot"
+	ChannelFeishu        = "feishu"
+	ChannelTelegram      = "telegram"
+	ChannelDingTalk      = "dingtalk"
+	ChannelSlack         = "slack"
+	ChannelDiscord       = "discord"
+	ChannelSynologyChat  = "synologychat"
+	ChannelVoceChat      = "vocechat"
+	ChannelWebhook       = "webhook"
 )
 
 var channelOrder = []string{
 	ChannelWeChat,
+	ChannelWeChatClawBot,
+	ChannelQQBot,
 	ChannelFeishu,
 	ChannelTelegram,
 	ChannelDingTalk,
@@ -45,28 +49,32 @@ var channelOrder = []string{
 }
 
 var channelNames = map[string]string{
-	ChannelWeChat:       "企业微信",
-	ChannelFeishu:       "飞书",
-	ChannelTelegram:     "Telegram",
-	ChannelDingTalk:     "钉钉机器人",
-	ChannelSlack:        "Slack",
-	ChannelDiscord:      "Discord",
-	ChannelSynologyChat: "Synology Chat",
-	ChannelVoceChat:     "VoceChat",
-	ChannelWebhook:      "Webhook",
+	ChannelWeChat:        "企业微信",
+	ChannelWeChatClawBot: "微信 ClawBot",
+	ChannelQQBot:         "QQ 机器人",
+	ChannelFeishu:        "飞书",
+	ChannelTelegram:      "Telegram",
+	ChannelDingTalk:      "钉钉机器人",
+	ChannelSlack:         "Slack",
+	ChannelDiscord:       "Discord",
+	ChannelSynologyChat:  "Synology Chat",
+	ChannelVoceChat:      "VoceChat",
+	ChannelWebhook:       "Webhook",
 }
 
 // channelFields 各渠道允许保存的配置字段（避免把任意键写入配置文件）。
 var channelFields = map[string][]string{
-	ChannelWeChat:       {"corpId", "agentId", "appSecret", "toUser", "proxy"},
-	ChannelFeishu:       {"appId", "appSecret", "openId", "chatId", "baseUrl"},
-	ChannelTelegram:     {"botToken", "chatId", "topicId", "apiUrl", "proxy"},
-	ChannelDingTalk:     {"webhook", "secret"},
-	ChannelSlack:        {"botToken", "channel"},
-	ChannelDiscord:      {"botToken", "channelId"},
-	ChannelSynologyChat: {"webhook"},
-	ChannelVoceChat:     {"host", "apiKey", "channelId"},
-	ChannelWebhook:      {"url", "secret"},
+	ChannelWeChat:        {"corpId", "agentId", "appSecret", "toUser", "proxy"},
+	ChannelWeChatClawBot: {"baseUrl", "botToken", "accountId", "toUser", "contextToken"},
+	ChannelQQBot:         {"appId", "appSecret", "openId", "groupOpenId", "targetType"},
+	ChannelFeishu:        {"appId", "appSecret", "openId", "chatId", "baseUrl"},
+	ChannelTelegram:      {"botToken", "chatId", "topicId", "apiUrl", "proxy"},
+	ChannelDingTalk:      {"webhook", "secret"},
+	ChannelSlack:         {"botToken", "channel"},
+	ChannelDiscord:       {"botToken", "channelId"},
+	ChannelSynologyChat:  {"webhook"},
+	ChannelVoceChat:      {"host", "apiKey", "channelId"},
+	ChannelWebhook:       {"url", "secret"},
 }
 
 // Channel 一个外部推送渠道的配置（按类型唯一，持久化到 notifications.json）。
@@ -162,6 +170,7 @@ func (s *Service) SaveChannels(channels []Channel) error {
 	}
 	next := make(map[string]Channel, len(channels))
 	for _, raw := range channels {
+		raw = s.preserveManagedChannelConfig(raw)
 		ch, err := normalizeChannel(raw)
 		if err != nil {
 			return err
@@ -297,6 +306,31 @@ func validateChannelConfig(typ string, cfg map[string]string, enabled bool) erro
 			return errors.New("Open ID 和 Chat ID 至少填写一项")
 		}
 		return checkURL("baseUrl", "服务地址", false)
+	case ChannelWeChatClawBot:
+		if enabled && cfg["botToken"] == "" {
+			return errors.New("请先扫码登录微信 ClawBot")
+		}
+		return checkURL("baseUrl", "服务地址", false)
+	case ChannelQQBot:
+		targetType := strings.ToLower(cfg["targetType"])
+		if targetType != "" && targetType != "private" && targetType != "group" {
+			return errors.New("发送目标类型仅支持 private 或 group")
+		}
+		if !enabled {
+			return nil
+		}
+		if cfg["appId"] == "" || cfg["appSecret"] == "" {
+			return errors.New("App ID 和 App Secret 不能为空")
+		}
+		if cfg["openId"] == "" && cfg["groupOpenId"] == "" {
+			return errors.New("单聊 OpenID 和群聊 Group OpenID 至少填写一项")
+		}
+		if targetType == "private" && cfg["openId"] == "" {
+			return errors.New("选择单聊时需填写单聊 OpenID")
+		}
+		if targetType == "group" && cfg["groupOpenId"] == "" {
+			return errors.New("选择群聊时需填写群聊 Group OpenID")
+		}
 	case ChannelWeChat:
 		if err := require("CorpID、AgentID 和 App Secret", "corpId", "agentId", "appSecret"); err != nil {
 			return err
@@ -427,6 +461,10 @@ func (s *Service) sendChannel(ctx context.Context, ch Channel, n Notification) e
 		return s.sendFeishu(ctx, ch.Config, n)
 	case ChannelWeChat:
 		return s.sendWeChat(ctx, ch.Config, n)
+	case ChannelWeChatClawBot:
+		return s.sendWeChatClawBot(ctx, ch.Config, n)
+	case ChannelQQBot:
+		return s.sendQQBot(ctx, ch.Config, n)
 	case ChannelDingTalk:
 		return s.sendDingTalk(ctx, ch.Config, n)
 	case ChannelSlack:

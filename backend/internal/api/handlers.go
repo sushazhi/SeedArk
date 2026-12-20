@@ -338,6 +338,9 @@ func (h *Handler) Register(r *gin.Engine, prefix string) {
 		api.POST("/notifications/test", h.testNotification)
 		api.GET("/notifications/settings", h.getNotificationSettings)
 		api.PUT("/notifications/settings", h.saveNotificationSettings)
+		api.GET("/notifications/clawbot/status", h.clawBotStatus)
+		api.POST("/notifications/clawbot/qrcode", h.clawBotQRCode)
+		api.POST("/notifications/clawbot/logout", h.clawBotLogout)
 		api.DELETE("/notifications/:id", h.deleteNotification)
 		api.DELETE("/notifications", h.clearNotifications)
 		// 系统日志（后端 slog 捕获）

@@ -579,6 +579,8 @@ export interface NotificationSummary {
 
 export type NotificationChannelType =
   | 'wechat'
+  | 'wechatclawbot'
+  | 'qqbot'
   | 'feishu'
   | 'telegram'
   | 'dingtalk'
@@ -604,6 +606,25 @@ export interface NotificationChannelStatus {
 
 export interface NotificationSettings {
   channels: NotificationChannelStatus[]
+}
+
+export interface ClawBotTarget {
+  userId: string
+  username?: string
+  lastActive: number
+}
+
+export interface ClawBotStatus {
+  connected: boolean
+  accountId?: string
+  qrcode?: string
+  qrcodeUrl?: string
+  qrcodeStatus?: string
+  qrcodeUpdatedAt?: number
+  knownTargets: ClawBotTarget[]
+  defaultTarget?: string
+  baseUrl: string
+  message?: string
 }
 
 // 系统日志（后端 slog 捕获）

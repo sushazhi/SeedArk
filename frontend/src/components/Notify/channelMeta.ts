@@ -1,9 +1,11 @@
 import {
   BellRing,
+  Bot,
   Hash,
   MessageCircle,
   MessageSquare,
   MessagesSquare,
+  QrCode,
   Send,
   Server,
   Webhook,
@@ -62,6 +64,62 @@ export const CHANNEL_META: ChannelMeta[] = [
     ],
   },
   {
+    type: 'wechatclawbot',
+    icon: QrCode,
+    fields: [
+      {
+        key: 'baseUrl',
+        labelKey: 'notify.settings.fields.serverOptional',
+        placeholder: 'https://ilinkai.weixin.qq.com',
+        hintKey: 'notify.settings.hints.clawbotBaseUrl',
+      },
+      {
+        key: 'toUser',
+        labelKey: 'notify.settings.fields.clawbotTarget',
+        placeholder: 'wxid_xxx / xxx@im.wechat',
+        hintKey: 'notify.settings.hints.clawbotTarget',
+      },
+      {
+        key: 'contextToken',
+        labelKey: 'notify.settings.fields.clawbotContextToken',
+        secret: true,
+        hintKey: 'notify.settings.hints.clawbotContextToken',
+      },
+    ],
+  },
+  {
+    type: 'qqbot',
+    icon: Bot,
+    fields: [
+      {
+        key: 'appId',
+        labelKey: 'notify.settings.fields.appId',
+        placeholder: 'QQ 开放平台 AppID',
+      },
+      {
+        key: 'appSecret',
+        labelKey: 'notify.settings.fields.appSecret',
+        secret: true,
+      },
+      {
+        key: 'openId',
+        labelKey: 'notify.settings.fields.qqOpenId',
+        placeholder: '单聊用户 OpenID',
+        hintKey: 'notify.settings.hints.qqTarget',
+      },
+      {
+        key: 'groupOpenId',
+        labelKey: 'notify.settings.fields.qqGroupOpenId',
+        placeholder: '群聊 Group OpenID',
+      },
+      {
+        key: 'targetType',
+        labelKey: 'notify.settings.fields.qqTargetType',
+        placeholder: 'group / private',
+        hintKey: 'notify.settings.hints.qqTargetType',
+      },
+    ],
+  },  {
     type: 'feishu',
     icon: MessageCircle,
     fields: [

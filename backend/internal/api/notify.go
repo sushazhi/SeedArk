@@ -159,3 +159,34 @@ func (h *Handler) testNotification(c *gin.Context) {
 	})
 	respond(c, item)
 }
+
+// clawBotStatus 微信 ClawBot 扫码登录与接收目标状态。
+// 默认会向 iLink 刷新扫码结果，传 refresh=0 时只读取本地状态。
+func (h *Handler) clawBotStatus(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	refresh := c.DefaultQuery("refresh", "1") != "0"
+	respond(c, h.notify.ClawBotStatus(refresh))
+}
+
+// clawBotQRCode 生成微信 ClawBot 登录二维码
+func (h *Handler) clawBotQRCode(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	status, err := h.notify.ClawBotRefreshQRCode()
+	if err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond(c, status)
+}
+
+// clawBotLogout 退出微信 ClawBot 登录
+func (h *Handler) clawBotLogout(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	respond(c, h.notify.ClawBotLogout())
+}

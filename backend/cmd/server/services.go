@@ -84,6 +84,7 @@ func newRuntimeServices(
 		hub.SetNotifier(notifySvc)
 		moveSvc.SetNotifier(notifySvc)
 		policySvc.SetNotifier(notifySvc)
+		notifySvc.StartClawBotPolling()
 	}
 
 	mcpControl := &api.McpControl{}

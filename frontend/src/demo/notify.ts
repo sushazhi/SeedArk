@@ -1,4 +1,5 @@
 import type {
+  ClawBotStatus,
   LogEntry,
   LogList,
   NotificationChannelStatus,
@@ -92,6 +93,8 @@ let items: NotificationItem[] = [
 
 const DEMO_CHANNEL_TYPES = [
   'wechat',
+  'wechatclawbot',
+  'qqbot',
   'feishu',
   'telegram',
   'dingtalk',
@@ -102,6 +105,8 @@ const DEMO_CHANNEL_TYPES = [
   'webhook',
 ]
 const REQUIRED_FIELDS: Record<string, string[]> = {
+  wechatclawbot: ['botToken'],
+  qqbot: ['appId', 'appSecret'],
   webhook: ['url'],
   telegram: ['botToken', 'chatId'],
   feishu: ['appId', 'appSecret'],
@@ -113,6 +118,7 @@ const REQUIRED_FIELDS: Record<string, string[]> = {
   vocechat: ['host', 'apiKey', 'channelId'],
 }
 const URL_FIELDS: Record<string, string[]> = {
+  wechatclawbot: ['baseUrl'],
   webhook: ['url'],
   dingtalk: ['webhook'],
   synologychat: ['webhook'],
@@ -127,6 +133,14 @@ let channels: NotificationChannelStatus[] = DEMO_CHANNEL_TYPES.map((type) => ({
   lastDeliveredAt: 0,
   lastError: '',
 }))
+
+const DEMO_CLAWBOT_TARGET = {
+  userId: 'wx_demo_user',
+  username: '演示用户',
+  lastActive: now(),
+}
+let demoClawQrAt = 0
+let demoClawQrCode = ''
 
 function unreadCount(): number {
   return items.filter((x) => !x.read).length
@@ -217,15 +231,26 @@ export function demoNotifySaveSettings(body: Record<string, unknown>): { ok: tru
         return { ok: false, error: `${key} 必须是有效的 http(s) URL` }
       }
     }
+    const prev = channels.find((c) => c.type === type)
+    if (type === 'wechatclawbot') {
+      // 扫码登录得到的凭据由 ClawBot 登录接口维护，前端表单不回传时保留原值
+      for (const key of ['botToken', 'accountId']) {
+        if (!config[key] && prev?.config[key]) config[key] = prev.config[key]
+      }
+    }
     if (enabled) {
       for (const key of REQUIRED_FIELDS[type] ?? []) {
-        if (!config[key]) return { ok: false, error: `${key} 不能为空` }
+        if (!config[key]) {
+          return { ok: false, error: type === 'wechatclawbot' ? '请先扫码登录微信 ClawBot' : `${key} 不能为空` }
+        }
       }
       if (type === 'feishu' && !config.openId && !config.chatId) {
         return { ok: false, error: 'Open ID 和 Chat ID 至少填写一项' }
       }
+      if (type === 'qqbot' && !config.openId && !config.groupOpenId) {
+        return { ok: false, error: '单聊 OpenID 和群聊 Group OpenID 至少填写一项' }
+      }
     }
-    const prev = channels.find((c) => c.type === type)
     next.push({
       type,
       enabled,
@@ -249,6 +274,12 @@ export function demoNotifyTestChannel(type: string): { ok: true; data: { ok: tru
   }
   if (type === 'feishu' && !ch.config.openId && !ch.config.chatId) {
     return { ok: false, error: 'Open ID 和 Chat ID 至少填写一项' }
+  }
+  if (type === 'wechatclawbot' && !ch.config.botToken) {
+    return { ok: false, error: '请先扫码登录微信 ClawBot' }
+  }
+  if (type === 'qqbot' && !ch.config.openId && !ch.config.groupOpenId) {
+    return { ok: false, error: '单聊 OpenID 和群聊 Group OpenID 至少填写一项' }
   }
   ch.lastDeliveredAt = now()
   ch.lastError = ''
@@ -310,4 +341,66 @@ export function demoLogsList(params: Record<string, unknown> = {}): LogList {
 
 export function demoLogsClear() {
   logs = []
+}
+export function demoClawBotStatus(refresh = true): ClawBotStatus {
+  const ch = channels.find((c) => c.type === 'wechatclawbot')
+  if (!ch) return { connected: false, knownTargets: [], baseUrl: 'https://ilinkai.weixin.qq.com' }
+  if (ch.config.botToken) {
+    ch.config = {
+      ...ch.config,
+      accountId: ch.config.accountId || 'demo-clawbot-account',
+    }
+    return {
+      connected: true,
+      accountId: ch.config.accountId,
+      knownTargets: [{ ...DEMO_CLAWBOT_TARGET, lastActive: now() }],
+      defaultTarget: ch.config.toUser || DEMO_CLAWBOT_TARGET.userId,
+      baseUrl: ch.config.baseUrl || 'https://ilinkai.weixin.qq.com',
+    }
+  }
+  if (demoClawQrAt > 0 && refresh && Date.now() - demoClawQrAt > 2500) {
+    ch.config = {
+      ...ch.config,
+      botToken: 'demo-clawbot-token',
+      accountId: 'demo-clawbot-account',
+    }
+    demoClawQrAt = 0
+    demoClawQrCode = ''
+    return demoClawBotStatus(false)
+  }
+  return {
+    connected: false,
+    qrcode: demoClawQrAt > 0 ? demoClawQrCode : undefined,
+    qrcodeUrl: demoClawQrAt > 0
+      ? `https://liteapp.weixin.qq.com/q/7GiQu1?qrcode=${encodeURIComponent(demoClawQrCode)}&bot_type=3`
+      : undefined,
+    qrcodeStatus: demoClawQrAt > 0 ? 'waiting' : undefined,
+    qrcodeUpdatedAt: demoClawQrAt > 0 ? Math.floor(demoClawQrAt / 1000) : undefined,
+    knownTargets: [],
+    baseUrl: ch.config.baseUrl || 'https://ilinkai.weixin.qq.com',
+  }
+}
+
+export function demoClawBotQRCode(): ClawBotStatus {
+  const ch = channels.find((c) => c.type === 'wechatclawbot')
+  if (!ch) return { connected: false, knownTargets: [], baseUrl: 'https://ilinkai.weixin.qq.com' }
+  if (!ch.config.botToken) {
+    demoClawQrAt = Date.now()
+    demoClawQrCode = `demo-qr-${demoClawQrAt}`
+  }
+  return demoClawBotStatus(false)
+}
+
+export function demoClawBotLogout(): ClawBotStatus {
+  const ch = channels.find((c) => c.type === 'wechatclawbot')
+  if (ch) {
+    const config = { ...ch.config }
+    delete config.botToken
+    delete config.accountId
+    delete config.contextToken
+    ch.config = config
+  }
+  demoClawQrAt = 0
+  demoClawQrCode = ''
+  return demoClawBotStatus(false)
 }
