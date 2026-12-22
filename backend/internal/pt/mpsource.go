@@ -145,7 +145,8 @@ func (s *Service) MPSourceStatus() MPSourceStatus {
 }
 
 // SaveMPSource 保存配置并返回最新状态。
-// 令牌留空表示「不改动」——界面上永远显示的是掩码，不能让一次保存把令牌抹掉。
+// 令牌留空表示「不改动」——界面上永远显示的是掩码，不能让一次保存把令牌抹掉；
+// 地址留空沿用旧值，与令牌同一口径：界面省略地址时不得把已存配置清空。
 func (s *Service) SaveMPSource(in MPSourceConfig) (MPSourceStatus, error) {
 	base := strings.TrimSpace(in.BaseURL)
 	if base != "" {
@@ -155,14 +156,17 @@ func (s *Service) SaveMPSource(in MPSourceConfig) (MPSourceStatus, error) {
 		}
 		base = normalized
 	}
-	if in.Enabled && base == "" {
+	// 启用时必须有地址：新提交为空就沿用旧地址，两者都为空才拒绝。
+	if in.Enabled && base == "" && strings.TrimSpace(s.store.Get().MoviePilot.BaseURL) == "" {
 		return s.MPSourceStatus(), errors.New("启用数据源前请填写 MoviePilot 地址")
 	}
 	interval := mpInterval(in.IntervalMinutes)
 
 	err := s.store.Update(func(st *state.State) {
 		st.MoviePilot.Enabled = in.Enabled
-		st.MoviePilot.BaseURL = base
+		if base != "" {
+			st.MoviePilot.BaseURL = base
+		}
 		st.MoviePilot.IntervalMinutes = interval
 		if in.ClearToken {
 			st.MoviePilot.Token = ""

@@ -292,8 +292,11 @@ func (s *snapStore) add(snap SiteSnapshot) (SiteSnapshot, error) {
 	return snap, nil
 }
 
-// update 以 ID 定位并覆盖一条快照，保留原 ID。
-func (s *snapStore) update(id string, snap SiteSnapshot) (SiteSnapshot, bool, error) {
+// update 以 ID 定位并合并更新一条快照，保留原 ID。
+//
+// 指针为 nil 的字段沿用旧值；Source/SourceAt/Domain 是数据源采集元数据，
+// 手工编辑不覆盖，合并时原样保留。合并结果先过校验，再落盘；写盘失败回滚内存。
+func (s *snapStore) update(id string, upd SnapshotUpdate) (SiteSnapshot, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.Items {
@@ -301,21 +304,69 @@ func (s *snapStore) update(id string, snap SiteSnapshot) (SiteSnapshot, bool, er
 			continue
 		}
 		old := s.data.Items[i]
-		snap.ID = id
-		if snap.At <= 0 {
-			snap.At = s.data.Items[i].At
+		merged := old
+
+		if upd.Site != nil {
+			merged.Site = *upd.Site
 		}
-		if snap.Uploaded > 0 {
-			snap.HasUploaded = true
+		if upd.At != nil {
+			merged.At = *upd.At
 		}
+		if upd.Uploaded != nil {
+			merged.Uploaded = *upd.Uploaded
+		}
+		if upd.HasUploaded != nil {
+			merged.HasUploaded = *upd.HasUploaded
+		}
+		if upd.Downloaded != nil {
+			merged.Downloaded = *upd.Downloaded
+		}
+		if upd.Ratio != nil {
+			merged.Ratio = *upd.Ratio
+		}
+		if upd.Bonus != nil {
+			merged.Bonus = *upd.Bonus
+		}
+		if upd.SeedBonus != nil {
+			merged.SeedBonus = *upd.SeedBonus
+		}
+		if upd.LevelName != nil {
+			merged.LevelName = *upd.LevelName
+		}
+		if upd.SeedingCount != nil {
+			merged.SeedingCount = *upd.SeedingCount
+		}
+		if upd.SeedingSize != nil {
+			merged.SeedingSize = *upd.SeedingSize
+		}
+		if upd.HNRUnsatisfied != nil {
+			merged.HNRUnsatisfied = *upd.HNRUnsatisfied
+		}
+		if upd.HNRPreWarning != nil {
+			merged.HNRPreWarning = *upd.HNRPreWarning
+		}
+		if upd.LastAccessAt != nil {
+			merged.LastAccessAt = *upd.LastAccessAt
+		}
+		if upd.Note != nil {
+			merged.Note = *upd.Note
+		}
+
+		if merged.Uploaded > 0 {
+			merged.HasUploaded = true
+		}
+		if err := validateSnapshot(merged, time.Now()); err != nil {
+			return old, true, err
+		}
+		merged.ID = id
 		oldItems := append([]SiteSnapshot(nil), s.data.Items...)
-		s.data.Items[i] = snap
+		s.data.Items[i] = merged
 		s.trimLocked(time.Now())
 		if err := s.save(); err != nil {
 			s.data.Items = oldItems
 			return old, true, err
 		}
-		return snap, true, nil
+		return merged, true, nil
 	}
 	return SiteSnapshot{}, false, nil
 }

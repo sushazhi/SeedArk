@@ -87,12 +87,12 @@ func (h *Handler) ptUpdateSnapshot(c *gin.Context) {
 	if !h.ptReady(c) {
 		return
 	}
-	var snap pt.SiteSnapshot
-	if err := c.ShouldBindJSON(&snap); err != nil {
+	var upd pt.SnapshotUpdate
+	if err := c.ShouldBindJSON(&upd); err != nil {
 		respondError(c, http.StatusBadRequest, "请求体无效: "+err.Error())
 		return
 	}
-	saved, err := h.ptSvc.UpdateSnapshot(c.Param("id"), snap)
+	saved, err := h.ptSvc.UpdateSnapshot(c.Param("id"), upd)
 	if err != nil {
 		snapshotError(c, err)
 		return
@@ -148,7 +148,11 @@ func (h *Handler) ptImportSnapshots(c *gin.Context) {
 
 func snapshotError(c *gin.Context, err error) {
 	status := http.StatusBadRequest
-	if pt.IsSnapshotSaveError(err) {
+	switch {
+	case pt.IsNotFound(err):
+		// 快照不存在：与删除路径口径一致，统一返回 404。
+		status = http.StatusNotFound
+	case pt.IsSnapshotSaveError(err):
 		status = http.StatusInternalServerError
 	}
 	respondError(c, status, err.Error())

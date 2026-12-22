@@ -102,6 +102,11 @@ func (h *Handler) ptVaultRevive(c *gin.Context) {
 	}
 	id, via, err := h.ptSvc.Revive(c.Request.Context(), c.Param("id"))
 	if err != nil {
+		// 档案不存在返回 404；下载器/上游失败才是 502，两者不能混为一谈。
+		if pt.IsNotFound(err) {
+			respondError(c, http.StatusNotFound, err.Error())
+			return
+		}
 		respondError(c, http.StatusBadGateway, err.Error())
 		return
 	}

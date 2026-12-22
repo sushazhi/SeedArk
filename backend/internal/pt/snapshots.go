@@ -2,6 +2,7 @@ package pt
 
 import (
 	"context"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -36,25 +37,50 @@ func (s *Service) AddSnapshot(snap SiteSnapshot) (SiteSnapshot, error) {
 	return saved, nil
 }
 
+// SnapshotUpdate 编辑快照的入参。指针为 nil 表示请求未提供该字段，沿用旧值；
+// 非 nil 才覆盖（包括显式置 0 / 空串）。Source/SourceAt/Domain 是数据源自动采集的
+// 元数据，手工编辑不允许改动，合并时一律保留旧值，因此这里不提供对应字段。
+type SnapshotUpdate struct {
+	Site           *string  `json:"site"`
+	At             *int64   `json:"at"`
+	Uploaded       *int64   `json:"uploaded"`
+	HasUploaded    *bool    `json:"hasUploaded"`
+	Downloaded     *int64   `json:"downloaded"`
+	Ratio          *float64 `json:"ratio"`
+	Bonus          *float64 `json:"bonus"`
+	SeedBonus      *float64 `json:"seedBonus"`
+	LevelName      *string  `json:"levelName"`
+	SeedingCount   *int     `json:"seedingCount"`
+	SeedingSize    *int64   `json:"seedingSize"`
+	HNRUnsatisfied *int     `json:"hnrUnsatisfied"`
+	HNRPreWarning  *int     `json:"hnrPreWarning"`
+	LastAccessAt   *int64   `json:"lastAccessAt"`
+	Note           *string  `json:"note"`
+}
+
 // UpdateSnapshot 编辑指定快照。ID 是稳定身份，不随内容编辑变化。
-func (s *Service) UpdateSnapshot(id string, snap SiteSnapshot) (SiteSnapshot, error) {
+func (s *Service) UpdateSnapshot(id string, upd SnapshotUpdate) (SiteSnapshot, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return SiteSnapshot{}, errBadSnapshot("快照 id 必填")
 	}
-	snap.Site = strings.TrimSpace(snap.Site)
-	if snap.Uploaded > 0 {
-		snap.HasUploaded = true
+	if upd.Site != nil {
+		site := strings.TrimSpace(*upd.Site)
+		if site == "" {
+			return SiteSnapshot{}, errBadSnapshot("site 必填")
+		}
+		upd.Site = &site
 	}
-	if err := validateSnapshot(snap, time.Now()); err != nil {
-		return SiteSnapshot{}, err
-	}
-	saved, ok, err := s.snaps.update(id, snap)
+	saved, ok, err := s.snaps.update(id, upd)
 	if err != nil {
+		// 参数校验错误原样上抛（接口层转 400）；其余才按写盘失败处理（500）。
+		if _, bad := err.(errBadSnapshot); bad {
+			return SiteSnapshot{}, err
+		}
 		return SiteSnapshot{}, errSnapshotSave(err)
 	}
 	if !ok {
-		return SiteSnapshot{}, errBadSnapshot("快照不存在")
+		return SiteSnapshot{}, &notFoundError{msg: "快照不存在"}
 	}
 	return saved, nil
 }
@@ -422,6 +448,18 @@ func (s *Service) DeleteExam(site string) (bool, error) {
 type errBadSnapshot string
 
 func (e errBadSnapshot) Error() string { return string(e) }
+
+// notFoundError 资源不存在：接口层转 404，与参数错误（400）、写盘失败（500）、
+// 下载器/上游失败（502）区分。
+type notFoundError struct{ msg string }
+
+func (e *notFoundError) Error() string { return e.msg }
+
+// IsNotFound 判断是否为「资源不存在」错误（快照、档案等共用）。
+func IsNotFound(err error) bool {
+	var nf *notFoundError
+	return errors.As(err, &nf)
+}
 
 // sortDiffs 偏差按「站点名」排，保证同一份数据每次输出顺序一致（前端 key 稳定）
 func sortDiffs(list []SnapshotDiff) {

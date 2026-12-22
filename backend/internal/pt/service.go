@@ -42,10 +42,10 @@ func New(manager *rpc.Manager, st *state.Store, dataDir string) (*Service, error
 		return nil, err
 	}
 	return &Service{
-		manager: manager,
-		store:   st,
-		local:   ls,
-		snaps:   newSnapStore(filepath.Join(dataDir, "pt")),
+		manager:   manager,
+		store:     st,
+		local:     ls,
+		snaps:     newSnapStore(filepath.Join(dataDir, "pt")),
 		sampleSem: make(chan struct{}, 1),
 	}, nil
 }
@@ -1225,7 +1225,8 @@ func (s *Service) VaultTorrentBytes(id string) ([]byte, bool) {
 func (s *Service) Revive(ctx context.Context, id string) (int64, string, error) {
 	r, ok := s.local.vaultFind(id)
 	if !ok {
-		return 0, "", fmt.Errorf("档案不存在")
+		// 档案不存在归为 notFoundError：接口层转 404；下载器/上游失败仍走 502。
+		return 0, "", &notFoundError{msg: "档案不存在"}
 	}
 	if r.TorrentPath != "" {
 		if data, err := os.ReadFile(r.TorrentPath); err == nil && len(data) > 0 {

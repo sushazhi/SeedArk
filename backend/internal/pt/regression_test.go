@@ -114,7 +114,10 @@ func TestSnapshotCRUDAndValidation(t *testing.T) {
 		t.Fatalf("上传读数为 0 的快照应允许: %v", err)
 	}
 
-	updated, err := svc.UpdateSnapshot(first.ID, SiteSnapshot{Site: "A", At: first.At, Uploaded: 0, HasUploaded: true})
+	site, at, uploaded, hasUploaded := "A", first.At, int64(0), true
+	updated, err := svc.UpdateSnapshot(first.ID, SnapshotUpdate{
+		Site: &site, At: &at, Uploaded: &uploaded, HasUploaded: &hasUploaded,
+	})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
