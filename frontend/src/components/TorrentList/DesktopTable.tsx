@@ -12,6 +12,7 @@ import { useAppStore } from '@/stores/appStore'
 import type { ColumnConfig, Torrent } from '@/types'
 import { formatBytes, formatDate, formatDuration, formatEta, formatRatio, formatSpeed } from '@/utils/format'
 import { translateError } from '@/utils/errorText'
+import { hasActiveError } from '@/utils/status'
 import { hasSiteAlias, siteLabel } from '@/utils/siteAlias'
 import { availableColumns } from '@/utils/columns'
 import { toast } from '@/lib/toast'
@@ -44,7 +45,7 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
     case 'name':
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          {torrent.error > 0 && <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />}
+          {hasActiveError(torrent) && <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />}
           <span className="truncate font-medium text-gray-800 dark:text-gray-100" title={translateError(torrent.errorString, t) || torrent.name}>
             {torrent.name}
           </span>
@@ -54,7 +55,7 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
       return <span className="tm-mono">{formatBytes(torrent.totalSize)}</span>
     case 'progress':
       // 百分比内嵌到进度条里（填充区白字 / 未填充区灰字）
-      return <ProgressBar value={torrent.percentDone} error={torrent.error > 0} />
+      return <ProgressBar value={torrent.percentDone} error={hasActiveError(torrent)} />
     case 'status':
       return <StatusTag torrent={torrent} />
     case 'download':
@@ -156,12 +157,14 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
       return <span className="text-footnote tm-mono text-gray-500 truncate" title={torrent.hashString}>{torrent.hashString}</span>
     case 'server':
       return <ServerCell torrent={torrent} />
-    case 'error':
+    case 'error': {
+      const active = hasActiveError(torrent)
       return (
-        <span className="text-red-500 truncate" title={translateError(torrent.errorString, t) || undefined}>
-          {translateError(torrent.errorString, t) || '-'}
+        <span className="text-red-500 truncate" title={active ? translateError(torrent.errorString, t) || undefined : undefined}>
+          {active ? translateError(torrent.errorString, t) || '-' : '-'}
         </span>
       )
+    }
     default:
       return null
   }
@@ -622,7 +625,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
                         setSelectAnchor(torrent.id)
                       }
                     }}
-                    title={torrent.error > 0 ? (translateError(torrent.errorString, t) || torrent.name) : torrent.name}
+                    title={hasActiveError(torrent) ? (translateError(torrent.errorString, t) || torrent.name) : torrent.name}
                     draggable={canReorder}
                     onDragStart={(e) => {
                       dragIdRef.current = torrent.id

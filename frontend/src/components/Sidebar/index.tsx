@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
 import { useAppStore } from '@/stores/appStore'
 import { matchesStatus } from '@/hooks/useFilter'
+import { hasActiveError } from '@/utils/status'
 import { worstFailure, type TrackerFailure } from '@/utils/trackerHealth'
 import { useNavRail } from '@/hooks/useNavRail'
 import { useDiskSpaces } from '@/hooks/useDiskSpaces'
@@ -282,7 +283,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
     const m = new Map<string, number>()
     const s = new Map<string, number>()
     for (const tr of torrents) {
-      if (tr.errorString) {
+      if (hasActiveError(tr) && tr.errorString) {
         m.set(tr.errorString, (m.get(tr.errorString) ?? 0) + 1)
         s.set(tr.errorString, (s.get(tr.errorString) ?? 0) + (tr.totalSize || 0))
       }
@@ -620,7 +621,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                           })
                         }
                         onDoubleClick={() =>
-                          dblSelect(torrents.filter((t) => t.errorString === err).map((t) => t.id))
+                          dblSelect(torrents.filter((t) => hasActiveError(t) && t.errorString === err).map((t) => t.id))
                         }
                         className={cn(
                           'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
@@ -1077,7 +1078,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
   // 错误分布（按错误信息分组，次数降序）
   const errorCounts = useMemo(() => {
     const m = new Map<string, number>()
-    for (const tr of torrents) if (tr.errorString) m.set(tr.errorString, (m.get(tr.errorString) ?? 0) + 1)
+    for (const tr of torrents) if (hasActiveError(tr) && tr.errorString) m.set(tr.errorString, (m.get(tr.errorString) ?? 0) + 1)
     return Array.from(m.entries()).sort((a, b) => b[1] - a[1])
   }, [torrents])
 
@@ -1373,7 +1374,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                         {...longPressProps((x, y) =>
                           openGroupMenu(
                             { x, y },
-                            torrents.filter((tr) => tr.errorString === msg).map((tr) => tr.id),
+                            torrents.filter((tr) => hasActiveError(tr) && tr.errorString === msg).map((tr) => tr.id),
                             null,
                           ),
                         )}

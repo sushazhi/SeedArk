@@ -305,7 +305,7 @@ func torrentMatches(t *models.Torrent, status, search, site string) bool {
 			return false
 		}
 	case status == "error":
-		if t.Error == 0 {
+		if !models.ActiveError(t) {
 			return false
 		}
 	default:

@@ -115,7 +115,7 @@ func hrRiskOf(t *models.Torrent, p state.SiteProfile, hasProfile bool) bool {
 // qBittorrent 由驱动映射到同一套语义，因此这里按「进度 + 状态码 + 做种时长」
 // 三者兼容判断，而不是硬编码某一家的枚举。
 func statusOf(t *models.Torrent) Status {
-	if t.Error != 0 {
+	if models.ActiveError(t) {
 		return StatusError
 	}
 	if t.PercentDone < 1 {

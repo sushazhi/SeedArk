@@ -4,8 +4,24 @@ import "strings"
 
 // TrackerErrorCode 种子级 Error 中「tracker 错误」的取值。
 // 与 Transmission RPC 的 error=2（tracker error）保持同一语义；
-// 前端状态筛选、侧栏错误分布与错误通知都按 Error > 0 判定。
+// 前端状态筛选、侧栏错误分布与错误通知都按 models.ActiveError 判定。
 const TrackerErrorCode int64 = 2
+
+// IsTrackerLevelError 是否 tracker 级错误码：1=tracker 警告，2=tracker 连接失败
+// （Transmission RPC 枚举，qBittorrent 驱动回填也使用 2）。本地硬错误（3，如
+// 文件缺失）不属于此类。
+func IsTrackerLevelError(code int64) bool { return code == 1 || code == TrackerErrorCode }
+
+// ActiveError 种子当前是否存在需要展示与告警的活动错误。
+// 暂停/停止（Status == 0）的种子不再 announce，tracker 级错误只是暂停前残留的
+// 陈旧状态：继续算错误会让暂停种子永久标红，恢复做种后重新由 tracker 状态推导。
+// 本地硬错误（文件缺失等）暂停后仍是真问题，继续算活动错误。
+func ActiveError(t *Torrent) bool {
+	if t == nil || t.Error <= 0 {
+		return false
+	}
+	return !(t.Status == 0 && IsTrackerLevelError(t.Error))
+}
 
 // DefaultTrackerErrorResult 下载器没给出具体 tracker 失败文案时的兜底原文，
 // 与 Transmission 的「无法连接 tracker」一致，前端按该文案做本地化映射。

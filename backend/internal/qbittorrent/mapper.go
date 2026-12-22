@@ -256,7 +256,9 @@ func applyTrackers(t *models.Torrent, list []torrentTracker) {
 	}
 	// qBittorrent 的 tracker 连接失败（status 4/5/6）同样只体现在 tracker 级；
 	// 种子级尚未报错时按统一口径回填，和 Transmission 共用同一套错误口径。
-	if t.Error == 0 {
+	// 暂停/停止的种子不再 announce，tracker 失败停留在暂停前的状态，不回填错误
+	// （本地硬错误由 mapState 给出 Error=3，不受影响）；恢复后重新推导。
+	if t.Status != trStatusStopped && t.Error == 0 {
 		if unreachable, errText := models.TrackerUnreachable(t.TrackerStats); unreachable {
 			t.Error = models.TrackerErrorCode
 			if t.ErrorString == "" {

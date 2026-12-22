@@ -5,7 +5,7 @@ import { useAppStore } from '@/stores/appStore'
 import { formatBytes, formatDuration, formatRatio, formatSpeed } from '@/utils/format'
 import { translateError } from '@/utils/errorText'
 import { tagColor } from '@/utils/tagColor'
-import { statusColor, statusPulses } from '@/utils/status'
+import { hasActiveError, statusColor, statusPulses } from '@/utils/status'
 import type { EditMode, EditTarget, MenuCtx } from '@/components/TorrentMenu'
 import { buildTorrentMenu, EditModals, TorrentMenuDropdown } from '@/components/TorrentMenu'
 import { useTorrentActions } from '@/hooks/useTorrentActions'
@@ -180,7 +180,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
           const pct = torrent.percentDone
           const dot = { color: statusColor(torrent), pulse: statusPulses(torrent) }
           const labels = torrent.labels ?? []
-          const errorReason = torrent.error > 0 ? translateError(torrent.errorString, t) : ''
+          const errorReason = hasActiveError(torrent) ? translateError(torrent.errorString, t) : ''
           const errorOpen = errorOpenId === torrent.id
           const eta = torrent.eta > 0 ? `${t('card.remaining')} ${formatEtaShort(torrent.eta)}` : ''
           // 已下载大小 = 种子文件里实际持有的字节（含未校验部分）；只下载了一部分就只显示这部分
@@ -235,7 +235,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                     {/* 名称 + 标签 + 选择 */}
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-body min-w-0 truncate text-gray-800 dark:text-gray-100" title={torrent.name}>
-                        {torrent.error > 0 && (
+                        {hasActiveError(torrent) && (
                         // 「!」此前只是个 span：触屏上没有 hover，读不到原因；读屏也看不见。
                         // 现在是个可点的小按钮，点开在卡片内就地展开原因（不跳详情、不自动消失）。
                         // 外圈 h-7 w-7 把热区撑到 28px、负 margin 抵消布局占位，红点本身仍是 16px
@@ -319,7 +319,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                         进度条给保底宽度，标签再长也先截断标签，避免条被挤成一条缝 */}
                     <div className="flex items-center gap-2.5 mt-1.5">
                       <span className="tm-mono shrink-0 text-footnote text-gray-500 dark:text-gray-400">{downloadedSize}</span>
-                      <ProgressBar value={pct} error={torrent.error > 0} className="flex-1 min-w-20" />
+                      <ProgressBar value={pct} error={hasActiveError(torrent)} className="flex-1 min-w-20" />
                       <span
                         className={cn('w-2 h-2 rounded-full shrink-0', dot.pulse && 'animate-pulse')}
                         style={{ backgroundColor: dot.color }}

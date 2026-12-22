@@ -380,7 +380,7 @@ func (h *Hub) detectTorrentEvents(prev map[int64]*models.Torrent, current []*mod
 				Params:   map[string]string{"name": t.Name},
 			})
 		}
-		if t.Error > 0 && old.Error != t.Error {
+		if models.ActiveError(t) && old.Error != t.Error {
 			msg := t.ErrorString
 			if msg == "" {
 				msg = "错误码 " + strconv.FormatInt(t.Error, 10)

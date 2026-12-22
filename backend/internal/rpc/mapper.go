@@ -173,10 +173,17 @@ func mapTorrent(t trpc.Torrent, detail bool) *Torrent {
 		})
 	}
 
+	// 暂停/停止的种子不再 announce，tracker 级错误只是暂停前残留的陈旧状态，
+	// 不能继续算作错误；恢复后由 tracker 状态重新推导（见 models.ActiveError）。
+	if out.Status == 0 && models.IsTrackerLevelError(out.Error) {
+		out.Error = 0
+		out.ErrorString = ""
+	}
+
 	// Transmission 按设计只在 tracker 级暴露连接失败（trackerStats.lastAnnounceSucceeded=false
 	// + lastAnnounceResult），种子级 error 仍为 0。这里按统一口径回填种子级错误，
-	// 让「错误」筛选、侧栏错误分布与错误通知都能覆盖这类种子。
-	if out.Error == 0 {
+	// 让「错误」筛选、侧栏错误分布与错误通知都能覆盖这类种子；暂停中的种子不回填。
+	if out.Status != 0 && out.Error == 0 {
 		if unreachable, errText := models.TrackerUnreachable(out.TrackerStats); unreachable {
 			out.Error = models.TrackerErrorCode
 			if out.ErrorString == "" {

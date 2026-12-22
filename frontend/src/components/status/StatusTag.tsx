@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { Torrent } from '@/types'
-import { statusColor, statusLabelKey } from '@/utils/status'
+import { hasActiveError, statusColor, statusLabelKey } from '@/utils/status'
 import { cssVars } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { translateError } from '@/utils/errorText'
@@ -15,7 +15,7 @@ export function StatusTag({ torrent }: { torrent: Torrent }) {
       variant="outline"
       className="tm-chip"
       style={cssVars({ '--chip': statusColor(torrent) })}
-      title={torrent.error > 0 ? translateError(torrent.errorString, t) || undefined : undefined}
+      title={hasActiveError(torrent) ? translateError(torrent.errorString, t) || undefined : undefined}
     >
       {t(statusLabelKey(torrent))}
     </Badge>

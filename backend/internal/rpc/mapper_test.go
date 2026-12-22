@@ -109,6 +109,7 @@ func TestMapTorrentDerivesTrackerError(t *testing.T) {
 	}
 	cases := []struct {
 		name       string
+		paused     bool
 		torrentErr int64
 		torrentMsg string
 		stats      []trpc.TrackerStats
@@ -160,11 +161,41 @@ func TestMapTorrentDerivesTrackerError(t *testing.T) {
 			wantErr:    3,
 			wantMsg:    "No data found!",
 		},
+		{
+			name:    "暂停中的种子不回填 tracker 错误",
+			paused:  true,
+			stats:   []trpc.TrackerStats{failed("Could not connect to tracker", now)},
+			wantErr: 0,
+			wantMsg: "",
+		},
+		{
+			name:       "暂停中的种子上的 tracker 级错误不算活动错误",
+			paused:     true,
+			torrentErr: 2,
+			torrentMsg: "Could not connect to tracker",
+			stats:      []trpc.TrackerStats{failed("Could not connect to tracker", now)},
+			wantErr:    0,
+			wantMsg:    "",
+		},
+		{
+			name:       "暂停中的种子上的本地错误仍保留",
+			paused:     true,
+			torrentErr: 3,
+			torrentMsg: "No data found!",
+			stats:      []trpc.TrackerStats{failed("Could not connect to tracker", now)},
+			wantErr:    3,
+			wantMsg:    "No data found!",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			st := int64(6) // 做种中
+			if c.paused {
+				st = 0
+			}
 			out := mapTorrent(trpc.Torrent{
 				ID:           i64(1),
+				Status:       status(trpc.TorrentStatus(st)),
 				Error:        i64(c.torrentErr),
 				ErrorString:  str(c.torrentMsg),
 				TrackerStats: c.stats,

@@ -290,7 +290,7 @@ func TestApplyTrackersDerivesError(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tr := &models.Torrent{ActivityDate: now, AddedDate: now - 100}
+			tr := &models.Torrent{ActivityDate: now, AddedDate: now - 100, Status: trStatusSeeding}
 			applyTrackers(tr, c.trackers)
 			if tr.Error != c.wantErr {
 				t.Fatalf("Error = %d, 期望 %d", tr.Error, c.wantErr)
@@ -305,6 +305,13 @@ func TestApplyTrackersDerivesError(t *testing.T) {
 		applyTrackers(tr, []torrentTracker{{URL: "https://t.example/a", Status: 5, Message: "Could not connect to tracker"}})
 		if tr.Error != 3 || tr.ErrorString != "本地文件缺失" {
 			t.Fatalf("不应覆盖已有错误，得到 Error=%d ErrorString=%q", tr.Error, tr.ErrorString)
+		}
+	})
+	t.Run("暂停/停止的种子不回填 tracker 错误", func(t *testing.T) {
+		tr := &models.Torrent{ActivityDate: now, AddedDate: now - 100, Status: trStatusStopped}
+		applyTrackers(tr, []torrentTracker{{URL: "https://t.example/a", Status: 5, Message: "Could not connect to tracker"}})
+		if tr.Error != 0 || tr.ErrorString != "" {
+			t.Fatalf("暂停种子不应推导错误，得到 Error=%d ErrorString=%q", tr.Error, tr.ErrorString)
 		}
 	})
 }

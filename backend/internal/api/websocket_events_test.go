@@ -18,7 +18,7 @@ func TestDetectTorrentEventsTrackerError(t *testing.T) {
 	const id int64 = 1
 	const hash = "abc123"
 	base := func(errCode int64, errText string) *models.Torrent {
-		return &models.Torrent{ID: id, HashString: hash, Name: "demo", PercentDone: 1, Error: errCode, ErrorString: errText}
+		return &models.Torrent{ID: id, HashString: hash, Name: "demo", PercentDone: 1, Status: 6, Error: errCode, ErrorString: errText}
 	}
 	snapshot := func(t *models.Torrent) map[int64]*models.Torrent {
 		return map[int64]*models.Torrent{id: t}
@@ -69,5 +69,21 @@ func TestDetectTorrentEventsTrackerError(t *testing.T) {
 	hub.detectTorrentEvents(snapshot(recovered2), []*models.Torrent{base(2, "Could not connect to tracker")})
 	if got := count(); got != 2 {
 		t.Fatalf("同文案 1h 内应被去重，得到 %d 条", got)
+	}
+
+	// 暂停中的种子携带 tracker 级错误：不算活动错误，不通知
+	pausedTrackerErr := base(2, "Tracker did not respond")
+	pausedTrackerErr.Status = 0
+	hub.detectTorrentEvents(snapshot(base(0, "")), []*models.Torrent{pausedTrackerErr})
+	if got := count(); got != 2 {
+		t.Fatalf("暂停种子的 tracker 错误不应通知，得到 %d 条", got)
+	}
+
+	// 暂停中的种子本地硬错误仍要通知
+	pausedLocalErr := base(3, "No data found!")
+	pausedLocalErr.Status = 0
+	hub.detectTorrentEvents(snapshot(base(0, "")), []*models.Torrent{pausedLocalErr})
+	if got := count(); got != 3 {
+		t.Fatalf("暂停种子的本地错误应通知 1 条，得到 %d 条", got)
 	}
 }

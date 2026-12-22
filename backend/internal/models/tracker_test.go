@@ -87,3 +87,25 @@ func TestTrackerUnreachable(t *testing.T) {
 		})
 	}
 }
+
+func TestActiveError(t *testing.T) {
+	cases := []struct {
+		name string
+		t    Torrent
+		want bool
+	}{
+		{"运行中 tracker 错误算活动错误", Torrent{Status: 6, Error: TrackerErrorCode}, true},
+		{"运行中本地错误算活动错误", Torrent{Status: 4, Error: 3}, true},
+		{"暂停中 tracker 错误不算活动错误", Torrent{Status: 0, Error: TrackerErrorCode}, false},
+		{"暂停中 tracker 警告不算活动错误", Torrent{Status: 0, Error: 1}, false},
+		{"暂停中本地错误仍算活动错误", Torrent{Status: 0, Error: 3}, true},
+		{"无错误不算活动错误", Torrent{Status: 6, Error: 0}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := ActiveError(&c.t); got != c.want {
+				t.Fatalf("ActiveError() = %v, 期望 %v", got, c.want)
+			}
+		})
+	}
+}

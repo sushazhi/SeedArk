@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { FilterOptions, Torrent } from '@/types'
 import { matchesParsedSearch, normalizeSearch, parseSearchQuery } from '@/utils/searchQuery'
+import { hasActiveError } from '@/utils/status'
 
 const torrentCollator = new Intl.Collator(undefined, { numeric: true })
 
@@ -23,7 +24,7 @@ const STATUS_RANK: Record<number, number> = {
 
 // 状态优先排序权重（错误状态排最后）
 export function statusRank(t: Torrent): number {
-  if (t.error > 0) return 7
+  if (hasActiveError(t)) return 7
   return STATUS_RANK[t.status] ?? 8
 }
 
@@ -103,7 +104,7 @@ export function matchesStatus(t: Torrent, s: string): boolean {
     case 'paused':
       return t.status === 0
     case 'error':
-      return t.error > 0
+      return hasActiveError(t)
     case 'verifying':
       return t.status === 1 || t.status === 2
     default:
@@ -145,7 +146,7 @@ export function useFilter(
       })
     }
     if (filters.downloadDirs.length > 0) list = list.filter((t) => selectedDirs.has(t.downloadDir))
-    if (filters.error.length > 0) list = list.filter((t) => selectedErrors.has(t.errorString))
+    if (filters.error.length > 0) list = list.filter((t) => hasActiveError(t) && selectedErrors.has(t.errorString))
     if (filters.servers.length > 0) {
       list = list.filter((t) => t.serverName != null && selectedServers.has(t.serverName))
     }

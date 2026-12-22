@@ -283,8 +283,8 @@ func evaluate(st *state.State, rules []*state.SeedPolicyRule, t *rpc.Torrent, si
 	if !t.IsFinished {
 		return planItem{}, false
 	}
-	// 本地报错（多为文件缺失）时任何动作都可能放大损失
-	if t.Error != 0 {
+	// 本地报错（多为文件缺失）时任何动作都可能放大损失；暂停中的 tracker 级错误不算活动错误
+	if models.ActiveError(t) {
 		return planItem{}, false
 	}
 	// announce 全部失败时站点侧并未记账，本地分享率不代表真实贡献

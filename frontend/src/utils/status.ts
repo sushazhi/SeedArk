@@ -24,11 +24,22 @@ const FALLBACK = STATUS_META[0]
 
 export const statusMeta = (status: number) => STATUS_META[status] ?? FALLBACK
 
-/** 错误优先于状态码：出错的任务无论停在哪个阶段都读作红色 */
-export const statusColor = (t: Torrent) =>
-  t.error > 0 ? 'var(--color-status-error)' : statusMeta(t.status).color
+/** tracker 级错误码：1=警告，2=连接失败（Transmission 枚举，qBittorrent 回填同为 2）；3=本地硬错误 */
+const isTrackerLevelError = (code: number) => code === 1 || code === 2
 
-export const statusLabelKey = (t: Torrent) => (t.error > 0 ? 'status.error' : statusMeta(t.status).label)
+/**
+ * 是否存在需要展示与告警的活动错误。
+ * 暂停/停止（status=0）的种子不再 announce，tracker 级错误只是暂停前残留的陈旧状态，
+ * 不覆盖「已暂停」；本地硬错误（文件缺失等）暂停后仍是真问题，继续显示为错误。
+ */
+export const hasActiveError = (t: Torrent) =>
+  t.error > 0 && !(t.status === 0 && isTrackerLevelError(t.error))
+
+/** 错误优先于状态码：活动错误无论停在哪个阶段都读作红色 */
+export const statusColor = (t: Torrent) =>
+  hasActiveError(t) ? 'var(--color-status-error)' : statusMeta(t.status).color
+
+export const statusLabelKey = (t: Torrent) => (hasActiveError(t) ? 'status.error' : statusMeta(t.status).label)
 
 /** 只让真正在干活的态脉冲：排队和等待是静止的，全脉冲等于没有重点 */
-export const statusPulses = (t: Torrent) => t.error === 0 && (t.status === 2 || t.status === 4)
+export const statusPulses = (t: Torrent) => !hasActiveError(t) && (t.status === 2 || t.status === 4)
