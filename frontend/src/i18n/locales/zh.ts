@@ -1576,6 +1576,16 @@ export default {
           message: '「{{name}}」出现错误：{{error}}',
         },
       },
+      tracker: {
+        down: {
+          title: 'Tracker 无法连接',
+          message: '「{{host}}」已持续 {{minutes}} 分钟无法连接，影响 {{count}} 个种子',
+        },
+        rejected: {
+          title: 'Tracker 拒绝本客户端',
+          message: '「{{host}}」拒绝本客户端：{{result}}（影响 {{count}} 个种子）',
+        },
+      },
       policy: {
         executed: {
           title: '做种策略已执行',

@@ -48,9 +48,13 @@ type Hub struct {
 	pollInterval atomic.Int64 // 纳秒，支持运行期热调整
 	connFailing  atomic.Bool  // 下载器连接是否处于失败状态（用于只在状态切换时通知）
 
+	// tracker 故障通知：按主机记录当前这场连续故障（见 tracker_alerts.go）
+	trackerAlertMu sync.Mutex
+	trackerAlerts  map[string]*trackerAlertEpisode
+
 	mu          sync.RWMutex
-	curTorrents []*models.Torrent // 最近一轮种子快照（新客户端接入时全量补发）
-	prevByID    map[int64][]byte  // 上一轮每个种子的 JSON 字节，作为增量 diff 的基准
+	curTorrents []*models.Torrent         // 最近一轮种子快照（新客户端接入时全量补发）
+	prevByID    map[int64][]byte          // 上一轮每个种子的 JSON 字节，作为增量 diff 的基准
 	prevModels  map[int64]*models.Torrent // 上一轮只读对象；指针未变时复用 JSON
 	clients     map[*wsClient]struct{}
 	clientCount atomic.Int64
@@ -247,6 +251,7 @@ func (h *Hub) pollLocked(parent context.Context) {
 	}
 	if prev != nil {
 		h.detectTorrentEvents(prevModels, torrents)
+		h.detectTrackerAlerts(torrents, time.Now().Unix())
 	}
 
 	var data []byte
@@ -358,6 +363,8 @@ func (h *Hub) noteConnectionRecovered() {
 
 // detectTorrentEvents 对比相邻两轮快照，为「下载完成」与「任务新出现错误」生成通知。
 // 首轮（prevModels == nil）不通知，避免启动时把历史错误一次性刷出来。
+// tracker 级错误（连接失败/警告）是站点级问题，由 detectTrackerAlerts 按主机聚合通知，
+// 这里只保留本地硬错误，避免一个站挂掉时按种子数量刷屏。
 func (h *Hub) detectTorrentEvents(prev map[int64]*models.Torrent, current []*models.Torrent) {
 	if h.notify == nil || prev == nil {
 		return
@@ -380,7 +387,7 @@ func (h *Hub) detectTorrentEvents(prev map[int64]*models.Torrent, current []*mod
 				Params:   map[string]string{"name": t.Name},
 			})
 		}
-		if models.ActiveError(t) && old.Error != t.Error {
+		if models.ActiveError(t) && !models.IsTrackerLevelError(t.Error) && old.Error != t.Error {
 			msg := t.ErrorString
 			if msg == "" {
 				msg = "错误码 " + strconv.FormatInt(t.Error, 10)

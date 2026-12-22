@@ -1572,6 +1572,16 @@ export default {
           message: '"{{name}}" reported an error: {{error}}',
         },
       },
+      tracker: {
+        down: {
+          title: 'Tracker unreachable',
+          message: '"{{host}}" has been unreachable for {{minutes}} min, affecting {{count}} torrent(s)',
+        },
+        rejected: {
+          title: 'Tracker rejected this client',
+          message: '"{{host}}" rejected this client: {{result}} ({{count}} torrent(s) affected)',
+        },
+      },
       policy: {
         executed: {
           title: 'Seed policy executed',

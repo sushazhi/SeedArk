@@ -22,10 +22,6 @@ import (
 
 // ---------------------------------------------------------------- tracker 健康度
 
-// trackerDownAfter 与前端 utils/trackerHealth.ts 的 DOWN_AFTER_S 保持一致：
-// 「宣告过的全在失败」且持续超过 10 分钟才算整站不可达，否则只是 issues。
-const trackerDownAfter = 10 * 60
-
 type trackerHealthOut struct {
 	Host         string `json:"host"`
 	Label        string `json:"label"`
@@ -66,201 +62,30 @@ func (s *Server) getTrackerHealth(ctx context.Context, _ *mcp.CallToolRequest, _
 	return nil, payload, nil
 }
 
-// aggregateTrackerHealth 按 host 聚合宣告健康度（纯函数，便于单测）
+// aggregateTrackerHealth 按 host 聚合宣告健康度（纯函数，便于单测）。
+// 聚合口径与后台告警通知共用 models.AggregateTrackerHealth，避免两处漂移。
 func aggregateTrackerHealth(torrents []*models.Torrent, now int64) []trackerHealthOut {
-	type hostAgg struct {
-		count, announced, failing, rejected, torrentLevel int
-		since                                             int64
-		result                                            string
-	}
-	byHost := map[string]*hostAgg{}
-	for _, t := range torrents {
-		if t == nil {
-			continue
-		}
-		// 同一个种子可能在同一个 host 上有多个 announce 入口（多 tier / 多域名解析）。
-		// 先按「种子 × host」收敛成一条结论，再往全局汇总——否则「一条成功一条失败」
-		// 会因为遍历顺序不同被判成 down，同一份数据两次调用给出两种答案。
-		type hostView struct {
-			announced, anyOK, failing, rejected, torrentLevel bool
-			at                                                int64
-			result                                            string
-		}
-		perTorrent := map[string]*hostView{}
-		for _, ts := range usedTrackerStats(t) {
-			host := trackerHost(ts)
-			if host == "" {
-				continue
-			}
-			v := perTorrent[host]
-			if v == nil {
-				v = &hostView{at: now}
-				perTorrent[host] = v
-			}
-			announced := hasAnnounced(ts)
-			if announced {
-				v.announced = true
-			}
-			switch classifyTrackerStat(ts) {
-			case "ok":
-				if announced {
-					v.anyOK = true
-				}
-			case "rejected", "tracker":
-				if classifyTrackerStat(ts) == "rejected" {
-					v.rejected = true
-				} else {
-					v.failing = true
-				}
-				// 失败时间：优先宣告时间；为 0 时退化到种子活动时间，
-				// 保证「已持续多久」不会因为缺时间戳变成 0 分钟
-				at := ts.LastAnnounceTime
-				if at <= 0 {
-					at = t.ActivityDate
-				}
-				if at > 0 && at < v.at {
-					v.at = at
-				}
-				if v.result == "" {
-					v.result = ts.LastAnnounceResult
-				}
-			case "torrent":
-				v.torrentLevel = true
-				if v.result == "" {
-					v.result = ts.LastAnnounceResult
-				}
-			}
-		}
-
-		for host, v := range perTorrent {
-			a := byHost[host]
-			if a == nil {
-				a = &hostAgg{since: now}
-				byHost[host] = a
-			}
-			a.count++
-			if v.announced {
-				a.announced++
-			}
-			// 该种子在这个 host 上只要有一个入口成功，就不算这个种子的故障
-			if v.anyOK {
-				continue
-			}
-			switch {
-			case v.rejected:
-				a.failing++
-				a.rejected++
-			case v.failing:
-				a.failing++
-			case v.torrentLevel:
-				a.torrentLevel++
-			}
-			if v.at > 0 && v.at < a.since {
-				a.since = v.at
-			}
-			if a.result == "" {
-				a.result = v.result
-			}
-		}
-	}
-
-	out := make([]trackerHealthOut, 0, len(byHost))
-	for host, a := range byHost {
-		allFailing := a.announced > 0 && a.failing == a.announced
-		state := "ok"
-		switch {
-		case a.rejected > 0 && a.rejected == a.announced:
-			state = "rejected"
-		case allFailing && now-a.since >= trackerDownAfter:
-			state = "down"
-		case a.failing > 0 || a.torrentLevel > 0:
-			state = "issues"
+	src := models.AggregateTrackerHealth(torrents, now)
+	out := make([]trackerHealthOut, 0, len(src))
+	for _, h := range src {
+		since := h.Since
+		if since <= 0 || since > now {
+			since = 0
 		}
 		out = append(out, trackerHealthOut{
-			Host:         host,
-			Label:        host, // 站点品牌别名在前端表里，服务端原样返回主机名
-			Torrents:     a.count,
-			Announced:    a.announced,
-			Failing:      a.failing + a.torrentLevel,
-			Rejected:     a.rejected,
-			TorrentLevel: a.torrentLevel,
-			State:        state,
-			Since:        sinceOrZero(a.since, now),
-			Result:       clipText(a.result, 120),
+			Host:         h.Host,
+			Label:        h.Host, // 站点品牌别名在前端表里，服务端原样返回主机名
+			Torrents:     h.Torrents,
+			Announced:    h.Announced,
+			Failing:      h.Failing + h.TorrentLevel,
+			Rejected:     h.Rejected,
+			TorrentLevel: h.TorrentLevel,
+			State:        h.State,
+			Since:        since,
+			Result:       clipText(h.Result, 120),
 		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Torrents != out[j].Torrents {
-			return out[i].Torrents > out[j].Torrents
-		}
-		return out[i].Host < out[j].Host
-	})
 	return out
-}
-
-// usedTrackerStats 「真在用」的 tracker：同种里存在宣告过的，就只看宣告过的；
-// 一个都没有宣告（例如全部暂停）时保留全部，避免把停止状态误报成故障。
-func usedTrackerStats(t *models.Torrent) []models.TrackerStat {
-	stats := t.TrackerStats
-	if len(stats) == 0 {
-		return nil
-	}
-	announced := make([]models.TrackerStat, 0, len(stats))
-	for _, ts := range stats {
-		if hasAnnounced(ts) {
-			announced = append(announced, ts)
-		}
-	}
-	if len(announced) == 0 {
-		return stats
-	}
-	return announced
-}
-
-func hasAnnounced(ts models.TrackerStat) bool {
-	return ts.AnnounceState > 0 || ts.LastAnnounceTime > 0
-}
-
-func classifyTrackerStat(ts models.TrackerStat) string {
-	if !hasAnnounced(ts) || ts.LastAnnounceSucceeded {
-		return "ok"
-	}
-	r := strings.ToLower(ts.LastAnnounceResult)
-	switch {
-	case strings.Contains(r, "whitelist"), strings.Contains(r, "banned"),
-		strings.Contains(r, "not allowed"), strings.Contains(r, "unsupported"),
-		strings.Contains(r, "user agent"), strings.Contains(r, "user-agent"):
-		return "rejected"
-	case strings.Contains(r, "unregistered"), strings.Contains(r, "not registered"),
-		strings.Contains(r, "not found"), strings.Contains(r, "not exist"),
-		strings.Contains(r, "unknown torrent"), strings.Contains(r, "torrent not"):
-		return "torrent"
-	}
-	return "tracker"
-}
-
-func trackerHost(ts models.TrackerStat) string {
-	if h := strings.TrimSpace(ts.Host); h != "" {
-		return h
-	}
-	a := strings.TrimSpace(ts.Announce)
-	if a == "" {
-		return ""
-	}
-	if i := strings.Index(a, "://"); i >= 0 {
-		a = a[i+3:]
-	}
-	if i := strings.IndexAny(a, "/:"); i >= 0 {
-		a = a[:i]
-	}
-	return a
-}
-
-func sinceOrZero(since, now int64) int64 {
-	if since <= 0 || since > now {
-		return 0
-	}
-	return since
 }
 
 // ---------------------------------------------------------------- 诊断
@@ -270,9 +95,9 @@ func (s *Server) getDiagnostics(ctx context.Context, _ *mcp.CallToolRequest, _ e
 	warnings := make([]string, 0, 6)
 
 	out := map[string]any{
-		"version":       version(),
-		"uptime":        time.Since(s.startedAt).Round(time.Second).String(),
-		"platform":      s.plat.ID(),
+		"version":        version(),
+		"uptime":         time.Since(s.startedAt).Round(time.Second).String(),
+		"platform":       s.plat.ID(),
 		"downloaderKind": string(s.manager.Kind()),
 	}
 
@@ -361,8 +186,8 @@ func (s *Server) getDiagnostics(ctx context.Context, _ *mcp.CallToolRequest, _ e
 	if s.ptSvc != nil {
 		status := s.ptSvc.MPSourceStatus()
 		out["pt"] = map[string]any{
-			"available":        true,
-			"autoSnapshots":    status.SnapshotCount,
+			"available":         true,
+			"autoSnapshots":     status.SnapshotCount,
 			"autoSnapshotSites": status.SiteCount,
 		}
 	} else {

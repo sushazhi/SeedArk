@@ -1,4 +1,5 @@
 import type { NotificationItem } from '@/types'
+import { siteLabel } from './siteAlias'
 
 type TFn = (key: string, options?: Record<string, unknown>) => string
 type I18nLike = { exists: (key: string) => boolean }
@@ -53,6 +54,8 @@ export function notificationText(n: NotificationItem, t: TFn, i18n: I18nLike): {
     const base = `notify.events.${n.event}`
     if (i18n.exists(`${base}.title`)) {
       const params: Record<string, unknown> = { ...(n.params ?? {}) }
+      // tracker 通知的 host 与横幅同源，显示时同样套用站点别名（未收录则原样显示主机名）
+      if (typeof params.host === 'string' && params.host) params.host = siteLabel(params.host)
       if (n.params?.action) {
         const actionKey = `notify.policyActions.${n.params.action}`
         if (i18n.exists(actionKey)) params.action = t(actionKey)

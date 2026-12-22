@@ -34,7 +34,7 @@ func TestClassifyTrackerStat(t *testing.T) {
 		{"5xx → tracker", stat("a", "", 3, false, "HTTP 502", 100), "tracker"},
 	}
 	for _, c := range cases {
-		if got := classifyTrackerStat(c.ts); got != c.want {
+		if got := models.ClassifyTrackerStat(c.ts); got != c.want {
 			t.Errorf("%s: 期望 %s，得到 %s", c.name, c.want, got)
 		}
 	}
@@ -46,7 +46,7 @@ func TestUsedTrackerStats(t *testing.T) {
 		stat("main", "", 3, true, "", 900),
 		stat("backup", "", 0, false, "Timeout", 0),
 	)
-	if got := usedTrackerStats(withBackup); len(got) != 1 || got[0].Host != "main" {
+	if got := models.UsedTrackerStats(withBackup); len(got) != 1 || got[0].Host != "main" {
 		t.Fatalf("备用域应被排除，得到 %+v", got)
 	}
 
@@ -55,7 +55,7 @@ func TestUsedTrackerStats(t *testing.T) {
 		stat("a", "", 0, false, "Timeout", 0),
 		stat("b", "", 0, false, "Timeout", 0),
 	)
-	if got := usedTrackerStats(stopped); len(got) != 2 {
+	if got := models.UsedTrackerStats(stopped); len(got) != 2 {
 		t.Fatalf("暂停中的种子应保留全部 tracker，得到 %d 个", len(got))
 	}
 	// 但聚合结果里它们只能是 ok：没宣告过就没有「故障」可谈
@@ -118,13 +118,13 @@ func TestAggregateTrackerHealthStates(t *testing.T) {
 }
 
 func TestTrackerHostFallbacks(t *testing.T) {
-	if got := trackerHost(models.TrackerStat{Host: "cdn.example.org", Announce: "http://other.example/a"}); got != "cdn.example.org" {
+	if got := models.TrackerHost(models.TrackerStat{Host: "cdn.example.org", Announce: "http://other.example/a"}); got != "cdn.example.org" {
 		t.Fatalf("有 Host 时优先用 Host，得到 %s", got)
 	}
-	if got := trackerHost(models.TrackerStat{Announce: "udp://tracker.example.net:6969/announce"}); got != "tracker.example.net" {
+	if got := models.TrackerHost(models.TrackerStat{Announce: "udp://tracker.example.net:6969/announce"}); got != "tracker.example.net" {
 		t.Fatalf("应从 announce 提取主机名，得到 %s", got)
 	}
-	if got := trackerHost(models.TrackerStat{}); got != "" {
+	if got := models.TrackerHost(models.TrackerStat{}); got != "" {
 		t.Fatalf("空 tracker 应返回空串，得到 %s", got)
 	}
 }
