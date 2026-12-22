@@ -63,11 +63,13 @@ func (h *Handler) saveGroup(c *gin.Context) {
 		return
 	}
 	fields := map[string]any{}
+	// 负限速钳到 0，与 speedpolicy 保存口径一致：0 表示该方向不限制，
+	// 负值不能原样落库并下发给下载器。
 	if body.DownKB != nil {
-		fields["speed-limit-down"] = *body.DownKB
+		fields["speed-limit-down"] = nonNegativeLimit(*body.DownKB)
 	}
 	if body.UpKB != nil {
-		fields["speed-limit-up"] = *body.UpKB
+		fields["speed-limit-up"] = nonNegativeLimit(*body.UpKB)
 	}
 	if body.DownEnabled != nil {
 		fields["speed-limit-down-enabled"] = *body.DownEnabled
@@ -83,4 +85,12 @@ func (h *Handler) saveGroup(c *gin.Context) {
 		return
 	}
 	respond(c, gin.H{"saved": true})
+}
+
+// nonNegativeLimit 负限速钳到 0：0 表示该方向不限制，与 speedpolicy 保存口径一致。
+func nonNegativeLimit(v int64) int64 {
+	if v < 0 {
+		return 0
+	}
+	return v
 }

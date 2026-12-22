@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sushazhi/seedark/backend/internal/models"
 	"github.com/sushazhi/seedark/backend/internal/notify"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
 	"github.com/sushazhi/seedark/backend/internal/state"
@@ -56,7 +57,6 @@ func (s *Service) Run(ctx context.Context) {
 		}
 	}
 }
-
 
 // acquireTick waits for the single Tick slot or returns when the caller is cancelled.
 func (s *Service) acquireTick(ctx context.Context) error {
@@ -234,47 +234,55 @@ func matchRule(r *state.AutoMoveRule, t *rpc.Torrent) bool {
 	if r.NameMatch != "" && !strings.Contains(strings.ToLower(t.Name), strings.ToLower(r.NameMatch)) {
 		return false
 	}
-	// 标签（任选其一）
-	if len(r.Labels) > 0 {
-		ok := false
-		for _, l := range r.Labels {
-			for _, tl := range t.Labels {
-				if l == tl {
-					ok = true
-					break
-				}
-			}
-			if ok {
-				break
-			}
-		}
-		if !ok {
-			return false
-		}
+	// 标签（任选其一）：小写化、双向子串，与 seedpolicy 的 matchesAny 口径一致
+	if len(r.Labels) > 0 && !matchesAny(r.Labels, t.Labels) {
+		return false
 	}
-	// 站点（任选其一）
-	if len(r.Sites) > 0 {
-		ok := false
-		for _, site := range r.Sites {
-			for _, tr := range t.Trackers {
-				name := tr.SiteName
-				if name == "" {
-					name = hostOf(tr.Announce)
-				}
-				if name == site || strings.Contains(name, site) || strings.Contains(hostOf(tr.Announce), site) {
-					ok = true
-					break
-				}
-			}
-			if ok {
-				break
-			}
-		}
-		if !ok {
-			return false
-		}
+	// 站点（任选其一）：站点名与 announce 主机名互为候选
+	if len(r.Sites) > 0 && !matchesAny(r.Sites, trackerHosts(t.Trackers)) {
+		return false
 	}
 	return true
+}
+
+// trackerHosts 汇总 tracker 的站点名与主机名，作为站点匹配的候选集。
+// 空值不放入候选集：双向子串匹配时空串会被任意规则命中。
+func trackerHosts(trackers []models.Tracker) []string {
+	out := make([]string, 0, len(trackers)*2)
+	for _, tr := range trackers {
+		name := tr.SiteName
+		if name == "" {
+			name = hostOf(tr.Announce)
+		}
+		if name != "" {
+			out = append(out, name)
+		}
+		if host := hostOf(tr.Announce); host != "" {
+			out = append(out, host)
+		}
+	}
+	return out
+}
+
+// matchesAny 双向子串匹配：规则里写简称（如 m-team）也能命中完整标签 / tracker 主机名，
+// 与 seedpolicy/service.go 的 matchesAny 保持同一口径。
+func matchesAny(needles, haystack []string) bool {
+	for _, n := range needles {
+		nn := strings.ToLower(strings.TrimSpace(n))
+		if nn == "" {
+			continue
+		}
+		for _, h := range haystack {
+			hh := strings.ToLower(h)
+			if hh == "" {
+				continue
+			}
+			if nn == hh || strings.Contains(hh, nn) || strings.Contains(nn, hh) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // hostOf 提取 announce 地址的主机名（如 trackers.m-team.cc）

@@ -31,6 +31,17 @@ func getIDParam(c *gin.Context) (int64, bool) {
 	return id, true
 }
 
+// respondTorrentActionError 把种子写操作的上游错误映射为 HTTP 状态码：
+// 「种子不存在」与单查 GET 对齐返回 404；其余上游故障仍走 502。
+func respondTorrentActionError(c *gin.Context, err error) {
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "不存在") || strings.Contains(msg, "not found") {
+		respondError(c, http.StatusNotFound, err.Error())
+		return
+	}
+	respondError(c, http.StatusBadGateway, err.Error())
+}
+
 // parseCSV 解析逗号分隔的字符串（multipart 表单中的标签字段）
 func parseCSV(s string) []string {
 	var out []string
@@ -201,21 +212,21 @@ func normalizeStopCondition(v string) (string, bool) {
 
 // addOptionsInput 添加种子的选项入参（multipart 与 JSON 两种入口统一转换到它）
 type addOptionsInput struct {
-	Sequential        bool
-	FirstLastPiece    bool
-	SkipHashCheck     bool
-	ContentLayout     string
-	Category          string
-	Rename            string
-	AutoTMM           bool
-	DownloadPath      string
-	StopCondition     string
-	AddToTopOfQueue   bool
-	Forced            bool
-	DownloadLimit     int64
-	UploadLimit       int64
-	RatioLimit        *float64
-	SeedingTimeLimit  *int64
+	Sequential               bool
+	FirstLastPiece           bool
+	SkipHashCheck            bool
+	ContentLayout            string
+	Category                 string
+	Rename                   string
+	AutoTMM                  bool
+	DownloadPath             string
+	StopCondition            string
+	AddToTopOfQueue          bool
+	Forced                   bool
+	DownloadLimit            int64
+	UploadLimit              int64
+	RatioLimit               *float64
+	SeedingTimeLimit         *int64
 	InactiveSeedingTimeLimit *int64
 }
 
@@ -508,29 +519,29 @@ func (h *Handler) addTorrentBatch(c *gin.Context) {
 	defer h.hub.Bump()
 	ctx := c.Request.Context()
 	var body struct {
-		URLs              []string `json:"urls"`
-		DownloadDir       string   `json:"downloadDir"`
-		Paused            bool     `json:"paused"`
-		Verify            bool     `json:"verify"`
-		Labels            []string `json:"labels"`
-		BandwidthPriority *int64   `json:"bandwidthPriority"`
-		ServerIndex       *int     `json:"serverIndex"`
-		Sequential        bool     `json:"sequential"`
-		FirstLastPiece    bool     `json:"firstLastPiece"`
-		SkipHashCheck     bool     `json:"skipHashCheck"`
-		ContentLayout     string   `json:"contentLayout"`
-		Category          string   `json:"category"`
-		Rename            string   `json:"rename"`
-		AutoTMM           bool     `json:"autoTMM"`
-		DownloadPath      string   `json:"downloadPath"`
-		StopCondition     string   `json:"stopCondition"`
-		AddToTopOfQueue   bool     `json:"addToTopOfQueue"`
-		Forced            bool     `json:"forced"`
-		DownloadLimit     int64    `json:"downloadLimit"`
-		UploadLimit       int64    `json:"uploadLimit"`
-		RatioLimit        *float64 `json:"ratioLimit"`
-		SeedingTimeLimit  *int64   `json:"seedingTimeLimit"`
-		InactiveSeedingTimeLimit *int64 `json:"inactiveSeedingTimeLimit"`
+		URLs                     []string `json:"urls"`
+		DownloadDir              string   `json:"downloadDir"`
+		Paused                   bool     `json:"paused"`
+		Verify                   bool     `json:"verify"`
+		Labels                   []string `json:"labels"`
+		BandwidthPriority        *int64   `json:"bandwidthPriority"`
+		ServerIndex              *int     `json:"serverIndex"`
+		Sequential               bool     `json:"sequential"`
+		FirstLastPiece           bool     `json:"firstLastPiece"`
+		SkipHashCheck            bool     `json:"skipHashCheck"`
+		ContentLayout            string   `json:"contentLayout"`
+		Category                 string   `json:"category"`
+		Rename                   string   `json:"rename"`
+		AutoTMM                  bool     `json:"autoTMM"`
+		DownloadPath             string   `json:"downloadPath"`
+		StopCondition            string   `json:"stopCondition"`
+		AddToTopOfQueue          bool     `json:"addToTopOfQueue"`
+		Forced                   bool     `json:"forced"`
+		DownloadLimit            int64    `json:"downloadLimit"`
+		UploadLimit              int64    `json:"uploadLimit"`
+		RatioLimit               *float64 `json:"ratioLimit"`
+		SeedingTimeLimit         *int64   `json:"seedingTimeLimit"`
+		InactiveSeedingTimeLimit *int64   `json:"inactiveSeedingTimeLimit"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respondError(c, http.StatusBadRequest, "请求体无效")
@@ -618,7 +629,7 @@ func (h *Handler) startTorrent(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.StartTorrents(c.Request.Context(), []int64{id}); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -632,7 +643,7 @@ func (h *Handler) startNowTorrent(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.StartTorrentsNow(c.Request.Context(), []int64{id}); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -646,7 +657,7 @@ func (h *Handler) stopTorrent(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.StopTorrents(c.Request.Context(), []int64{id}); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -660,7 +671,7 @@ func (h *Handler) verifyTorrent(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.VerifyTorrents(c.Request.Context(), []int64{id}); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -674,7 +685,7 @@ func (h *Handler) reannounceTorrent(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.ReannounceTorrents(c.Request.Context(), []int64{id}); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -700,7 +711,7 @@ func (h *Handler) renameTorrent(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.RenameFile(c.Request.Context(), id, body.Path, body.Name); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -721,7 +732,8 @@ func (h *Handler) moveTorrent(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "请求体无效")
 		return
 	}
-	if body.Location == "" {
+	location := strings.TrimSpace(body.Location)
+	if location == "" {
 		respondError(c, http.StatusBadRequest, "缺少 location")
 		return
 	}
@@ -729,8 +741,8 @@ func (h *Handler) moveTorrent(c *gin.Context) {
 	if body.Move != nil {
 		move = *body.Move
 	}
-	if err := h.rpc.SetTorrentLocation(c.Request.Context(), id, body.Location, move); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+	if err := h.rpc.SetTorrentLocation(c.Request.Context(), id, location, move); err != nil {
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -751,7 +763,7 @@ func (h *Handler) queueMove(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.QueueMove(c.Request.Context(), []int64{id}, body.Direction); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -856,23 +868,29 @@ func (h *Handler) updateTorrent(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "做种空闲上限超出合理范围（0-1000000 分钟）")
 		return
 	}
-	// 若同时提供 location 且未单独走 move 接口，则移动位置
+	// 若同时提供 location 且未单独走 move 接口，则移动位置。
+	// 空白目录与 /move 接口一致判为 400，不把空路径透传给下载器。
 	if body.Location != nil {
+		location := strings.TrimSpace(*body.Location)
+		if location == "" {
+			respondError(c, http.StatusBadRequest, "缺少 location")
+			return
+		}
 		move := true
 		if body.Move != nil {
 			move = *body.Move
 		}
-		if err := h.rpc.SetTorrentLocation(c.Request.Context(), id, *body.Location, move); err != nil {
-			respondError(c, http.StatusBadGateway, err.Error())
+		if err := h.rpc.SetTorrentLocation(c.Request.Context(), id, location, move); err != nil {
+			respondTorrentActionError(c, err)
 			return
 		}
 	}
 	if err := h.rpc.SetTorrent(c.Request.Context(), []int64{id}, buildTorrentSetPayload(&body)); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	if err := h.applyRawFields(c.Request.Context(), []int64{id}, &body); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -898,23 +916,28 @@ func (h *Handler) updateTorrents(c *gin.Context) {
 		return
 	}
 	if body.Location != nil {
+		location := strings.TrimSpace(*body.Location)
+		if location == "" {
+			respondError(c, http.StatusBadRequest, "缺少 location")
+			return
+		}
 		move := true
 		if body.Move != nil {
 			move = *body.Move
 		}
 		for _, id := range body.IDs {
-			if err := h.rpc.SetTorrentLocation(c.Request.Context(), id, *body.Location, move); err != nil {
-				respondError(c, http.StatusBadGateway, err.Error())
+			if err := h.rpc.SetTorrentLocation(c.Request.Context(), id, location, move); err != nil {
+				respondTorrentActionError(c, err)
 				return
 			}
 		}
 	}
 	if err := h.rpc.SetTorrent(c.Request.Context(), body.IDs, buildTorrentSetPayload(&body.torrentUpdateBody)); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	if err := h.applyRawFields(c.Request.Context(), body.IDs, &body.torrentUpdateBody); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"ids": body.IDs})
@@ -936,7 +959,8 @@ func (h *Handler) moveTorrents(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "缺少 ids")
 		return
 	}
-	if body.Location == "" {
+	location := strings.TrimSpace(body.Location)
+	if location == "" {
 		respondError(c, http.StatusBadRequest, "缺少 location")
 		return
 	}
@@ -945,8 +969,8 @@ func (h *Handler) moveTorrents(c *gin.Context) {
 		move = *body.Move
 	}
 	for _, id := range body.IDs {
-		if err := h.rpc.SetTorrentLocation(c.Request.Context(), id, body.Location, move); err != nil {
-			respondError(c, http.StatusBadGateway, err.Error())
+		if err := h.rpc.SetTorrentLocation(c.Request.Context(), id, location, move); err != nil {
+			respondTorrentActionError(c, err)
 			return
 		}
 	}
@@ -968,7 +992,7 @@ func (h *Handler) deleteTorrent(c *gin.Context) {
 		}
 	}
 	if err := h.rpc.RemoveTorrents(c.Request.Context(), []int64{id}, deleteData); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"id": id})
@@ -998,7 +1022,7 @@ func (h *Handler) startTorrents(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.StartTorrents(c.Request.Context(), ids); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"ids": ids})
@@ -1012,7 +1036,7 @@ func (h *Handler) startNowTorrents(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.StartTorrentsNow(c.Request.Context(), ids); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"ids": ids})
@@ -1026,7 +1050,7 @@ func (h *Handler) stopTorrents(c *gin.Context) {
 		return
 	}
 	if err := h.rpc.StopTorrents(c.Request.Context(), ids); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"ids": ids})
@@ -1061,7 +1085,7 @@ func (h *Handler) deleteTorrents(c *gin.Context) {
 		}
 	}
 	if err := h.rpc.RemoveTorrents(c.Request.Context(), body.IDs, body.DeleteData); err != nil {
-		respondError(c, http.StatusBadGateway, err.Error())
+		respondTorrentActionError(c, err)
 		return
 	}
 	respond(c, gin.H{"ids": body.IDs})

@@ -26,6 +26,9 @@ func (h *Handler) saveAutoMoveRule(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "目标目录不能为空")
 		return
 	}
+	// 清理列表中的空白项与纯空格条件，避免「 video 」这类规则永远无法命中
+	rule.Sites = cleanList(rule.Sites)
+	rule.Labels = cleanList(rule.Labels)
 	if rule.ID == "" {
 		rule.ID = newID("mv")
 	}

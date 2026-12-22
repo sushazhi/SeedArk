@@ -35,11 +35,11 @@ func (h *Handler) listServers(c *gin.Context) {
 	respond(c, gin.H{"servers": out, "activeServer": st.ActiveServer})
 }
 
-// serverInput 保存服务器列表的入参。Pass 用指针区分两种语义：
-//   - nil（字段缺省）：未提交密码，沿用原值（列表接口不回传密码）
-//   - 非 nil（含空串）：显式设置密码，空串表示清空
+// serverInput 保存服务器列表的入参。Pass / User 用指针区分两种语义：
+//   - nil（字段缺省）：未提交该凭据，沿用原值（列表接口不回传密码）
+//   - 非 nil（含空串）：显式设置凭据，空串表示清空
 //
-// 若无此区分，界面仅编辑地址或名称时（前端全量回传、密码字段留空）就会静默清空凭据。
+// 若无此区分，界面仅编辑地址或名称时（前端全量回传、凭据字段留空）就会静默清空凭据。
 // DiskTotal 同样用指针：列表接口虽会回传它，但缓存了旧版前端的客户端回传的列表里
 // 没有这个键，按零值落盘会把用户手填的总容量悄悄抹掉。
 type serverInput struct {
@@ -47,7 +47,7 @@ type serverInput struct {
 	Name      string  `json:"name"`
 	Type      string  `json:"type"`
 	URL       string  `json:"url"`
-	User      string  `json:"user"`
+	User      *string `json:"user"`
 	Pass      *string `json:"pass"`
 	Enabled   bool    `json:"enabled"`
 	DiskTotal *int64  `json:"diskTotal"`
@@ -66,11 +66,13 @@ func (h *Handler) saveServers(c *gin.Context) {
 		// 空地址行是尚未填完的草稿，必须收下：界面逐键保存整份列表，
 		// 拒收会让「添加服务器」必然失败，本地留下后端不存在的幽灵行（删除它再报 400）
 		// 切换服务器时会写入 .env.local（dotenv 按行解析），含换行即注入新的配置键
-		for _, f := range []struct{ name, value string }{
-			{"地址", body.Servers[i].URL},
-			{"用户名", body.Servers[i].User},
-		} {
-			if err := config.ValidateEnvValue(f.name, f.value); err != nil {
+		if err := config.ValidateEnvValue("地址", body.Servers[i].URL); err != nil {
+			respondError(c, http.StatusBadRequest, fmt.Sprintf("第 %d 个服务器：%s", i+1, err.Error()))
+			return
+		}
+		// 用户名仅在显式提交时校验：缺省沿用旧值，不参与空值检查
+		if body.Servers[i].User != nil {
+			if err := config.ValidateEnvValue("用户名", *body.Servers[i].User); err != nil {
 				respondError(c, http.StatusBadRequest, fmt.Sprintf("第 %d 个服务器：%s", i+1, err.Error()))
 				return
 			}
@@ -112,7 +114,7 @@ func (h *Handler) saveServers(c *gin.Context) {
 		next := make([]state.Server, 0, len(body.Servers))
 		for i := range body.Servers {
 			in := &body.Servers[i]
-			s := state.Server{Name: in.Name, Type: driver.NormalizeKind(in.Type).String(), URL: in.URL, User: in.User, Enabled: in.Enabled}
+			s := state.Server{Name: in.Name, Type: driver.NormalizeKind(in.Type).String(), URL: in.URL, User: "", Enabled: in.Enabled}
 			// 新版前端回传稳定 ID；旧版客户端不带 ID 时，按旧的 URL+名称及索引规则迁移。
 			old, matched := state.Server{}, false
 			if in.ID != "" && !usedIDs[in.ID] {
@@ -141,6 +143,12 @@ func (h *Handler) saveServers(c *gin.Context) {
 				}
 			}
 			usedIDs[s.ID] = true
+			// 用户名与密码同口径：缺省沿用旧值，显式传空串才清空
+			if in.User != nil {
+				s.User = *in.User
+			} else if matched {
+				s.User = old.User
+			}
 			if in.Pass != nil {
 				s.Pass = *in.Pass
 			} else if matched {

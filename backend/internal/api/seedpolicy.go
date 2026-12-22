@@ -79,8 +79,11 @@ func validateSeedPolicyRule(rule *state.SeedPolicyRule) error {
 	default:
 		return errors.New("动作无效，仅支持 pause / delete / deleteData")
 	}
-	// 无任何达标条件时，规则会命中范围内所有已完成种子，删除动作尤其危险
-	if rule.MinRatio <= 0 && rule.MinSeedDays <= 0 && rule.MinUploadGB <= 0 {
+	// 无任何达标条件时，规则会命中范围内所有已完成种子，删除动作尤其危险。
+	// 纯继承规则（inheritSite=true）自身阈值留 0 是既定语义：运行时由
+	// effectiveRule 按匹配站点的 SiteProfile 补齐阈值，未匹配站点则不命中，
+	// 因此豁免本次「至少一个达标条件」校验。
+	if !rule.InheritSite && rule.MinRatio <= 0 && rule.MinSeedDays <= 0 && rule.MinUploadGB <= 0 {
 		return errors.New("至少设置一个达标条件（分享率 / 做种天数 / 上传量）")
 	}
 	return nil
