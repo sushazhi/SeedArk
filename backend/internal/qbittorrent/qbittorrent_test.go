@@ -227,6 +227,10 @@ func TestApplyTrackersLastAnnounceTime(t *testing.T) {
 			if nonZero != c.wantAttempted {
 				t.Errorf("status=%d 时 LastAnnounceTime 非零应为 %v，得到 %d", c.status, c.wantAttempted, got.LastAnnounceTime)
 			}
+			// 兜底填的是种子活动时间，不是真实 announce 时间，必须标记 estimated
+			if got.LastAnnounceTimeEstimated != c.wantAttempted {
+				t.Errorf("status=%d 时 LastAnnounceTimeEstimated 应为 %v，得到 %v", c.status, c.wantAttempted, got.LastAnnounceTimeEstimated)
+			}
 		})
 	}
 }
@@ -240,6 +244,69 @@ func TestApplyTrackersAttemptedFallsBackToAdded(t *testing.T) {
 	if got := tr.TrackerStats[0].LastAnnounceTime; got != added {
 		t.Errorf("活动时间缺失时应回退到 AddedDate=%d，得到 %d", added, got)
 	}
+}
+
+// TestApplyTrackersDerivesError qBittorrent 的 tracker 连接失败（status 4/5/6）同样
+// 只体现在 tracker 级，回填 TrackerStats 后要推导出种子级 Error/ErrorString，
+// 且成功 / 未联系 / 混合场景不能误报。
+func TestApplyTrackersDerivesError(t *testing.T) {
+	const now = int64(1700000000)
+	cases := []struct {
+		name       string
+		trackers   []torrentTracker
+		wantErr    int64
+		wantString string
+	}{
+		{
+			name:       "唯一 tracker 报错 → 推导错误",
+			trackers:   []torrentTracker{{URL: "https://t.example/a", Status: 5, Message: "Could not connect to tracker"}},
+			wantErr:    2,
+			wantString: "Could not connect to tracker",
+		},
+		{
+			name:       "不可达状态 → 推导错误",
+			trackers:   []torrentTracker{{URL: "https://t.example/a", Status: 6}},
+			wantErr:    2,
+			wantString: models.DefaultTrackerErrorResult,
+		},
+		{
+			name:     "正常 tracker → 不报错",
+			trackers: []torrentTracker{{URL: "https://t.example/a", Status: 2}},
+			wantErr:  0,
+		},
+		{
+			name:     "未联系过不算失败",
+			trackers: []torrentTracker{{URL: "https://t.example/a", Status: 1}},
+			wantErr:  0,
+		},
+		{
+			name: "有 tracker 成功不算全员失败",
+			trackers: []torrentTracker{
+				{URL: "https://t.example/a", Status: 5, Message: "Could not connect to tracker"},
+				{URL: "https://ok.example/b", Status: 2},
+			},
+			wantErr: 0,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tr := &models.Torrent{ActivityDate: now, AddedDate: now - 100}
+			applyTrackers(tr, c.trackers)
+			if tr.Error != c.wantErr {
+				t.Fatalf("Error = %d, 期望 %d", tr.Error, c.wantErr)
+			}
+			if tr.ErrorString != c.wantString {
+				t.Fatalf("ErrorString = %q, 期望 %q", tr.ErrorString, c.wantString)
+			}
+		})
+	}
+	t.Run("已有本地错误时不覆盖", func(t *testing.T) {
+		tr := &models.Torrent{ActivityDate: now, Error: 3, ErrorString: "本地文件缺失"}
+		applyTrackers(tr, []torrentTracker{{URL: "https://t.example/a", Status: 5, Message: "Could not connect to tracker"}})
+		if tr.Error != 3 || tr.ErrorString != "本地文件缺失" {
+			t.Fatalf("不应覆盖已有错误，得到 Error=%d ErrorString=%q", tr.Error, tr.ErrorString)
+		}
+	})
 }
 
 // TestPlanTopLevelRename 右键「重命名」传的是种子名：Transmission 用它重命名

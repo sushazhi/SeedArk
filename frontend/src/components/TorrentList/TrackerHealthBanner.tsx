@@ -1,13 +1,14 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Ban, ChevronDown, ChevronUp, RefreshCw, X } from 'lucide-react'
 import { torrentApi } from '@/api/torrent'
 import { useAppStore } from '@/stores/appStore'
 import {
-  dismissalKey,
+  isDismissed,
   loadDismissed,
   saveDismissed,
   useTrackerHealth,
+  type DismissRecords,
 } from '@/hooks/useTrackerHealth'
 import type { TrackerHealth } from '@/utils/trackerHealth'
 import { toast } from '@/lib/toast'
@@ -23,38 +24,54 @@ const MAX_VISIBLE = 2
  * 只报两类：整站不可达（down）与被拒（rejected）。种子级失败（站点已删种）不进横幅——
  * 那是逐种子的问题，已经在种子的错误列里，放进站级横幅会把「站挂了」的信号稀释掉。
  *
- * 每条告警可单独丢弃；丢弃粒度是「这一次故障」（host + 起始时刻），不是「这个站」，
- * 否则同一个站第二次挂掉就再也不会提醒。
+ * 每条告警可单独丢弃；丢弃粒度是「这一次故障」（记录故障起点），不是「这个站」，
+ * 否则同一个站第二次挂掉就再也不会提醒；同一场持续故障不会因刷新或重宣告再次出现。
  */
 export function TrackerHealthBanner() {
   const { t } = useTranslation()
   const torrents = useAppStore((s) => s.torrents)
   const setSelection = useAppStore((s) => s.setSelection)
-  const { problems, affectedIds } = useTrackerHealth(torrents)
-  const [dismissed, setDismissed] = useState<Set<string>>(() => loadDismissed())
+  const { health, problems, affectedIds } = useTrackerHealth(torrents)
+  const [dismissed, setDismissed] = useState<DismissRecords>(() => loadDismissed())
   const [expanded, setExpanded] = useState(false)
   const [busyHost, setBusyHost] = useState<string | null>(null)
 
+  // 已恢复（不再有失败）的 host 清掉关闭记录，避免 localStorage 无限增长
+  useEffect(() => {
+    if (torrents.length === 0) return
+    const stillFailing = new Set(health.filter((h) => h.state !== 'ok').map((h) => h.host))
+    setDismissed((prev) => {
+      let changed = false
+      const next: DismissRecords = {}
+      for (const [host, through] of Object.entries(prev)) {
+        if (stillFailing.has(host)) next[host] = through
+        else changed = true
+      }
+      if (!changed) return prev
+      saveDismissed(next)
+      return next
+    })
+  }, [health, torrents.length])
+
   const visible = useMemo(
-    () => problems.filter((h) => !dismissed.has(dismissalKey(h))),
+    () => problems.filter((h) => !isDismissed(h, dismissed)),
     [problems, dismissed],
   )
 
   const dismiss = useCallback((h: TrackerHealth) => {
     setDismissed((prev) => {
-      const next = new Set(prev)
-      next.add(dismissalKey(h))
+      const next = { ...prev, [h.host]: Math.floor(h.since) }
       saveDismissed(next)
       return next
     })
   }, [])
 
   // 一键清除：把当前所有未关闭的告警（含“还有 N 条”里折叠的）都按“这一次故障”记下，
-  // 下次这些站出现新的故障（起始时刻变了）仍会重新出现
+  // 下次这些站出现新的故障（起点更晚）仍会重新出现
   const dismissAll = useCallback(() => {
     setDismissed((prev) => {
-      const next = new Set(prev)
-      for (const h of visible) next.add(dismissalKey(h))
+      const next = { ...prev }
+      for (const h of visible) next[h.host] = Math.floor(h.since)
       saveDismissed(next)
       return next
     })

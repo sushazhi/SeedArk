@@ -81,6 +81,37 @@ func refresh(t *testing.T, c *Client) []*models.Torrent {
 	return list
 }
 
+// TestE2EListDerivesTrackerError 列表路径也要带 tracker 状态：
+// qbmock 中 state 正常但 tracker Status=5 的种子应被推导出种子级错误，
+// 而不是只有种子级 state=="error" 才进错误口径。
+func TestE2EListDerivesTrackerError(t *testing.T) {
+	url := startMock(t, qbmock.Options{User: "admin", Pass: "secret", Seed: 14})
+	c, err := New(url, "admin", "secret")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	list := refresh(t, c)
+	var target *models.Torrent
+	for _, tr := range list {
+		if tr.Name == "KDE.Plasma.Wallpapers.Pack" {
+			target = tr
+			break
+		}
+	}
+	if target == nil {
+		t.Fatal("mock 中找不到带失败 tracker 的非 error 种子")
+	}
+	if len(target.TrackerStats) == 0 || target.TrackerStats[0].LastAnnounceSucceeded {
+		t.Fatalf("列表应包含 tracker 状态且标记失败，得到 %+v", target.TrackerStats)
+	}
+	if target.Error <= 0 {
+		t.Fatalf("tracker 全部失败的种子 Error 应 > 0，得到 %d", target.Error)
+	}
+	if target.ErrorString != "Could not connect to tracker" {
+		t.Fatalf("ErrorString = %q，期望 tracker 原文", target.ErrorString)
+	}
+}
+
 // ---- 5.x（qBittorrent 5.3.1 / WebAPI v2.16.2）链路 ----
 
 // cookie 登录 + 版本握手

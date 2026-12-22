@@ -196,16 +196,21 @@ type TrackerStat struct {
 	LastAnnounceSucceeded bool   `json:"lastAnnounceSucceeded"`
 	LastAnnounceTimedOut  bool   `json:"lastAnnounceTimedOut"`
 	LastAnnounceTime      int64  `json:"lastAnnounceTime"`
-	LastAnnouncePeerCount int64  `json:"lastAnnouncePeerCount"`
-	NextAnnounceTime      int64  `json:"nextAnnounceTime"`
-	ScrapeState           int64  `json:"scrapeState"`
-	LastScrapeResult      string `json:"lastScrapeResult"`
-	LastScrapeSucceeded   bool   `json:"lastScrapeSucceeded"`
-	LastScrapeTime        int64  `json:"lastScrapeTime"`
-	NextScrapeTime        int64  `json:"nextScrapeTime"`
-	SeederCount           int64  `json:"seederCount"`
-	LeecherCount          int64  `json:"leecherCount"`
-	DownloadCount         int64  `json:"downloadCount"`
+	// LastAnnounceTimeEstimated LastAnnounceTime 不是下载器给出的真实宣告时间，
+	// 而是驱动用种子活动时间/添加时间兜底的近似值（qBittorrent 不返回 tracker
+	// 时间戳）。做种策略保护栏仍靠它非零判定「尝试过」，但前端计算「已持续多久」
+	// 时不能把它当作故障起点，否则刚发生的失败会按旧活动时间显示成持续数小时。
+	LastAnnounceTimeEstimated bool   `json:"lastAnnounceTimeEstimated,omitempty"`
+	LastAnnouncePeerCount     int64  `json:"lastAnnouncePeerCount"`
+	NextAnnounceTime          int64  `json:"nextAnnounceTime"`
+	ScrapeState               int64  `json:"scrapeState"`
+	LastScrapeResult          string `json:"lastScrapeResult"`
+	LastScrapeSucceeded       bool   `json:"lastScrapeSucceeded"`
+	LastScrapeTime            int64  `json:"lastScrapeTime"`
+	NextScrapeTime            int64  `json:"nextScrapeTime"`
+	SeederCount               int64  `json:"seederCount"`
+	LeecherCount              int64  `json:"leecherCount"`
+	DownloadCount             int64  `json:"downloadCount"`
 }
 
 // Peer Peer 信息

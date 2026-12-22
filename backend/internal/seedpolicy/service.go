@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sushazhi/seedark/backend/internal/models"
 	"github.com/sushazhi/seedark/backend/internal/notify"
 	"github.com/sushazhi/seedark/backend/internal/rpc"
 	"github.com/sushazhi/seedark/backend/internal/state"
@@ -633,21 +634,11 @@ func primarySite(t *rpc.Torrent) string {
 }
 
 // trackerUnreachable 所有非备用 tracker 都没有成功 announce 过（判定口径与详情面板一致：
-// 有过 announce 时间但未成功即视为失败），此时站点侧很可能没记录到上传贡献
+// 有过 announce 时间但未成功即视为失败），此时站点侧很可能没记录到上传贡献。
+// 判定复用 models.TrackerUnreachable，与驱动层推导种子级错误的口径保持一致。
 func trackerUnreachable(t *rpc.Torrent) bool {
-	attempted := false
-	for _, ts := range t.TrackerStats {
-		if ts.IsBackup {
-			continue
-		}
-		if ts.LastAnnounceSucceeded {
-			return false
-		}
-		if ts.LastAnnounceTime > 0 {
-			attempted = true
-		}
-	}
-	return attempted
+	unreachable, _ := models.TrackerUnreachable(t.TrackerStats)
+	return unreachable
 }
 
 // matchesAny 双向子串匹配：规则里写站点简称（如 m-team）也能命中完整 tracker 主机名

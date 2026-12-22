@@ -33,6 +33,8 @@ export interface TrackerStat {
   lastAnnounceSucceeded: boolean
   lastAnnounceTimedOut: boolean
   lastAnnounceTime: number
+  // 后端兜底的近似时间（qBittorrent 不返回真实 announce 时间），不可当作故障起点
+  lastAnnounceTimeEstimated?: boolean
   lastAnnouncePeerCount: number
   nextAnnounceTime: number
   scrapeState: number

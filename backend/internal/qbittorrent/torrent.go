@@ -265,7 +265,22 @@ func (c *Client) fetchTorrentList(ctx context.Context) ([]*models.Torrent, error
 	if err := c.get(ctx, "torrents/info", nil, &raw); err != nil {
 		return nil, err
 	}
-	return c.mapTorrents(raw), nil
+	out := c.mapTorrents(raw)
+	// /torrents/info 不带 tracker 状态，但种子级错误（错误筛选 / 错误分布 / 错误通知）
+	// 需要知道 tracker 是否全部失败。这里补一次带缓存的批量 tracker 拉取。
+	hashes := make([]string, 0, len(raw))
+	for _, t := range raw {
+		if t.Hash != "" {
+			hashes = append(hashes, t.Hash)
+		}
+	}
+	trackers := c.loadTrackers(ctx, hashes)
+	for _, t := range out {
+		if list, ok := trackers[t.HashString]; ok && len(list) > 0 {
+			applyTrackers(t, list)
+		}
+	}
+	return out, nil
 }
 
 // GetTorrentDetail 获取单个种子详情（文件 / Peers / Tracker / 块位图）
@@ -366,75 +381,110 @@ func (c *Client) allHashes(ctx context.Context) ([]string, error) {
 	return hashes, nil
 }
 
-// trackerMap 并发拉取多个种子的 tracker 列表（带 60s 缓存）
-func (c *Client) trackerMap(ctx context.Context, hashes []string) (map[string][]string, error) {
-	c.trackerMu.RLock()
-	if len(c.trackers) > 0 && time.Since(c.trackerTime) < 60*time.Second {
-		cached := c.trackers
-		c.trackerMu.RUnlock()
-		return cached, nil
-	}
-	c.trackerMu.RUnlock()
+// trackerCacheEntry 单个种子的 Tracker 列表缓存：同时记录拉取时刻，
+// 列表轮询命中缓存时不再请求 /torrents/trackers。
+type trackerCacheEntry struct {
+	list      []torrentTracker
+	fetchedAt time.Time
+}
 
-	const concurrency = 8
-	sem := make(chan struct{}, concurrency)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	// 缓存已存在的不重复请求：站点维度会被反复调用
-	c.trackerMu.RLock()
-	pending := make([]string, 0, len(hashes))
+// trackerCacheTTL Tracker 状态缓存时长。qBittorrent 的 /torrents/trackers 只接受
+// 单个 hash，必须缓存，否则秒级列表轮询会对每个种子反复发起请求。
+const trackerCacheTTL = 60 * time.Second
+
+// loadTrackers 返回 hashes 对应的 Tracker 列表（含状态），并刷新缓存中缺失或过期的条目。
+// 单个种子请求失败时保留旧缓存（若有），不阻断种子列表；同时按 hashes 剪枝已删除的种子。
+func (c *Client) loadTrackers(ctx context.Context, hashes []string) map[string][]torrentTracker {
+	now := time.Now()
+	c.trackerMu.Lock()
+	if c.trackers == nil {
+		c.trackers = map[string]trackerCacheEntry{}
+	}
+	current := make(map[string]struct{}, len(hashes))
+	pending := make([]string, 0)
 	for _, h := range hashes {
-		if _, ok := c.trackers[h]; !ok {
+		if h == "" {
+			continue
+		}
+		current[h] = struct{}{}
+		entry, ok := c.trackers[h]
+		if !ok || now.Sub(entry.fetchedAt) >= trackerCacheTTL {
 			pending = append(pending, h)
 		}
 	}
-	c.trackerMu.RUnlock()
-
-	for _, h := range pending {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(hash string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			var list []torrentTracker
-			err := c.get(ctx, "torrents/trackers", url.Values{"hash": {hash}}, &list)
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				return
-			}
-			urls := make([]string, 0, len(list))
-			for _, tr := range list {
-				if tr.URL != "" {
-					urls = append(urls, tr.URL)
-				}
-			}
-			c.trackerMu.Lock()
-			c.trackers[hash] = urls
-			c.trackerMu.Unlock()
-		}(h)
-	}
-	wg.Wait()
-
-	c.trackerMu.Lock()
 	// 按当前清单剪枝：已被删除的种子的站点记录必须一并清掉，
 	// 否则界面上的站点分组会一直挂着早就删掉的种子。
-	// （hashes 由调用方传入完整清单，见 GetTorrentSites / ReplaceTracker）
-	current := make(map[string]struct{}, len(hashes))
-	for _, h := range hashes {
-		current[h] = struct{}{}
-	}
+	// （hashes 由调用方传入完整清单，见 fetchTorrentList / GetTorrentSites / ReplaceTracker）
 	for k := range c.trackers {
 		if _, ok := current[k]; !ok {
 			delete(c.trackers, k)
 		}
 	}
-	c.trackerTime = time.Now()
-	out := make(map[string][]string, len(c.trackers))
-	for k, v := range c.trackers {
-		out[k] = v
-	}
 	c.trackerMu.Unlock()
+
+	if len(pending) > 0 {
+		const concurrency = 8
+		sem := make(chan struct{}, concurrency)
+		var wg sync.WaitGroup
+		for _, h := range pending {
+			if ctx.Err() != nil {
+				break
+			}
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(hash string) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				var list []torrentTracker
+				if err := c.get(ctx, "torrents/trackers", url.Values{"hash": {hash}}, &list); err != nil {
+					slog.Debug("qBittorrent 读取 Tracker 列表失败", "hash", hash, "err", err)
+					return
+				}
+				c.trackerMu.Lock()
+				c.trackers[hash] = trackerCacheEntry{list: list, fetchedAt: time.Now()}
+				c.trackerMu.Unlock()
+			}(h)
+		}
+		wg.Wait()
+	}
+
+	out := make(map[string][]torrentTracker, len(hashes))
+	c.trackerMu.RLock()
+	for _, h := range hashes {
+		if entry, ok := c.trackers[h]; ok {
+			out[h] = entry.list
+		}
+	}
+	c.trackerMu.RUnlock()
+	return out
+}
+
+// dropTrackerCache 作废全部（或指定种子的）Tracker 缓存，下次列表刷新重新拉取
+func (c *Client) dropTrackerCache(hashes ...string) {
+	c.trackerMu.Lock()
+	defer c.trackerMu.Unlock()
+	if len(hashes) == 0 {
+		c.trackers = map[string]trackerCacheEntry{}
+		return
+	}
+	for _, h := range hashes {
+		delete(c.trackers, h)
+	}
+}
+
+// trackerMap 并发拉取多个种子的 tracker URL 列表（带缓存）
+func (c *Client) trackerMap(ctx context.Context, hashes []string) (map[string][]string, error) {
+	snap := c.loadTrackers(ctx, hashes)
+	out := make(map[string][]string, len(snap))
+	for hash, list := range snap {
+		urls := make([]string, 0, len(list))
+		for _, tr := range list {
+			if tr.URL != "" {
+				urls = append(urls, tr.URL)
+			}
+		}
+		out[hash] = urls
+	}
 	return out, nil
 }
 
@@ -1010,18 +1060,14 @@ func (c *Client) RemoveTorrents(ctx context.Context, ids []int64, deleteData boo
 	})
 }
 
-// invalidate 写操作后作废列表与 tracker 缓存，保证下次拉取是最新状态
-// invalidate 缓存失效：列表缓存整体作废，站点缓存标记过期。
-// 站点缓存不作整体清空——下次取站点时 trackerMap 会按最新清单剪枝并补齐，
-// 既清掉已删除种子的残留，又不必为一次属性修改重拉全部 Tracker
+// invalidate 写操作后作废列表缓存，保证下次拉取拿到最新状态。
+// Tracker 缓存按条目 TTL 刷新，并在替换 Tracker 列表时由调用方显式作废，
+// 普通属性修改不必重拉全量 Tracker。
 func (c *Client) invalidate() {
 	c.listMu.Lock()
 	c.listCache = nil
 	c.listEpoch++
 	c.listMu.Unlock()
-	c.trackerMu.Lock()
-	c.trackerTime = time.Time{}
-	c.trackerMu.Unlock()
 }
 
 // ---- 属性修改 ----
@@ -1167,6 +1213,7 @@ func (c *Client) SetTorrent(ctx context.Context, ids []int64, patch driver.Torre
 			if err := c.replaceTrackerList(ctx, hash, patch.TrackerList); err != nil {
 				return err
 			}
+			c.dropTrackerCache(hash)
 		}
 	}
 	// 以下字段 qBittorrent 无对应能力：单种连接数、带宽优先级、跟随全局限速
@@ -1619,9 +1666,7 @@ func (c *Client) ReplaceTracker(ctx context.Context, from, to string, appendMode
 			names = append(names, list[0].Name)
 		}
 	}
-	c.trackerMu.Lock()
-	c.trackerTime = time.Time{}
-	c.trackerMu.Unlock()
+	c.dropTrackerCache()
 	c.invalidate()
 	return affected, names, nil
 }

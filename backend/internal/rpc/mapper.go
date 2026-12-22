@@ -173,6 +173,18 @@ func mapTorrent(t trpc.Torrent, detail bool) *Torrent {
 		})
 	}
 
+	// Transmission 按设计只在 tracker 级暴露连接失败（trackerStats.lastAnnounceSucceeded=false
+	// + lastAnnounceResult），种子级 error 仍为 0。这里按统一口径回填种子级错误，
+	// 让「错误」筛选、侧栏错误分布与错误通知都能覆盖这类种子。
+	if out.Error == 0 {
+		if unreachable, errText := models.TrackerUnreachable(out.TrackerStats); unreachable {
+			out.Error = models.TrackerErrorCode
+			if out.ErrorString == "" {
+				out.ErrorString = errText
+			}
+		}
+	}
+
 	if detail {
 		out.Files = make([]models.FileInfo, 0, len(t.Files))
 		for _, f := range t.Files {

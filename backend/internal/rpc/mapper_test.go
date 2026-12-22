@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"testing"
+	"time"
 
 	"github.com/hekmon/cunits/v2"
 	trpc "github.com/hekmon/transmissionrpc/v3"
@@ -94,3 +95,86 @@ func TestMapSession(t *testing.T) {
 }
 
 func boolPtr(v bool) *bool { return &v }
+
+// TestMapTorrentDerivesTrackerError Transmission 只在 trackerStats 里暴露连接失败，
+// 映射时必须按统一口径回填种子级 Error/ErrorString，否则错误筛选/分布/通知都看不到。
+func TestMapTorrentDerivesTrackerError(t *testing.T) {
+	now := time.Now()
+	failed := func(result string, at time.Time) trpc.TrackerStats {
+		return trpc.TrackerStats{
+			LastAnnounceSucceeded: false,
+			LastAnnounceResult:    result,
+			LastAnnounceTime:      at,
+		}
+	}
+	cases := []struct {
+		name       string
+		torrentErr int64
+		torrentMsg string
+		stats      []trpc.TrackerStats
+		wantErr    int64
+		wantMsg    string
+	}{
+		{
+			name:    "全员失败且尝试过 → 回填 tracker 错误",
+			stats:   []trpc.TrackerStats{failed("Could not connect to tracker", now)},
+			wantErr: 2,
+			wantMsg: "Could not connect to tracker",
+		},
+		{
+			name: "多个 tracker 取最近失败文案",
+			stats: []trpc.TrackerStats{
+				failed("Tracker did not respond", now.Add(-time.Minute)),
+				failed("Could not connect to tracker", now),
+			},
+			wantErr: 2,
+			wantMsg: "Could not connect to tracker",
+		},
+		{
+			name: "备用 tracker 成功不算失败",
+			stats: []trpc.TrackerStats{
+				failed("Could not connect to tracker", now),
+				{LastAnnounceSucceeded: true, IsBackup: true, LastAnnounceTime: now.Add(-time.Minute)},
+			},
+			wantErr: 2,
+			wantMsg: "Could not connect to tracker",
+		},
+		{
+			name: "有主 tracker 成功则不算",
+			stats: []trpc.TrackerStats{
+				failed("Could not connect to tracker", now),
+				{LastAnnounceSucceeded: true, LastAnnounceTime: now},
+			},
+			wantErr: 0,
+		},
+		{
+			name:    "从未尝试不算",
+			stats:   []trpc.TrackerStats{{LastAnnounceSucceeded: false, LastAnnounceTime: time.Time{}}},
+			wantErr: 0,
+		},
+		{
+			name:       "已有本地错误时不覆盖",
+			torrentErr: 3,
+			torrentMsg: "No data found!",
+			stats:      []trpc.TrackerStats{failed("Could not connect to tracker", now)},
+			wantErr:    3,
+			wantMsg:    "No data found!",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out := mapTorrent(trpc.Torrent{
+				ID:           i64(1),
+				Error:        i64(c.torrentErr),
+				ErrorString:  str(c.torrentMsg),
+				TrackerStats: c.stats,
+			}, false)
+			if out.Error != c.wantErr {
+				t.Fatalf("Error = %d, 期望 %d", out.Error, c.wantErr)
+			}
+			if out.ErrorString != c.wantMsg {
+				t.Fatalf("ErrorString = %q, 期望 %q", out.ErrorString, c.wantMsg)
+			}
+		})
+	}
+}

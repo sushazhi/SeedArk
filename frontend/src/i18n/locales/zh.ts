@@ -289,6 +289,8 @@ export default {
 
   errors: {
     trackerNoResponse: 'Tracker 无响应',
+    trackerConnectFailed: '无法连接 Tracker',
+    trackerHostNotFound: 'Tracker 域名解析失败',
     trackerWarning: 'Tracker 警告：{{msg}}',
     trackerError: 'Tracker 错误：{{msg}}',
     trackerHttp: 'Tracker 返回 HTTP {{code}}',

@@ -79,21 +79,22 @@ type Client struct {
 
 	// hash → 分类。标签与分类在面板里统一呈现为 labels，
 	// 写回标签时需要知道哪个标签其实是分类，不能一并塞进 tags
-	catMu       sync.RWMutex
-	categories  map[string]string
-	trackerMu   sync.RWMutex
-	trackers    map[string][]string
-	trackerTime time.Time
+	catMu      sync.RWMutex
+	categories map[string]string
+	// hash → Tracker 列表（含状态）缓存。列表刷新与站点维度共用，
+	// 按条目 TTL 刷新，避免秒级列表轮询对每个种子重复请求 /torrents/trackers。
+	trackerMu sync.RWMutex
+	trackers  map[string]trackerCacheEntry
 
 	// 版本兼容层缓存（机制与用法见 compat.go）：
 	// endpointGone 记忆 404 端点避免重复浪费往返；webAPI* 缓存 WebAPI 版本判定
-	goneMu       sync.RWMutex
-	endpointGone map[string]time.Time
-	compatMu        sync.Mutex
-	webAPIMajor     int
-	webAPIMinor     int
-	webAPIKnown     bool
-	serverMajor     int
+	goneMu           sync.RWMutex
+	endpointGone     map[string]time.Time
+	compatMu         sync.Mutex
+	webAPIMajor      int
+	webAPIMinor      int
+	webAPIKnown      bool
+	serverMajor      int
 	serverMajorKnown bool
 }
 
@@ -115,7 +116,7 @@ func New(rawURL, user, pass string) (*Client, error) {
 		hashToID:   map[string]int64{},
 		idToHash:   map[int64]string{},
 		categories: map[string]string{},
-		trackers:   map[string][]string{},
+		trackers:   map[string]trackerCacheEntry{},
 	}
 	// 密码形如 qbt_ 开头 + 共 32 位 → 按 5.2 的 API Key 处理
 	if isAPIKey(pass) {

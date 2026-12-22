@@ -289,6 +289,8 @@ export default {
 
   errors: {
     trackerNoResponse: 'Tracker did not respond',
+    trackerConnectFailed: 'Could not connect to tracker',
+    trackerHostNotFound: 'Tracker host not found',
     trackerWarning: 'Tracker warning: {{msg}}',
     trackerError: 'Tracker error: {{msg}}',
     trackerHttp: 'Tracker returned HTTP {{code}}',

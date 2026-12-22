@@ -146,7 +146,10 @@ func (s *Server) seedTorrents(n int) {
 		}
 		t.InfohashV1 = t.Hash
 		t.MagnetURI = "magnet:?xt=urn:btih:" + t.Hash + "&dn=" + strings.ReplaceAll(name, " ", "%20")
-		t.Trackers = genTrackers(rng, site, t.Private, state == "error")
+		// state=="error" 的种子挂 broken tracker；另留一个 state 正常但 tracker
+		// 全部失败（Status=5）的样本，用于验证列表路径也能推导出种子级 tracker 错误。
+		brokenTracker := state == "error" || i%11 == 10
+		t.Trackers = genTrackers(rng, site, t.Private, brokenTracker)
 		t.Availability = 1
 		s.assignTorrentState(t, rng, now)
 		s.torrents[t.Hash] = t
@@ -306,7 +309,7 @@ func genTrackers(rng *rand.Rand, site siteSpec, private bool, broken bool) []tra
 	out := []tracker{mk(site.Announce, 0)}
 	if broken {
 		out[0].Status = 5 // WebAPI 2.13+：tracker 报错
-		out[0].Msg = "qBittorrent 无法连接该 tracker"
+		out[0].Msg = "Could not connect to tracker"
 		out[0].NumPeers, out[0].NumSeeds, out[0].NumLeechers = 0, 0, 0
 		return out
 	}

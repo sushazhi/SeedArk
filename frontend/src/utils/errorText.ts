@@ -8,7 +8,9 @@ interface ErrorRule {
 
 // 顺序敏感：具体规则在前，兜底规则在后
 const RULES: ErrorRule[] = [
-  { re: /^tracker did not respond\.?$/i, key: 'errors.trackerNoResponse' },
+  { re: /^(?:the )?tracker (?:did not respond|(?:is )?not responding)\.?$/i, key: 'errors.trackerNoResponse' },
+  { re: /^could not connect to tracker(?:[.:].*)?$/i, key: 'errors.trackerConnectFailed' },
+  { re: /host not found/i, key: 'errors.trackerHostNotFound' },
   {
     re: /^tracker (?:gave|returned) (?:an )?error:\s*(.+)$/i,
     key: 'errors.trackerError',

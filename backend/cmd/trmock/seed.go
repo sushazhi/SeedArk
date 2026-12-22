@@ -102,6 +102,14 @@ func seedTorrents(s *Store, n int) []*mockTorrent {
 			t.Error = 2
 			t.ErrorString = "could not connect to tracker"
 		}
+		// 少量「种子级 error=0 但 tracker 全部宣告失败」样本：
+		// Transmission 按设计只在 tracker 级暴露连接失败，用于验证驱动推导种子级错误。
+		if i%10 == 6 && t.Error == 0 {
+			t.TrackerStats[0].LastAnnounceSucceeded = false
+			t.TrackerStats[0].LastAnnounceResult = "Could not connect to tracker"
+			t.TrackerStats[0].LastAnnounceTime = now.Add(-time.Duration(1+rng.Intn(5)) * time.Minute).Unix()
+			t.TrackerStats[0].LastAnnouncePeerCount = 0
+		}
 		if i%11 == 9 {
 			t.IsStalled = true
 		}

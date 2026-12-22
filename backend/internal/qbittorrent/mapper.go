@@ -228,27 +228,41 @@ func applyTrackers(t *models.Torrent, list []torrentTracker) {
 		//
 		// 用「已联系过但当前未成功」的状态码反推：状态 3/4/5/6 表示 qBittorrent
 		// 确实尝试过且未成功；0（禁用）/ 1（未联系）与 2/3（成功）都不算失败尝试。
-		// 时间戳取该种子的最近活动时间，保证详情面板渲染出来是合理日期而非 1970。
+		// 时间戳取该种子的最近活动时间，保证详情面板渲染出来是合理日期而非 1970；
+		// 该时间不是真实 announce 时间，标记 estimated 供前端计时忽略。
 		attempted := int64(0)
+		estimatedTime := false
 		if !ok && tr.Status >= 3 {
 			attempted = t.ActivityDate
 			if attempted <= 0 {
 				attempted = t.AddedDate
 			}
+			estimatedTime = attempted > 0
 		}
 		t.TrackerStats = append(t.TrackerStats, models.TrackerStat{
-			ID:                    int64(i),
-			Host:                  hostOf(tr.URL),
-			Announce:              tr.URL,
-			AnnounceState:         tr.Status,
-			Tier:                  tr.Tier,
-			LastAnnounceResult:    tr.Message,
-			LastAnnounceSucceeded: ok,
-			LastAnnounceTime:      attempted,
-			SeederCount:           tr.NumSeeds,
-			LeecherCount:          tr.NumLeechers,
-			DownloadCount:         tr.NumDownloaded,
+			ID:                        int64(i),
+			Host:                      hostOf(tr.URL),
+			Announce:                  tr.URL,
+			AnnounceState:             tr.Status,
+			Tier:                      tr.Tier,
+			LastAnnounceResult:        tr.Message,
+			LastAnnounceSucceeded:     ok,
+			LastAnnounceTime:          attempted,
+			LastAnnounceTimeEstimated: estimatedTime,
+			SeederCount:               tr.NumSeeds,
+			LeecherCount:              tr.NumLeechers,
+			DownloadCount:             tr.NumDownloaded,
 		})
+	}
+	// qBittorrent 的 tracker 连接失败（status 4/5/6）同样只体现在 tracker 级；
+	// 种子级尚未报错时按统一口径回填，和 Transmission 共用同一套错误口径。
+	if t.Error == 0 {
+		if unreachable, errText := models.TrackerUnreachable(t.TrackerStats); unreachable {
+			t.Error = models.TrackerErrorCode
+			if t.ErrorString == "" {
+				t.ErrorString = errText
+			}
+		}
 	}
 }
 

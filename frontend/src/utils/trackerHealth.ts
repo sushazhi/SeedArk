@@ -97,6 +97,19 @@ function shortResult(r: string): string {
   return s.length > 28 ? `${s.slice(0, 27)}…` : s
 }
 
+export interface FailureMemoryEntry {
+  /** 本轮连续故障首次被确认的时刻（epoch 秒） */
+  since: number
+  /** 最近一次确认该 host 仍全员失败的观察时刻（epoch 秒） */
+  seenAt: number
+}
+
+/** 失败记忆超过该时长未被确认即视为陈旧（页面关闭期间 tracker 可能已恢复并再次失败） */
+export const FAILURE_MEMORY_STALE_S = 90
+
+/** 刷新失败记忆的最小间隔：避免每次列表更新都写一次 localStorage */
+const SEE_N_UPDATE_INTERVAL_S = 5
+
 export interface ComputedHealth {
   list: TrackerHealth[]
   /** 计时记忆是否有变化（由调用方负责落盘） */
@@ -106,14 +119,23 @@ export interface ComputedHealth {
 /**
  * 聚合全库 tracker 健康度。
  *
- * `firstFailing` 由调用方持有并持久化：它记住「第一次看到这个 host 失败」的时刻。
- * 必须持久化，因为重宣告会刷新 lastAnnounceTime——若每次都用它算「已持续多久」，
- * 计时会被反复清零，一个长期挂掉的站点永远升不到 down。
+ * `memory` 由调用方持有并持久化，记录「本轮连续故障」首次被确认的时刻：
+ * 重宣告会刷新 lastAnnounceTime，若每次都用它算「已持续多久」，计时会被反复清零，
+ * 一个长期挂掉的站点永远升不到 down；所以同一轮持续故障内要沿用首次观察时间。
  *
- * 注意：本函数会**就地**更新 `firstFailing`（remember / forget），这是刻意为之：
- * 记忆是跨调用的状态，返回值用 dirty 告知是否需要落盘。
+ * 但记忆只在「当前快照仍全员失败」且「最近仍在刷新周期内确认过（seenAt 足够新）」时才可信：
+ * - 当前快照该 host 不再全员失败（恢复 / 部分成功）→ 立即删除，下次故障重新计时；
+ * - 页面关闭期间从未确认过（seenAt 陈旧）→ 丢弃，只用当前快照的时间，避免把历史故障的
+ *   起始时间带入新的故障里（表现为刚重开就显示「已连续数小时」）。
+ *
+ * 注意：本函数会**就地**更新 `memory`，返回值用 dirty 告知是否需要落盘。
  */
-export function computeTrackerHealth(torrents: Torrent[], firstFailing: Map<string, number>): ComputedHealth {
+export function computeTrackerHealth(
+  torrents: Torrent[],
+  memory: Map<string, FailureMemoryEntry>,
+  nowSec?: number,
+): ComputedHealth {
+  const now = nowSec ?? Math.floor(Date.now() / 1000)
   const byHost = new Map<
     string,
     { count: number; announced: number; failing: number; rejected: number; torrentLevel: number; since: number; result: string }
@@ -140,9 +162,11 @@ export function computeTrackerHealth(torrents: Torrent[], firstFailing: Map<stri
       if (c === 'tracker' || c === 'rejected') {
         h.failing++
         if (c === 'rejected') h.rejected++
-        // 失败时间：优先 announce 时间；qBittorrent 不给成功时间戳，
-        // 失败时后端填的是种子活动时间，仍然合理
-        const at = ts.lastAnnounceTime || t.activityDate || Math.floor(Date.now() / 1000)
+        // 失败时间：优先 announce 时间；qBittorrent 不返回 announcement 时间戳，
+        // 后端兜底填的是种子活动/添加时间并标记 estimated——该时间可能远早于本次
+        // 故障，拿它当起点会让刚失败就显示成「已连续数小时」。这类只能以当前观察
+        // 时刻为快照起点，连续计时交给 memory 保留首次观察时间。
+        const at = ts.lastAnnounceTimeEstimated ? now : ts.lastAnnounceTime || t.activityDate || now
         h.since = Math.min(h.since, at)
         if (ts.lastScrapeTime && !ts.lastScrapeSucceeded) h.since = Math.min(h.since, ts.lastScrapeTime)
         h.result = h.result || ts.lastAnnounceResult
@@ -154,32 +178,38 @@ export function computeTrackerHealth(torrents: Torrent[], firstFailing: Map<stri
     }
   }
 
-  // 已经没有任何种子在用的 host：没有正在发生的故障要计时，直接忘掉。
-  // 空列表时不清（那是「还没拉到数据」，不是「没有 tracker」）。
+  // 已经不再「全员失败」的 host（恢复 / 部分成功 / 已无任何种子在用）：
+  // 没有正在持续的故障要计时，直接忘掉记忆。空列表时不清（那是「还没拉到数据」）。
   let dirty = false
+  const allFailingHosts = new Set<string>()
+  for (const [host, h] of byHost) {
+    if (h.announced > 0 && h.failing === h.announced) allFailingHosts.add(host)
+  }
   if (torrents.length > 0) {
-    for (const host of [...firstFailing.keys()]) {
-      if (!byHost.has(host)) {
-        firstFailing.delete(host)
+    for (const host of [...memory.keys()]) {
+      if (!allFailingHosts.has(host)) {
+        memory.delete(host)
         dirty = true
       }
     }
   }
 
-  const now = Math.floor(Date.now() / 1000)
   const list: TrackerHealth[] = [...byHost.entries()]
     .map(([host, h]) => {
       const allFailing = h.announced > 0 && h.failing === h.announced
+      let since = h.since
       if (allFailing) {
-        const cur = firstFailing.get(host)
-        if (cur == null || h.since < cur) {
-          firstFailing.set(host, h.since)
+        const cur = memory.get(host)
+        const fresh = cur != null && now - cur.seenAt <= FAILURE_MEMORY_STALE_S
+        // 本轮故障起点只取当前快照与仍在有效期内的记忆中的最早值，
+        // 绝不跨会话带回历史最小值（那会让旧故障时长直接判成 down）
+        const first = fresh && cur ? Math.min(cur.since, h.since) : h.since
+        since = first
+        if (!fresh || !cur || cur.since !== first || now - cur.seenAt >= SEE_N_UPDATE_INTERVAL_S) {
+          memory.set(host, { since: first, seenAt: now })
           dirty = true
         }
-      } else if (firstFailing.delete(host)) {
-        dirty = true
       }
-      const since = Math.min(h.since, firstFailing.get(host) ?? Infinity)
       let state: TrackerHealth['state'] = 'ok'
       if (h.rejected > 0 && h.rejected === h.announced) state = 'rejected'
       else if (allFailing && now - since >= DOWN_AFTER_S) state = 'down'
