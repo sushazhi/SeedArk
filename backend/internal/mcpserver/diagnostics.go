@@ -10,7 +10,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sushazhi/seedark/backend/internal/models"
-	"github.com/sushazhi/seedark/backend/internal/rpc"
 )
 
 // 只读诊断类工具。
@@ -38,7 +37,7 @@ type trackerHealthOut struct {
 func (s *Server) getTrackerHealth(ctx context.Context, _ *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
 	torrents, err := s.manager.GetTorrents(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	out := aggregateTrackerHealth(torrents, time.Now().Unix())
 
@@ -104,8 +103,9 @@ func (s *Server) getDiagnostics(ctx context.Context, _ *mcp.CallToolRequest, _ e
 	// 下载器：连接状态 + 版本 + 会话
 	sess, sessErr := s.manager.GetSession(ctx)
 	if sessErr != nil {
-		warnings = append(warnings, "读取下载器会话失败，面板大概率显示为未连接："+rpc.SanitizeClientMsg(sessErr.Error()))
-		out["downloader"] = map[string]any{"connected": false, "error": rpc.SanitizeClientMsg(sessErr.Error())}
+		connMsg := sanitizeManagerErr(sessErr).Error()
+		warnings = append(warnings, "读取下载器会话失败，面板大概率显示为未连接："+connMsg)
+		out["downloader"] = map[string]any{"connected": false, "error": connMsg}
 	} else {
 		stats, statsErr := s.manager.GetSessionStats(ctx)
 		dl := map[string]any{
@@ -147,7 +147,7 @@ func (s *Server) getDiagnostics(ctx context.Context, _ *mcp.CallToolRequest, _ e
 		if len(errs) > 0 {
 			flat := make([]map[string]any, 0, len(errs))
 			for i, msg := range errs {
-				flat = append(flat, map[string]any{"index": i, "error": rpc.SanitizeClientMsg(msg)})
+				flat = append(flat, map[string]any{"index": i, "error": sanitizeManagerErr(errors.New(msg)).Error()})
 			}
 			sort.Slice(flat, func(a, b int) bool { return flat[a]["index"].(int) < flat[b]["index"].(int) })
 			agg["errors"] = flat

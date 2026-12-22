@@ -138,7 +138,7 @@ func (m *batchTaskManager) run(ctx context.Context, taskID string) {
 		if err != nil {
 			if ctx.Err() == nil {
 				task.FailedIDs = append(task.FailedIDs, id)
-				task.LastError = rpc.SanitizeClientMsg(err.Error())
+				task.LastError = sanitizeManagerErr(err).Error()
 			}
 		} else {
 			task.Succeeded++

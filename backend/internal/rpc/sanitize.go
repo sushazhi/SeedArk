@@ -1,6 +1,9 @@
 package rpc
 
 import (
+	"errors"
+	"net"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -60,4 +63,59 @@ func SanitizeClientMsg(msg string) string {
 		msg = string(r[:512]) + "…"
 	}
 	return msg
+}
+
+// connErrorKeywords 连接/网络层错误的常见措辞（小写匹配）。
+// 驱动或第三方库未把错误包装成标准库 net.OpError 等类型时，按文本兜底识别。
+var connErrorKeywords = []string{
+	"dial tcp",
+	"connection refused",
+	"connection reset",
+	"connection closed",
+	"broken pipe",
+	"no such host",
+	"no route to host",
+	"network is unreachable",
+	"host is down",
+	"unexpected eof",
+	"i/o timeout",
+	"deadline exceeded",
+	"server is not responding",
+	"server is unreachable",
+}
+
+// IsConnectionError 判断错误是否属于下载器连接/网络层失败（连接被拒绝、主机不可达、
+// DNS 解析失败、链路中断、超时等）。这类错误的原始文本可能携带下载器内部地址、
+// 端口、API 路径与 dial 细节，不应原样回传给客户端。
+func IsConnectionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return true
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		// http.Client.Do 返回的 *url.Error 内层即传输层错误；内层若为可识别的网络
+		// 错误已由上面的 As 命中，这里再按文本兜底，避免把非网络错误一并判成断连。
+		msg := strings.ToLower(urlErr.Error())
+		for _, kw := range connErrorKeywords {
+			if strings.Contains(msg, kw) {
+				return true
+			}
+		}
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, kw := range connErrorKeywords {
+		if strings.Contains(msg, kw) {
+			return true
+		}
+	}
+	return false
 }

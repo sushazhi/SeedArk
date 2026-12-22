@@ -256,7 +256,7 @@ func (s *Server) listTorrents(ctx context.Context, _ *mcp.CallToolRequest, in li
 	}
 	torrents, err := s.manager.GetTorrents(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	limit := in.Limit
 	if limit <= 0 {
@@ -385,7 +385,7 @@ func (s *Server) getTorrent(ctx context.Context, _ *mcp.CallToolRequest, in idIn
 	}
 	t, err := s.manager.GetTorrentDetail(ctx, in.ID)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	// 块位图是 base64 大字段，对 AI 决策无意义
 	t.Pieces = ""
@@ -416,7 +416,7 @@ func (s *Server) previewTorrentOperation(ctx context.Context, _ *mcp.CallToolReq
 	}
 	torrents, err := s.manager.GetTorrents(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	return nil, buildTorrentOperationPreview(torrents, ids, action, in.DeleteData), nil
 }
@@ -478,7 +478,7 @@ func (s *Server) getTorrentOperationStatus(ctx context.Context, _ *mcp.CallToolR
 	}
 	torrents, err := s.manager.GetTorrents(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	return nil, buildTorrentOperationStatus(torrents, ids, action), nil
 }
@@ -596,11 +596,11 @@ func (s *Server) cancelTorrentBatchTask(_ context.Context, _ *mcp.CallToolReques
 func (s *Server) getStats(ctx context.Context, _ *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
 	stats, err := s.manager.GetSessionStats(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	sess, err := s.manager.GetSession(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	return nil, map[string]any{
 		"version":            sess.Version,
@@ -621,6 +621,7 @@ func (s *Server) getSeedPolicyReport(ctx context.Context, _ *mcp.CallToolRequest
 	if err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
+	// 注：策略服务内部聚合的错误不在此按下载器连接失败收敛，保留原提示并脱敏
 	st := s.store.Get()
 	mode := "preview"
 	if enforce {
@@ -686,7 +687,7 @@ func (s *Server) addTorrent(ctx context.Context, _ *mcp.CallToolRequest, in addT
 		return nil, nil, errors.New("缺少 link 或 path")
 	}
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	out := map[string]any{"id": id, "paused": paused}
@@ -743,7 +744,7 @@ func (s *Server) startTorrents(ctx context.Context, _ *mcp.CallToolRequest, in i
 		return nil, nil, err
 	}
 	if err := s.manager.StartTorrents(ctx, ids); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	return nil, map[string]any{"ids": ids, "action": "started"}, nil
@@ -755,7 +756,7 @@ func (s *Server) stopTorrents(ctx context.Context, _ *mcp.CallToolRequest, in id
 		return nil, nil, err
 	}
 	if err := s.manager.StopTorrents(ctx, ids); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	return nil, map[string]any{"ids": ids, "action": "stopped"}, nil
@@ -775,7 +776,7 @@ func (s *Server) removeTorrents(ctx context.Context, _ *mcp.CallToolRequest, in 
 		return nil, nil, err
 	}
 	if err := s.manager.RemoveTorrents(ctx, ids, in.DeleteData); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	slog.Info("MCP 删除种子", "ids", ids, "deleteData", in.DeleteData)
@@ -793,7 +794,7 @@ func (s *Server) getFreeSpace(ctx context.Context, _ *mcp.CallToolRequest, in ge
 	if path == "" {
 		sess, err := s.manager.GetSession(ctx)
 		if err != nil {
-			return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+			return nil, nil, s.wrapManagerErr(err)
 		}
 		if sess.DownloadDir == "" {
 			return nil, nil, errors.New("未提供 path，且全局下载目录为空")
@@ -802,7 +803,7 @@ func (s *Server) getFreeSpace(ctx context.Context, _ *mcp.CallToolRequest, in ge
 	}
 	free, total, err := s.manager.GetFreeSpace(ctx, path)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	// 下载器不提供总容量时用手填值补（qBittorrent 即如此），与 HTTP 接口同口径
 	if total <= 0 {
@@ -822,7 +823,7 @@ func (s *Server) getFreeSpace(ctx context.Context, _ *mcp.CallToolRequest, in ge
 func (s *Server) getSessionConfig(ctx context.Context, _ *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
 	sess, err := s.manager.GetSession(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	return nil, map[string]any{
 		"version":               sess.Version,
@@ -856,7 +857,7 @@ func (s *Server) getSessionConfig(ctx context.Context, _ *mcp.CallToolRequest, _
 func (s *Server) testPort(ctx context.Context, _ *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
 	open, err := s.manager.TestPort(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	return nil, map[string]any{"open": open}, nil
 }
@@ -866,7 +867,7 @@ func (s *Server) testPort(ctx context.Context, _ *mcp.CallToolRequest, _ emptyIn
 func (s *Server) getTorrentSites(ctx context.Context, _ *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
 	m, err := s.manager.GetTorrentSites(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	counts := map[string]int{}
 	byTorrent := make(map[int64][]string, len(m))
@@ -887,7 +888,7 @@ func (s *Server) verifyTorrents(ctx context.Context, _ *mcp.CallToolRequest, in 
 		return nil, nil, err
 	}
 	if err := s.manager.VerifyTorrents(ctx, ids); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	return nil, map[string]any{"ids": ids, "action": "verify"}, nil
@@ -899,7 +900,7 @@ func (s *Server) reannounceTorrents(ctx context.Context, _ *mcp.CallToolRequest,
 		return nil, nil, err
 	}
 	if err := s.manager.ReannounceTorrents(ctx, ids); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	return nil, map[string]any{"ids": ids, "action": "reannounce"}, nil
@@ -918,7 +919,7 @@ func (s *Server) setTorrentLabels(ctx context.Context, _ *mcp.CallToolRequest, i
 		return nil, nil, err
 	}
 	if err := s.manager.SetTorrent(ctx, ids, driver.TorrentPatch{Labels: in.Labels}); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	return nil, map[string]any{"ids": ids, "labels": in.Labels}, nil
@@ -952,7 +953,7 @@ func (s *Server) setTorrentLimits(ctx context.Context, _ *mcp.CallToolRequest, i
 		HonorsSessionLimits: in.HonorsSessionLimits,
 	}
 	if err := s.manager.SetTorrent(ctx, ids, payload); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	return nil, map[string]any{"ids": ids, "action": "set-limits"}, nil
@@ -977,7 +978,7 @@ func (s *Server) queueMove(ctx context.Context, _ *mcp.CallToolRequest, in queue
 		return nil, nil, fmt.Errorf("direction 无效: %q，可选 top/up/down/bottom", in.Direction)
 	}
 	if err := s.manager.QueueMove(ctx, ids, dir); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	return nil, map[string]any{"ids": ids, "direction": dir}, nil
@@ -988,7 +989,7 @@ func (s *Server) queueMove(ctx context.Context, _ *mcp.CallToolRequest, in queue
 func (s *Server) updateBlocklist(ctx context.Context, _ *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
 	n, err := s.manager.UpdateBlocklist(ctx)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	return nil, map[string]any{"ruleCount": n}, nil
 }
@@ -1101,15 +1102,58 @@ func (s *Server) setSessionConfig(ctx context.Context, _ *mcp.CallToolRequest, i
 	if in.PeerPort != nil && (*in.PeerPort < 1 || *in.PeerPort > 65535) {
 		return nil, nil, errors.New("peerPort 必须在 1-65535 之间")
 	}
+	// 数值范围校验：负值/越界值不得透传给下载器（与 encryption/peerPort 同口径）。
+	// 区间依据工具 schema 自述：时间为午夜起分钟数 0-1439；星期位掩码 0-127；
+	// 队列/Peer/限速/缓存等计数与容量均非负，上限留足合理余量。
+	rangeChecks := []struct {
+		name string
+		v    *int64
+		min  int64
+		max  int64
+	}{
+		{"altSpeedTimeBegin", in.AltSpeedTimeBegin, 0, 1439},
+		{"altSpeedTimeEnd", in.AltSpeedTimeEnd, 0, 1439},
+		{"altSpeedTimeDay", in.AltSpeedTimeDay, 0, 127},
+		{"downloadQueueSize", in.DownloadQueueSize, 0, maxQueueSize},
+		{"seedQueueSize", in.SeedQueueSize, 0, maxQueueSize},
+		{"peerLimitGlobal", in.PeerLimitGlobal, 0, maxPeerLimit},
+		{"peerLimitPerTorrent", in.PeerLimitPerTorrent, 0, maxPeerLimit},
+		{"speedLimitUp", in.SpeedLimitUp, 0, maxSpeedKBps},
+		{"speedLimitDown", in.SpeedLimitDown, 0, maxSpeedKBps},
+		{"altSpeedUp", in.AltSpeedUp, 0, maxSpeedKBps},
+		{"altSpeedDown", in.AltSpeedDown, 0, maxSpeedKBps},
+		{"queueStalledMinutes", in.QueueStalledMinutes, 0, maxStalledMinutes},
+		{"idleSeedingLimit", in.IdleSeedingLimit, 0, maxIdleMinutes},
+		{"cacheSizeMB", in.CacheSizeMB, 0, maxCacheMB},
+	}
+	for _, c := range rangeChecks {
+		if err := boundedInt(c.name, c.v, c.min, c.max); err != nil {
+			return nil, nil, err
+		}
+	}
+	if in.SeedRatioLimit != nil && (*in.SeedRatioLimit < 0 || *in.SeedRatioLimit > maxSeedRatio) {
+		return nil, nil, fmt.Errorf("seedRatioLimit 必须在 0-%g 之间", maxSeedRatio)
+	}
 	if !anyFieldSet(in) {
 		return nil, nil, errors.New("至少提供一项要修改的配置")
 	}
 	if err := s.manager.SetSession(ctx, payload); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	return nil, map[string]any{"updated": true}, nil
 }
+
+// 会话配置数值校验上限（宽松余量，防止非法负值/越界值透传给下载器）
+const (
+	maxQueueSize      = 10_000
+	maxPeerLimit      = 100_000
+	maxSpeedKBps      = 1_000_000
+	maxStalledMinutes = 1_000_000
+	maxIdleMinutes    = 1_000_000
+	maxCacheMB        = 1_048_576
+	maxSeedRatio      = 10_000.0
+)
 
 // optStr 空串转 nil，避免空值覆盖 Transmission 现有配置
 func optStr(v string) *string {
@@ -1117,6 +1161,18 @@ func optStr(v string) *string {
 		return nil
 	}
 	return &v
+}
+
+// boundedInt 校验可选整型字段是否落在 [min,max] 内；字段为 nil 时跳过。
+// 返回参数错误提示，nil 表示通过。
+func boundedInt(name string, v *int64, min, max int64) error {
+	if v == nil {
+		return nil
+	}
+	if *v < min || *v > max {
+		return fmt.Errorf("%s 必须在 %d-%d 之间", name, min, max)
+	}
+	return nil
 }
 
 // anyFieldSet 入参里是否有任一字段提供了非零值（指针非 nil / 字符串非空）。
@@ -1203,7 +1259,7 @@ func (s *Server) renameFile(ctx context.Context, _ *mcp.CallToolRequest, in rena
 		return nil, nil, errors.New("name 不能为空且不能包含路径分隔符")
 	}
 	if err := s.manager.RenameFile(ctx, in.ID, in.Path, in.Name); err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	s.bump()
 	slog.Info("MCP 重命名种子文件", "id", in.ID, "path", in.Path, "name", in.Name)
@@ -1219,6 +1275,7 @@ func (s *Server) executeSeedPolicy(ctx context.Context, _ *mcp.CallToolRequest, 
 	if err != nil {
 		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
 	}
+	// 注：策略服务内部聚合的错误不在此按下载器连接失败收敛，保留原提示并脱敏
 	slog.Info("MCP 执行做种策略", "enforced", enforced, "result", result)
 	out := map[string]any{"enforced": enforced, "result": result}
 	if !enforced {
@@ -1360,7 +1417,7 @@ func (s *Server) transmissionAPIRequest(ctx context.Context, _ *mcp.CallToolRequ
 	}
 	out, err := s.manager.RawCall(ctx, method, args)
 	if err != nil {
-		return nil, nil, errors.New(rpc.SanitizeClientMsg(err.Error()))
+		return nil, nil, s.wrapManagerErr(err)
 	}
 	if !transmissionReadMethods[method] {
 		slog.Info("MCP 透传 RPC 写操作", "method", method, "args", redactSensitiveFields(args))

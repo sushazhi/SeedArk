@@ -3,12 +3,18 @@
 package mcpserver
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sushazhi/seedark/backend/internal/driver"
 	"github.com/sushazhi/seedark/backend/internal/platform"
@@ -68,10 +74,93 @@ func New(manager *rpc.Manager, policy *seedpolicy.Service, store *state.Store, p
 // 工具清单随当前下载器自适应，而 stateless 模式下 SDK 每个请求都要向工厂取一次
 // 实例，故这里走 server() 取实例而不是复用固定的一份
 func (s *Server) Handler() http.Handler {
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.server() }, &mcp.StreamableHTTPOptions{
+	base := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.server() }, &mcp.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
 	})
+	return mcpUnknownMethodHandler(base)
+}
+
+// mcpCallMethods 本服务允许调用的标准 MCP 方法（请求带 id）。
+// 其余带 id 的未知方法按 JSON-RPC 规范返回 -32601；通知类（notifications/ 前缀）
+// 与解析失败的消息交由 SDK 按既有规则处理。
+var mcpCallMethods = map[string]bool{
+	"initialize":               true,
+	"ping":                     true,
+	"tools/list":               true,
+	"tools/call":               true,
+	"resources/list":           true,
+	"resources/templates/list": true,
+	"resources/read":           true,
+	"resources/subscribe":      true,
+	"resources/unsubscribe":    true,
+	"prompts/list":             true,
+	"prompts/get":              true,
+	"logging/setLevel":         true,
+	"subscriptions/listen":     true,
+	"completion/complete":      true,
+	"server/discover":          true,
+	"elicitation/create":       true,
+}
+
+// mcpUnknownMethodHandler 包装 SDK 的 streamable 处理器：
+// SDK 对未知 JSON-RPC 方法默认返回 400 纯文本，这里在 MCP 层拦截，改为按
+// JSON-RPC 规范返回 -32601 错误对象（HTTP 200）。其余方法（initialize/tools/list/
+// tools/call/通知/会话 GET/DELETE/SSE 等）一律透传，行为不变。
+func mcpUnknownMethodHandler(base http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			base.ServeHTTP(w, req)
+			return
+		}
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			base.ServeHTTP(w, req)
+			return
+		}
+		req.Body = io.NopCloser(bytes.NewReader(body))
+
+		var raw struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil || raw.Method == "" {
+			base.ServeHTTP(w, req)
+			return
+		}
+		// 通知类消息没有 id，由 SDK 按既有规则处理
+		if len(raw.ID) == 0 || string(raw.ID) == "null" ||
+			mcpCallMethods[raw.Method] || strings.HasPrefix(raw.Method, "notifications/") {
+			base.ServeHTTP(w, req)
+			return
+		}
+		id, _ := jsonrpc.MakeID(idValue(raw.ID))
+		msg := fmt.Sprintf("method not found: %q", raw.Method)
+		resp := &jsonrpc.Response{ID: id, Error: &jsonrpc.Error{
+			Code:    jsonrpc.CodeMethodNotFound,
+			Message: msg,
+		}}
+		data, err := jsonrpc.EncodeMessage(resp)
+		if err != nil {
+			http.Error(w, "failed to encode JSON-RPC response", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	})
+}
+
+// idValue 从原始 JSON 中取出 id 值，供 jsonrpc.MakeID 解析（number/string/null）。
+func idValue(raw json.RawMessage) any {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil
+	}
+	return v
 }
 
 // driverSig 工具注册依赖的驱动特征：下载器类型 + 能力自述（均为可比较值，直接作缓存键）
