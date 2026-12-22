@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import {
   collectDirHandle,
   createTorrent,
+  planTorrentFiles,
   suggestPieceLength,
 } from '@/utils/createTorrent'
 import type { TorrentSourceFile } from '@/utils/createTorrent'
@@ -149,7 +150,9 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
         },
         (done, total) => setProgress(total ? Math.round((done / total) * 100) : 0),
       )
-      const name = sources[0].path.split('/').pop()?.replace(/[\\/:*?"<>|]/g, '_') || 'torrent'
+      // 种子名由 createTorrent 统一推导：多裸文件 / 文件与目录混合时自动生成顶层目录名，避免取首个文件名
+      const { name: seedName } = planTorrentFiles(sources)
+      const name = seedName.replace(/[\\/:*?"<>|]/g, '_') || 'torrent'
       if (addAfterBuild) {
         // 生成后自动添加该种子到下载列表
         const torrentFile = new File([data as unknown as BlobPart], `${name}.torrent`, { type: 'application/x-bittorrent' })
