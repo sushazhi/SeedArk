@@ -1179,13 +1179,14 @@ func (c *Client) SetTorrent(ctx context.Context, ids []int64, patch driver.Torre
 			}
 		}
 	}
-	// qBittorrent 的文件优先级只有 0=不下载 / 1=正常 / 2=高 / 7=最大，
+	// qBittorrent 的文件优先级：0=不下载 / 1=普通 / 2=低 / 6=高 / 7=最大，
 	// 没有「低于正常」这一档：0 已被 filesUnwanted 占用（语义是不下载，而非慢下），
-	// 所以 low 退化为 1。原先把 low 映射成 2 会把用户选的「低」做成「高」。
+	// 所以 low 退化为 1。高优先级必须下发 6（与 mapFilePriority 回读对齐：6/7 判为高），
+	// 原先写成 2 会把用户选的「高」经一轮往返变成「低」。
 	if len(patch.PriorityHigh) > 0 {
 		hash := c.HashFor(ids[0])
 		if hash != "" {
-			if err := c.setFilePriority(ctx, hash, patch.PriorityHigh, 2); err != nil {
+			if err := c.setFilePriority(ctx, hash, patch.PriorityHigh, 6); err != nil {
 				return err
 			}
 		}
@@ -1301,7 +1302,7 @@ func (c *Client) stripCategories(id int64, labels []string) []string {
 	return out
 }
 
-// setFilePriority 设置文件优先级（0 不下载 / 1 普通 / 2 低 / 7 高）
+// setFilePriority 设置文件优先级（0 不下载 / 1 普通 / 2 低 / 6 高 / 7 最大）
 func (c *Client) setFilePriority(ctx context.Context, hash string, ids []int64, priority int64) error {
 	parts := make([]string, 0, len(ids))
 	for _, id := range ids {

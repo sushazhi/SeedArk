@@ -205,6 +205,8 @@ type sessionBody struct {
 	PeerLimitGlobal                  *int64   `json:"peerLimitGlobal"`
 	PEXEnabled                       *bool    `json:"pexEnabled"`
 	DHTEnabled                       *bool    `json:"dhtEnabled"`
+	LPDEnabled                       *bool    `json:"lpdEnabled"`
+	UTPEnabled                       *bool    `json:"utpEnabled"`
 	SeedRatioLimit                   *float64 `json:"seedRatioLimit"`
 	Encryption                       *string  `json:"encryption"`
 	DownloadQueueEnabled             *bool    `json:"downloadQueueEnabled"`
@@ -259,6 +261,8 @@ func (b *sessionBody) patch() driver.SessionPatch {
 		PeerLimitGlobal:                  b.PeerLimitGlobal,
 		PEXEnabled:                       b.PEXEnabled,
 		DHTEnabled:                       b.DHTEnabled,
+		LPDEnabled:                       b.LPDEnabled,
+		UTPEnabled:                       b.UTPEnabled,
 		SeedRatioLimit:                   b.SeedRatioLimit,
 		DownloadQueueEnabled:             b.DownloadQueueEnabled,
 		DownloadQueueSize:                b.DownloadQueueSize,
