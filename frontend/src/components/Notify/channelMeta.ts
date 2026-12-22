@@ -22,6 +22,10 @@ export const NOTIFY_MIN_LEVELS = [
   { value: 'error', labelKey: 'notify.settings.minLevelError' },
 ] as const
 
+/** 与后端 notify.MaskedCredential 对齐：已配置的敏感字段在回显时替换为该掩码，
+ *  保存时若仍为该掩码则视为「沿用旧值」，不应把掩码写回成真实凭据。 */
+export const MASKED_CREDENTIAL = '********'
+
 export interface ChannelFieldMeta {
   key: string
   labelKey: string

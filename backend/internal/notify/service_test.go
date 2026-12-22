@@ -137,6 +137,14 @@ func channelStatusOf(settings Settings, typ string) ChannelStatus {
 	return ChannelStatus{}
 }
 
+// internalChannelConfig 直接读取内存中存储的渠道配置（含真实凭据），
+// 用于校验重启持久化与凭据沿用是否落到内部存储，而不是公开回显的掩码视图。
+func internalChannelConfig(svc *Service, typ string) map[string]string {
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	return cloneStringMap(svc.channels[typ].Config)
+}
+
 func waitChannelStatus(t *testing.T, svc *Service, typ string, ok func(ChannelStatus) bool) ChannelStatus {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -213,7 +221,8 @@ func TestChannelValidationAndPersistence(t *testing.T) {
 	}
 	settings := svc.Channels()
 	webhook := channelStatusOf(settings, ChannelWebhook)
-	if !webhook.Enabled || webhook.Config["url"] != "https://example.com/hook" || webhook.Config["secret"] != "s" {
+	if !webhook.Enabled || webhook.Config["url"] != "https://example.com/hook" ||
+		webhook.Config["secret"] != MaskedCredential || !webhook.Configured["secret"] {
 		t.Fatalf("unexpected webhook status: %+v", webhook)
 	}
 	if _, exists := webhook.Config["junk"]; exists {
@@ -238,7 +247,8 @@ func TestChannelValidationAndPersistence(t *testing.T) {
 		t.Fatalf("reload: %v", err)
 	}
 	r := channelStatusOf(reloaded.Channels(), ChannelTelegram)
-	if !r.Enabled || r.Config["botToken"] != "123:abc" || r.Config["chatId"] != "42" || r.Config["proxy"] != "socks5://127.0.0.1:1080" {
+	if !r.Enabled || r.Config["botToken"] != MaskedCredential || !r.Configured["botToken"] ||
+		r.Config["chatId"] != "42" || r.Config["proxy"] != "socks5://127.0.0.1:1080" {
 		t.Fatalf("telegram config not persisted: %+v", r)
 	}
 	if r2 := channelStatusOf(reloaded.Channels(), ChannelWebhook); !r2.Enabled || r2.Config["url"] != "https://example.com/hook" {
@@ -257,8 +267,12 @@ func TestLegacyWebhookMigration(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	st := channelStatusOf(svc.Channels(), ChannelWebhook)
-	if !st.Enabled || st.Config["url"] != "https://example.com/hook" || st.Config["secret"] != "legacy-secret" {
+	if !st.Enabled || st.Config["url"] != "https://example.com/hook" ||
+		st.Config["secret"] != MaskedCredential || !st.Configured["secret"] {
 		t.Fatalf("legacy webhook not migrated: %+v", st)
+	}
+	if internal := internalChannelConfig(svc, ChannelWebhook); internal["secret"] != "legacy-secret" {
+		t.Fatalf("legacy secret not retained in internal config: %+v", internal)
 	}
 }
 

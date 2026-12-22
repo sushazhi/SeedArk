@@ -154,20 +154,6 @@
     <a href="./index.html">Desktop</a>
   </footer>
 
-<script>
-  // 真机小屏直接看应用本体，手机壳只在宽屏演示时出现
-  if (window.matchMedia('(max-width: 700px)').matches && 'ontouchstart' in window) {
-    location.replace('./index.html')
-  } else {
-    var device = document.getElementById('device')
-    var fit = function () {
-      var s = Math.min(1, (innerHeight - 150) / device.offsetHeight, (innerWidth - 40) / device.offsetWidth)
-      device.style.transform = 'scale(' + s + ')'
-      device.style.marginBlock = -(device.offsetHeight * (1 - s) / 2) + 'px'
-    }
-    fit()
-    addEventListener('resize', fit)
-  }
-</script>
+<script src="./mobile-preview.js" defer></script>
 </body>
 </html>

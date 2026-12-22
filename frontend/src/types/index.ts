@@ -604,6 +604,7 @@ export interface NotificationChannelStatus {
   type: string
   enabled: boolean
   config: Record<string, string>
+  configured?: Record<string, boolean>
   categories?: string[]
   minLevel?: string
   lastDeliveredAt: number

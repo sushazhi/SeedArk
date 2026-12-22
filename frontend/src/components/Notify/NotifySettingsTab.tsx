@@ -19,7 +19,7 @@ import {
   type BrowserNotifyMinLevel,
 } from '@/utils/notifyText'
 import type { BotQRAuthStatus, ClawBotStatus, NotificationSettings } from '@/types'
-import { CHANNEL_META, NOTIFY_CATEGORIES, NOTIFY_MIN_LEVELS } from './channelMeta'
+import { CHANNEL_META, MASKED_CREDENTIAL, NOTIFY_CATEGORIES, NOTIFY_MIN_LEVELS } from './channelMeta'
 
 interface ChannelDraft {
   type: string
@@ -349,10 +349,18 @@ export function NotifySettingsTab() {
     try {
       const channels = CHANNEL_META.map((meta) => {
         const draft = drafts[meta.type]
+        const config = { ...(draft?.config ?? {}) }
+        for (const field of meta.fields) {
+          // 敏感字段未改动时回显的是掩码：不提交该字段，由后端沿用旧值，
+          // 避免把掩码写回成真实凭据（缺陷 #19/#20）。
+          if (field.secret && config[field.key] === MASKED_CREDENTIAL) {
+            delete config[field.key]
+          }
+        }
         return {
           type: meta.type,
           enabled: Boolean(draft?.enabled),
-          config: draft?.config ?? {},
+          config,
           categories: draft?.categories ?? [],
           minLevel: draft?.minLevel ?? '',
         }

@@ -16,7 +16,10 @@ const (
 )
 
 // preserveManagedChannelConfig 保留由扫码登录等流程托管、前端表单不直接回传的凭据字段：
-// 微信 ClawBot 的 botToken / accountId，以及扫码绑定的 QQ 机器人、飞书应用凭据。
+// 微信 ClawBot 的 botToken / accountId，以及扫码绑定的 QQ 机器人、飞书、钉钉应用凭据。
+// 对其余渠道的敏感字段（通用 Webhook secret、Telegram/Slack/Discord botToken、
+// VoceChat apiKey、企业微信 appSecret），未提供、空值或回显掩码提交时同样沿用旧值，
+// 避免编辑快照省略表单把旧密钥清空。
 func (s *Service) preserveManagedChannelConfig(raw Channel) Channel {
 	typ := strings.ToLower(strings.TrimSpace(raw.Type))
 	var keys []string
@@ -24,33 +27,38 @@ func (s *Service) preserveManagedChannelConfig(raw Channel) Channel {
 	case ChannelWeChatClawBot:
 		keys = []string{"botToken", "accountId"}
 	case ChannelQQBot:
-		if !s.qqBotManaged() {
-			return raw
+		if s.qqBotManaged() {
+			keys = []string{"appId", "appSecret"}
 		}
-		keys = []string{"appId", "appSecret"}
 	case ChannelFeishu:
-		if !s.feishuManaged() {
-			return raw
+		if s.feishuManaged() {
+			keys = []string{"appId", "appSecret"}
 		}
-		keys = []string{"appId", "appSecret"}
 	case ChannelDingTalk:
-		if !s.dingtalkManaged() {
-			return raw
+		if s.dingtalkManaged() {
+			keys = []string{"clientId", "clientSecret"}
 		}
-		keys = []string{"clientId", "clientSecret"}
-	default:
-		return raw
 	}
 	s.mu.Lock()
 	prev := s.channels[typ]
 	s.mu.Unlock()
-	if len(prev.Config) == 0 {
-		return raw
-	}
 	merged := cloneStringMap(raw.Config)
 	for _, key := range keys {
 		if strings.TrimSpace(merged[key]) == "" && prev.Config[key] != "" {
 			merged[key] = prev.Config[key]
+		}
+	}
+	// 敏感凭据字段：未提供、空值或回显掩码均沿用旧值；旧值不存在则丢弃该键，
+	// 防止前端把掩码当作真实凭据写回。
+	for key := range preserveConfigKeys {
+		val := strings.TrimSpace(merged[key])
+		if val != "" && val != MaskedCredential {
+			continue
+		}
+		if prev.Config[key] != "" {
+			merged[key] = prev.Config[key]
+		} else {
+			delete(merged, key)
 		}
 	}
 	raw.Config = merged

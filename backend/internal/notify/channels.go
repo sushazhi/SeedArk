@@ -77,6 +77,31 @@ var channelFields = map[string][]string{
 	ChannelWebhook:       {"url", "secret"},
 }
 
+// MaskedCredential 设置接口回显敏感凭据时使用的固定掩码；保存时若收到该掩码视为
+// 「沿用旧值」，不得把掩码写回成真实凭据。
+const MaskedCredential = "********"
+
+// sensitiveConfigKeys 各渠道中的凭据类字段：GET 回显时掩码并标示是否已配置。
+var sensitiveConfigKeys = map[string]bool{
+	"botToken":     true,
+	"appSecret":    true,
+	"secret":       true,
+	"apiKey":       true,
+	"clientSecret": true,
+	"contextToken": true,
+}
+
+// preserveConfigKeys 保存时缺省、空值或掩码提交沿用旧值的敏感字段。
+// contextToken 不纳入：它配合轮询记录的最近互动用户解析目标，省略时沿用旧值
+// 会抑制轮询回退（见 TestWeChatClawBotSender），保留原有清空语义。
+var preserveConfigKeys = map[string]bool{
+	"botToken":     true,
+	"appSecret":    true,
+	"secret":       true,
+	"apiKey":       true,
+	"clientSecret": true,
+}
+
 // Channel 一个外部推送渠道的配置（按类型唯一，持久化到 notifications.json）。
 // Categories 为空表示接收全部通知分类；MinLevel 为空或 info 表示不限制级别。
 type Channel struct {
@@ -89,13 +114,15 @@ type Channel struct {
 
 // ChannelStatus 设置接口返回的渠道配置与最近投递状态。
 type ChannelStatus struct {
-	Type            string            `json:"type"`
-	Enabled         bool              `json:"enabled"`
-	Config          map[string]string `json:"config"`
-	Categories      []string          `json:"categories,omitempty"`
-	MinLevel        string            `json:"minLevel,omitempty"`
-	LastDeliveredAt int64             `json:"lastDeliveredAt"`
-	LastError       string            `json:"lastError"`
+	Type    string            `json:"type"`
+	Enabled bool              `json:"enabled"`
+	Config  map[string]string `json:"config"`
+	// Configured 标示敏感凭据字段是否已配置（Config 中对应值为掩码，不回显明文）。
+	Configured      map[string]bool `json:"configured,omitempty"`
+	Categories      []string        `json:"categories,omitempty"`
+	MinLevel        string          `json:"minLevel,omitempty"`
+	LastDeliveredAt int64           `json:"lastDeliveredAt"`
+	LastError       string          `json:"lastError"`
 }
 
 // notifyCategoryOrder 是后端允许订阅的通知分类（与前端筛选项保持一致）。
@@ -262,10 +289,20 @@ func (s *Service) Channels() Settings {
 		ch := s.channels[typ]
 		st := s.states[typ]
 		cfg := cloneStringMap(ch.Config)
+		configured := make(map[string]bool)
+		for key := range sensitiveConfigKeys {
+			if val, ok := cfg[key]; ok && strings.TrimSpace(val) != "" {
+				configured[key] = true
+				cfg[key] = MaskedCredential
+			} else {
+				delete(cfg, key)
+			}
+		}
 		res.Channels = append(res.Channels, ChannelStatus{
 			Type:            typ,
 			Enabled:         ch.Enabled,
 			Config:          cfg,
+			Configured:      configured,
 			Categories:      ch.Categories,
 			MinLevel:        ch.MinLevel,
 			LastDeliveredAt: st.lastDeliveredAt,

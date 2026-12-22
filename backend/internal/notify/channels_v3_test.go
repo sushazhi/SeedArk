@@ -27,7 +27,8 @@ func TestClawBotAndQQValidation(t *testing.T) {
 		t.Fatalf("valid wechatclawbot should pass: %v", err)
 	}
 	st := channelStatusOf(svc.Channels(), ChannelWeChatClawBot)
-	if st.Config["baseUrl"] != "https://ilinkai.weixin.qq.com" || st.Config["botToken"] != "tok" {
+	if st.Config["baseUrl"] != "https://ilinkai.weixin.qq.com" ||
+		st.Config["botToken"] != MaskedCredential || !st.Configured["botToken"] {
 		t.Fatalf("unexpected wechatclawbot config: %+v", st)
 	}
 
@@ -69,8 +70,12 @@ func TestClawBotSavePreservesManagedCredentials(t *testing.T) {
 		t.Fatalf("save should preserve managed credentials: %v", err)
 	}
 	st := channelStatusOf(svc.Channels(), ChannelWeChatClawBot)
-	if st.Config["botToken"] != "claw-token" || st.Config["accountId"] != "claw-account" || st.Config["toUser"] != "wx_explicit" {
+	if st.Config["botToken"] != MaskedCredential || !st.Configured["botToken"] ||
+		st.Config["accountId"] != "claw-account" || st.Config["toUser"] != "wx_explicit" {
 		t.Fatalf("managed credentials were not preserved: %+v", st.Config)
+	}
+	if internal := internalChannelConfig(svc, ChannelWeChatClawBot); internal["botToken"] != "claw-token" {
+		t.Fatalf("managed botToken was not retained in internal config: %+v", internal)
 	}
 }
 
@@ -276,16 +281,20 @@ func TestClawBotQRLoginAndLogout(t *testing.T) {
 	if st.QRCode != "" || st.QRCodeURL != "" {
 		t.Fatalf("qrcode should clear after login: %+v", st)
 	}
-	cfg := channelStatusOf(svc.Channels(), ChannelWeChatClawBot).Config
-	if cfg["botToken"] != "qr-token" || cfg["accountId"] != "qr-account" || cfg["baseUrl"] != srv.URL {
-		t.Fatalf("login credentials not saved: %+v", cfg)
+	cfg := channelStatusOf(svc.Channels(), ChannelWeChatClawBot)
+	if cfg.Config["botToken"] != MaskedCredential || !cfg.Configured["botToken"] ||
+		cfg.Config["accountId"] != "qr-account" || cfg.Config["baseUrl"] != srv.URL {
+		t.Fatalf("login credentials not saved: %+v", cfg.Config)
+	}
+	if internal := internalChannelConfig(svc, ChannelWeChatClawBot); internal["botToken"] != "qr-token" {
+		t.Fatalf("login botToken not retained in internal config: %+v", internal)
 	}
 	// 重新加载确认登录状态持久化
 	reloaded, err := New(dir)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	rCfg := channelStatusOf(reloaded.Channels(), ChannelWeChatClawBot).Config
+	rCfg := internalChannelConfig(reloaded, ChannelWeChatClawBot)
 	if rCfg["botToken"] != "qr-token" || rCfg["accountId"] != "qr-account" {
 		t.Fatalf("credentials not persisted across restart: %+v", rCfg)
 	}
@@ -294,9 +303,9 @@ func TestClawBotQRLoginAndLogout(t *testing.T) {
 	if loggedOut.Connected {
 		t.Fatalf("logout should clear connection: %+v", loggedOut)
 	}
-	cfg = channelStatusOf(svc.Channels(), ChannelWeChatClawBot).Config
-	if cfg["botToken"] != "" || cfg["accountId"] != "" {
-		t.Fatalf("logout should clear credentials: %+v", cfg)
+	loggedOutStatus := channelStatusOf(svc.Channels(), ChannelWeChatClawBot)
+	if loggedOutStatus.Config["botToken"] != "" || loggedOutStatus.Config["accountId"] != "" {
+		t.Fatalf("logout should clear credentials: %+v", loggedOutStatus.Config)
 	}
 }
 

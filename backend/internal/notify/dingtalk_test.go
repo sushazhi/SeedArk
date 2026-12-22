@@ -99,8 +99,13 @@ func TestDingTalkQRCodeBindFlow(t *testing.T) {
 		t.Fatalf("save with preserved dingtalk credentials: %v", err)
 	}
 	saved := channelStatusOf(reloaded.Channels(), ChannelDingTalk)
-	if saved.Config["clientId"] != "ding-client-1" || saved.Config["clientSecret"] != "ding-secret-1" || saved.Config["userId"] != "staff-1" {
+	if saved.Config["clientId"] != "ding-client-1" ||
+		saved.Config["clientSecret"] != MaskedCredential || !saved.Configured["clientSecret"] ||
+		saved.Config["userId"] != "staff-1" {
 		t.Fatalf("managed dingtalk credentials were not preserved: %+v", saved.Config)
+	}
+	if internal := internalChannelConfig(reloaded, ChannelDingTalk); internal["clientSecret"] != "ding-secret-1" {
+		t.Fatalf("managed dingtalk clientSecret was not retained in internal config: %+v", internal)
 	}
 
 	out := reloaded.DingTalkAuthLogout()

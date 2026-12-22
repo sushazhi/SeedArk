@@ -134,8 +134,12 @@ func TestQQBotQRCodeBindFlow(t *testing.T) {
 		t.Fatalf("save with preserved credentials: %v", err)
 	}
 	saved := channelStatusOf(reloaded.Channels(), ChannelQQBot)
-	if saved.Config["appId"] != "102456789" || saved.Config["appSecret"] != "qq-secret-xyz" {
+	if saved.Config["appId"] != "102456789" ||
+		saved.Config["appSecret"] != MaskedCredential || !saved.Configured["appSecret"] {
 		t.Fatalf("managed qq credentials were not preserved: %+v", saved.Config)
+	}
+	if internal := internalChannelConfig(reloaded, ChannelQQBot); internal["appSecret"] != "qq-secret-xyz" {
+		t.Fatalf("managed qq appSecret was not retained in internal config: %+v", internal)
 	}
 
 	out := reloaded.QQBotLogout()
@@ -264,8 +268,12 @@ func TestFeishuQRCodeCreateFlow(t *testing.T) {
 		t.Fatalf("save with preserved feishu credentials: %v", err)
 	}
 	saved := channelStatusOf(reloaded.Channels(), ChannelFeishu)
-	if saved.Config["appId"] != "cli_app_1" || saved.Config["appSecret"] != "fs-secret-1" {
+	if saved.Config["appId"] != "cli_app_1" ||
+		saved.Config["appSecret"] != MaskedCredential || !saved.Configured["appSecret"] {
 		t.Fatalf("managed feishu credentials were not preserved: %+v", saved.Config)
+	}
+	if internal := internalChannelConfig(reloaded, ChannelFeishu); internal["appSecret"] != "fs-secret-1" {
+		t.Fatalf("managed feishu appSecret was not retained in internal config: %+v", internal)
 	}
 
 	out := reloaded.FeishuAuthLogout()
