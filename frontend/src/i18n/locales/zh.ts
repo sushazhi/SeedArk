@@ -338,6 +338,8 @@ export default {
     quickSettings: '打开快速设置：主题与语言',
     addTask: '添加任务',
     moreActions: '更多操作：创建种子、打开目录',
+    speedLimit: '限速',
+    altSpeedOn: '启用备用限速',
     selectAllFiltered: '全选当前结果（{{n}} 项）',
     deselectAllFiltered: '取消选中当前结果（{{n}} 项）',
     searchSyntax: '支持：空格分词（每词都要命中）· "完整短语" · -排除词 · /正则/',

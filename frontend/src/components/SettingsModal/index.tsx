@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
+  Bot,
   Bug,
   ExternalLink,
   FolderOpen,
@@ -9,7 +10,6 @@ import {
   Plus,
   Server,
   SlidersHorizontal,
-  Workflow,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { client, request } from '@/api/client'
@@ -1454,7 +1454,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
     {
       id: 'automation',
       label: t('session.automation'),
-      icon: <Workflow />,
+      icon: <Bot />,
       node: chrome('automation', t('session.automation'),
         <div className="space-y-2">
           <Button size="sm" variant="outline" className="w-full h-8 text-footnote" onClick={() => setOpenMove(true)}>
@@ -1473,7 +1473,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
           <Button size="sm" variant="outline" className="w-full h-8 text-footnote" onClick={() => setOpenMcp(true)}>
             {t('session.mcp.title')}
           </Button>
-        </div>, <Workflow />),
+        </div>, <Bot />),
     },
     {
       id: 'about',

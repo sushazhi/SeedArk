@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
+  Bot,
   Check,
+  Eraser,
   FilePlus2,
   FolderCog,
   FolderInput,
@@ -17,6 +19,7 @@ import {
   Regex,
   RotateCcw,
   Search,
+  Server,
   Settings,
   ShieldCheck,
   Sprout,
@@ -26,7 +29,8 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { torrentApi } from '@/api/torrent'
+import { sessionApi, torrentApi } from '@/api/torrent'
+import type { Session } from '@/types'
 import { useTorrentActions } from '@/hooks/useTorrentActions'
 import { useRevealPath } from '@/hooks/useRevealPath'
 import { useSemanticPath } from '@/hooks/useSemanticPath'
@@ -49,6 +53,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Switch } from '@/components/ui/switch'
 import { ListControls } from '@/components/ListHeader'
 import { DeferredDialog, LazyBatchLimitDialog, LazyBatchMoveDialog, LazyRemoveTorrentDialog } from '@/components/lazyDialogs'
 
@@ -59,6 +64,10 @@ interface Props {
   onOpenLabels: () => void
   onOpenPT: () => void
   onOpenNotify: () => void
+  onOpenClean: () => void
+  onOpenAutoMove: () => void
+  onOpenSeedPolicy: () => void
+  onOpenMcp: () => void
   filteredIds: number[]
   isMobile?: boolean
   onOpenDrawer?: () => void
@@ -95,6 +104,149 @@ function ToolBtn({ icon: Icon, title, onClick, danger, disabled, large }: {
   )
 }
 
+// 数字输入：本地草稿 + 失焦/回车提交，避免每敲一位就写一次会话
+function LimitInput({ value, disabled, onCommit, ariaLabel }: {
+  value: number
+  disabled?: boolean
+  onCommit: (n: number) => void
+  ariaLabel: string
+}) {
+  const [draft, setDraft] = useState(String(value))
+  useEffect(() => {
+    setDraft(String(value))
+  }, [value])
+  const commit = () => {
+    const n = Math.max(0, Math.round(Number(draft) || 0))
+    if (n !== value) onCommit(n)
+    else setDraft(String(value))
+  }
+  return (
+    <Input
+      type="number"
+      min={0}
+      aria-label={ariaLabel}
+      value={draft}
+      disabled={disabled}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+      className="h-8 w-20 text-footnote tm-mono"
+    />
+  )
+}
+
+// 限速快捷弹层：全局限速 + 备用限速（与「设置 → 带宽」读写同一组会话字段）
+function SpeedLimitPopover() {
+  const { t } = useTranslation()
+  const session = useAppStore((s) => s.session)
+  const setSession = useAppStore((s) => s.setSession)
+  const [open, setOpen] = useState(false)
+
+  const patch = async (p: Record<string, unknown>) => {
+    try {
+      await sessionApi.update(p)
+      const cur = useAppStore.getState().session
+      if (cur) setSession({ ...cur, ...p } as Session)
+      toast.success(t('toast.updated'))
+    } catch {
+      // 拦截器已提示
+    }
+  }
+
+  const anyOn = !!session && (session.speedLimitDownOn || session.speedLimitUpOn || session.altSpeedEnabled)
+  const title = t('topbar.speedLimit')
+
+  const row = 'flex items-center justify-between gap-2'
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title={title}
+          aria-label={title}
+          disabled={!session}
+          className={cn(
+            'tm-press relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+            !session
+              ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+              : 'text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10',
+          )}
+        >
+          <Gauge className="w-5 h-5" strokeWidth={1.75} />
+          {anyOn && <span className="absolute right-1.5 top-1.5 w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden />}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="glass-panel-strong w-80 p-3" align="end">
+        {session && (
+          <div className="space-y-2 text-footnote">
+            <div className="text-caption1 font-medium text-gray-400">{t('session.bandwidth')}</div>
+            <div className={row}>
+              <span className="text-gray-600 dark:text-gray-300">{t('session.speedLimitDown')}</span>
+              <div className="flex items-center gap-1.5">
+                <LimitInput
+                  value={session.speedLimitDown}
+                  disabled={!session.speedLimitDownOn}
+                  ariaLabel={t('session.speedLimitDown')}
+                  onCommit={(n) => void patch({ speedLimitDown: n })}
+                />
+                <Switch
+                  aria-label={t('session.speedLimitDownOn')}
+                  checked={session.speedLimitDownOn}
+                  onCheckedChange={(v) => void patch({ speedLimitDownOn: v })}
+                />
+              </div>
+            </div>
+            <div className={row}>
+              <span className="text-gray-600 dark:text-gray-300">{t('session.speedLimitUp')}</span>
+              <div className="flex items-center gap-1.5">
+                <LimitInput
+                  value={session.speedLimitUp}
+                  disabled={!session.speedLimitUpOn}
+                  ariaLabel={t('session.speedLimitUp')}
+                  onCommit={(n) => void patch({ speedLimitUp: n })}
+                />
+                <Switch
+                  aria-label={t('session.speedLimitUpOn')}
+                  checked={session.speedLimitUpOn}
+                  onCheckedChange={(v) => void patch({ speedLimitUpOn: v })}
+                />
+              </div>
+            </div>
+            <div className="h-px bg-gray-200/70 dark:bg-white/10 !my-2.5" />
+            <div className={row}>
+              <span className="text-gray-600 dark:text-gray-300">{t('session.altSpeed')}</span>
+              <Switch
+                aria-label={t('topbar.altSpeedOn')}
+                checked={session.altSpeedEnabled}
+                onCheckedChange={(v) => void patch({ altSpeedEnabled: v })}
+              />
+            </div>
+            <div className={row}>
+              <span className="text-gray-600 dark:text-gray-300">{t('session.altSpeedDown')}</span>
+              <LimitInput
+                value={session.altSpeedDown}
+                disabled={!session.altSpeedEnabled}
+                ariaLabel={t('session.altSpeedDown')}
+                onCommit={(n) => void patch({ altSpeedDown: n })}
+              />
+            </div>
+            <div className={row}>
+              <span className="text-gray-600 dark:text-gray-300">{t('session.altSpeedUp')}</span>
+              <LimitInput
+                value={session.altSpeedUp}
+                disabled={!session.altSpeedEnabled}
+                ariaLabel={t('session.altSpeedUp')}
+                onCommit={(n) => void patch({ altSpeedUp: n })}
+              />
+            </div>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 // 预设主题（与 index.css 中 html[data-theme='x'] 一一对应，渐变色取各主题的 --brand-grad-from/to）
 const THEME_PRESETS: { id: string; from: string; to: string }[] = [
   { id: 'blue', from: '#007aff', to: '#268ff0' },
@@ -106,9 +258,12 @@ const THEME_PRESETS: { id: string; from: string; to: string }[] = [
 ]
 
 // 玻璃悬浮顶栏：单行 —— Logo + 搜索 + 批量操作（选中时出现在同行）+ 排序/视图/刷新 + 添加 + 头像
-export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreate, onOpenLabels, onOpenPT, onOpenNotify, filteredIds, isMobile, onOpenDrawer }) => {
+export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreate, onOpenLabels, onOpenPT, onOpenNotify, onOpenClean, onOpenAutoMove, onOpenSeedPolicy, onOpenMcp, filteredIds, isMobile, onOpenDrawer }) => {
   const { t } = useTranslation()
   const notifyUnread = useAppStore((s) => s.notifyUnread)
+  // 清理已完成种子的入口置灰条件，与移动端底部胶囊同口径
+  const hasCompleted = useAppStore((s) => s.torrents.some((x) => x.percentDone >= 1))
+  const openSpeedPolicy = useAppStore((s) => s.openSpeedPolicy)
   const search = useAppStore((s) => s.filters.search)
   const filters = useAppStore((s) => s.filters)
   const setFilters = useAppStore((s) => s.setFilters)
@@ -334,6 +489,51 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* 排序 / 视图 / 刷新（桌面端并入顶栏，移动端在 ListHeader） */}
           {!isMobile && <ListControls compact />}
+
+          {/* 限速：全局限速 + 备用限速快捷控制（桌面端） */}
+          {!isMobile && <SpeedLimitPopover />}
+
+          {/* 自动化：自动文件管理 / 做种策略 / 分组限速 / MCP 服务（桌面端） */}
+          {!isMobile && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="tm-press h-9 w-9 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  aria-label={t('session.automation')}
+                  title={t('session.automation')}
+                >
+                  <Bot className="w-5 h-5" strokeWidth={1.75} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="glass-panel-strong w-56" align="end">
+                <DropdownMenuItem className="text-footnote gap-2" onSelect={onOpenAutoMove}>
+                  <FolderInput className="w-4 h-4 text-primary" />
+                  {t('autoMove.title')}
+                </DropdownMenuItem>
+                <DropdownMenuItem className="text-footnote gap-2" onSelect={onOpenSeedPolicy}>
+                  <Sprout className="w-4 h-4 text-primary" />
+                  {t('seedPolicy.title')}
+                </DropdownMenuItem>
+                {/* 分组限速依赖 honorsSessionLimits 语义，与设置 → 自动化同一判定 */}
+                {session?.caps?.honorsSessionLimits !== false && (
+                  <DropdownMenuItem className="text-footnote gap-2" onSelect={() => openSpeedPolicy()}>
+                    <Gauge className="w-4 h-4 text-primary" />
+                    {t('speedPolicy.title')}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem className="text-footnote gap-2" onSelect={onOpenMcp}>
+                  <Server className="w-4 h-4 text-primary" />
+                  {t('session.mcp.title')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
+          {/* 清理已完成种子：移动端在底部胶囊，桌面端放右上角 */}
+          {!isMobile && (
+            <ToolBtn icon={Eraser} title={t('batchClean.title')} disabled={!hasCompleted} onClick={onOpenClean} />
+          )}
 
           {/* 保种台：桌面端留在顶栏，移动端移到底部胶囊。
               移动端顶栏右侧只剩一个窄条，还要容纳批量操作与头像；同一颗入口两处都在，

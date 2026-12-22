@@ -340,6 +340,8 @@ export default {
     quickSettings: 'Open quick settings: theme and language',
     addTask: 'Add Task',
     moreActions: 'More actions: create torrent, open folders',
+    speedLimit: 'Speed limit',
+    altSpeedOn: 'Enable alt speed',
     selectAllFiltered: 'Select all results ({{n}})',
     deselectAllFiltered: 'Deselect current results ({{n}})',
     searchSyntax: 'Supports: space-separated terms (all must match) · "exact phrase" · -exclude · /regex/',

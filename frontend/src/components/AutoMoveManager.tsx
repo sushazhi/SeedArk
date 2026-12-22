@@ -41,7 +41,8 @@ export function AutoMoveManager({ open, onClose }: { open: boolean; onClose: () 
 
   const load = useCallback(async () => {
     const res = await autoMoveApi.list()
-    setRules(res.rules)
+    // 后端无规则时 rules 字段为 null（Go 空切片），直接入 state 会在渲染 .length 时崩掉
+    setRules(res.rules ?? [])
   }, [])
 
   useEffect(() => {

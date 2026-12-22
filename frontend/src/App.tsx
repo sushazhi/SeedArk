@@ -42,12 +42,18 @@ import { changeLanguage } from '@/i18n'
 const loadSettingsModal = () => import('@/components/SettingsModal')
 const loadPTDialog = () => import('@/components/PT/PTDialog')
 const loadSpeedPolicy = () => import('@/components/SpeedPolicyManager')
+const loadAutoMove = () => import('@/components/AutoMoveManager')
+const loadSeedPolicy = () => import('@/components/SeedPolicyManager')
+const loadMcp = () => import('@/components/McpManager')
 const loadToolsDialogs = () => import('@/components/ToolsDialogs')
 const loadCreateTorrent = () => import('@/components/CreateTorrentDialog')
 const loadNotifyDialog = () => import('@/components/Notify/NotifyDialog')
 const LazySettingsModal = lazy(() => loadSettingsModal().then((m) => ({ default: m.SettingsModal })))
 const LazyPTDialog = lazy(() => loadPTDialog().then((m) => ({ default: m.PTDialog })))
 const LazySpeedPolicyManager = lazy(() => loadSpeedPolicy().then((m) => ({ default: m.SpeedPolicyManager })))
+const LazyAutoMoveManager = lazy(() => loadAutoMove().then((m) => ({ default: m.AutoMoveManager })))
+const LazySeedPolicyManager = lazy(() => loadSeedPolicy().then((m) => ({ default: m.SeedPolicyManager })))
+const LazyMcpManager = lazy(() => loadMcp().then((m) => ({ default: m.McpManager })))
 const LazyCreateTorrentDialog = lazy(() => loadCreateTorrent().then((m) => ({ default: m.CreateTorrentDialog })))
 const LazyNotifyDialog = lazy(() => loadNotifyDialog().then((m) => ({ default: m.NotifyDialog })))
 
@@ -126,6 +132,10 @@ export default function App() {
   const [ptOpen, setPtOpen] = useState(false)
   const [notifyOpen, setNotifyOpen] = useState(false)
   const [cleanOpen, setCleanOpen] = useState(false)
+  // 顶栏「自动化」菜单直开的三个管理器（与设置 → 自动化里的入口等价）
+  const [autoMoveOpen, setAutoMoveOpen] = useState(false)
+  const [seedPolicyOpen, setSeedPolicyOpen] = useState(false)
+  const [mcpOpen, setMcpOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const settingsMounted = useEverOpened(settingsOpen)
   const createMounted = useEverOpened(createOpen)
@@ -324,6 +334,9 @@ export default function App() {
         loadSettingsModal(),
         loadPTDialog(),
         loadSpeedPolicy(),
+        loadAutoMove(),
+        loadSeedPolicy(),
+        loadMcp(),
         loadToolsDialogs(),
         loadCreateTorrent(),
         loadNotifyDialog(),
@@ -461,6 +474,10 @@ export default function App() {
           onOpenCreate={() => setCreateOpen(true)}
           onOpenPT={() => setPtOpen(true)}
           onOpenNotify={() => setNotifyOpen(true)}
+          onOpenClean={() => setCleanOpen(true)}
+          onOpenAutoMove={() => setAutoMoveOpen(true)}
+          onOpenSeedPolicy={() => setSeedPolicyOpen(true)}
+          onOpenMcp={() => setMcpOpen(true)}
           onOpenLabels={() => {
             const first = torrents.find((t) => selectedIds.includes(t.id))
             setLabelMode('set')
@@ -540,6 +557,16 @@ export default function App() {
           <LazySpeedPolicyManager open={speedOpen} onClose={closeSpeedPolicy} preset={speedPreset} />
         </Suspense>
       )}
+      {/* 顶栏「自动化」菜单直开的管理器：首次打开才拉代码 */}
+      <DeferredDialog open={autoMoveOpen}>
+        <LazyAutoMoveManager open={autoMoveOpen} onClose={() => setAutoMoveOpen(false)} />
+      </DeferredDialog>
+      <DeferredDialog open={seedPolicyOpen}>
+        <LazySeedPolicyManager open={seedPolicyOpen} onClose={() => setSeedPolicyOpen(false)} />
+      </DeferredDialog>
+      <DeferredDialog open={mcpOpen}>
+        <LazyMcpManager open={mcpOpen} onClose={() => setMcpOpen(false)} />
+      </DeferredDialog>
       <PwaUpdatePrompt />
       <AuthTokenDialog />
       <ConfirmHost />
