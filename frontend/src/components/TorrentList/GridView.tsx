@@ -28,6 +28,23 @@ function Sep({ className }: { className?: string }) {
   return <span aria-hidden className={cn('text-gray-300 dark:text-gray-600 shrink-0', className)}>·</span>
 }
 
+// 种子名里的分隔符。浏览器的默认断行把 "Redemption.1994" 这类点分长串当作一个
+// 不可断单词，前面紧跟中文时会在中文处提前折行（第一行只剩几个字），第二行再
+// 被省略号截断；在这些分隔符后补 <wbr> 断点，让两行标题按文件名结构铺满。
+const NAME_BREAK_RE = /[.\-_+&@/\\·|]+/g
+
+function renderBreakableName(name: string) {
+  const nodes: React.ReactNode[] = []
+  let last = 0
+  for (const m of name.matchAll(NAME_BREAK_RE)) {
+    const end = m.index! + m[0].length
+    nodes.push(name.slice(last, end), <wbr key={end} />)
+    last = end
+  }
+  nodes.push(name.slice(last))
+  return nodes
+}
+
 // 图一风格卡片列表（桌面/移动共用）
 export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }: {
   torrents: Torrent[]
@@ -234,7 +251,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                   <div className="flex-1 min-w-0">
                     {/* 第一层：标题（移动端最多两行换行）+ 标签 + 选择 */}
                     <div className="flex items-center gap-2">
-                      <span className="text-body font-semibold md:font-medium min-w-0 break-words line-clamp-2 text-gray-800 dark:text-gray-100" title={torrent.name}>
+                      <span className="text-body font-semibold md:font-medium min-w-0 wrap-anywhere line-clamp-2 text-gray-800 dark:text-gray-100" title={torrent.name}>
                         {hasActiveError(torrent) && (
                         // 「!」此前只是个 span：触屏上没有 hover，读不到原因；读屏也看不见。
                         // 现在是个可点的小按钮，点开在卡片内就地展开原因（不跳详情、不自动消失）。
@@ -254,7 +271,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                           <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-red-500/15 text-red-500 text-caption1 font-semibold leading-none">!</span>
                         </button>
                       )}
-                        {torrent.name}
+                        {renderBreakableName(torrent.name)}
                       </span>
                       {labels.length > 0 && (
                         <span className="hidden md:flex items-center gap-1.5 shrink-0 ml-auto">

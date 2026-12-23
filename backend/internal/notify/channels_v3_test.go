@@ -180,7 +180,7 @@ func TestWeChatClawBotSender(t *testing.T) {
 		t.Fatalf("unexpected clawbot headers: path=%s type=%q auth=%q uin=%q", gotPath, gotAuthType, gotAuth, gotUIN)
 	}
 	msg, _ := sendBody["msg"].(map[string]any)
-	if msg["from_user_id"] != "acc-1" || msg["to_user_id"] != "wx_user@im.wechat" || msg["context_token"] != "ctx-explicit" {
+	if msg["from_user_id"] != "" || msg["to_user_id"] != "wx_user@im.wechat" || msg["context_token"] != "ctx-explicit" {
 		t.Fatalf("unexpected clawbot msg: %+v", msg)
 	}
 	if mt, _ := msg["message_type"].(float64); mt != 2 {

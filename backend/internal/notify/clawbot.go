@@ -616,13 +616,14 @@ func (s *Service) sendWeChatClawBot(ctx context.Context, cfg map[string]string, 
 		return errors.New("微信 ClawBot：请先让管理员在微信中向机器人发送一条消息，或在配置中填写接收用户 ID")
 	}
 	base := s.clawbotBaseURL(cfg["baseUrl"])
-	accountID := strings.TrimSpace(cfg["accountId"])
 	text := truncateUTF8(renderText(n), 3000)
 
 	var lastErr error
 	for _, candidate := range clawBotUserCandidates(target) {
 		msg := map[string]any{
-			"from_user_id":  accountID,
+			// iLink 协议要求出站消息的 from_user_id 必须为空，由服务端根据 token 填充；
+			// 填入 accountId 会被判为 invalid arguments。
+			"from_user_id":  "",
 			"to_user_id":    candidate,
 			"client_id":     "seedark-" + randomHex(16),
 			"message_type":  2,
@@ -659,6 +660,9 @@ func (s *Service) sendWeChatClawBot(ctx context.Context, cfg map[string]string, 
 	if lastErr == nil {
 		lastErr = errors.New("发送请求失败")
 	}
+	if strings.Contains(strings.ToLower(lastErr.Error()), "invalid arguments") && contextToken == "" {
+		return fmt.Errorf("微信 ClawBot 发送失败：%w（缺少会话令牌，请先在微信中向机器人发送一条消息后重试）", lastErr)
+	}
 	return fmt.Errorf("微信 ClawBot 发送失败：%w", lastErr)
 }
 
@@ -681,7 +685,12 @@ func (s *Service) resolveClawBotTarget(cfg map[string]string) (string, string) {
 		}
 	}
 	if contextToken == "" && target != "" {
-		contextToken = s.clawState.ContextTokens[target]
+		for _, candidate := range clawBotUserCandidates(target) {
+			if tok := s.clawState.ContextTokens[candidate]; tok != "" {
+				contextToken = tok
+				break
+			}
+		}
 	}
 	return target, contextToken
 }

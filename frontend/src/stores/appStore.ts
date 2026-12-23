@@ -175,7 +175,7 @@ export const useAppStore = create<AppState>()(
       pollInterval: '',
       torrentSites: {},
       semanticDirs: {},
-      fontSize: 16,
+      fontSize: 14,
       singleLine: true,
       showCheckboxes: true,
       sidebarMenuVisible: { status: true, labels: true, dirs: true, sites: true, error: true, servers: true },

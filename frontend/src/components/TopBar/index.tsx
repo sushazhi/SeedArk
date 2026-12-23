@@ -11,6 +11,7 @@ import {
   Gauge,
   Globe,
   Menu,
+  MoreHorizontal,
   Pause,
   Play,
   Plus,
@@ -47,6 +48,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -482,9 +484,8 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
         )}
 
         {/* 右侧操作按「列表控制 → 运行与工具 → 主操作 → 全局」从左到右排布：
-            排序/视图/刷新 | 限速/自动化 | 保种台/清理/创建种子 | 添加任务 | 通知/头像。
-            快捷图标上限 8 颗，全部平铺不加溢出菜单；后续新增入口超出上限时再引入 ⋯ 收纳。
-            宿主目录操作低频，收进头像菜单 */}
+            排序/视图/刷新 | 限速/自动化 | 保种台/清理/⋯ | 添加任务 | 通知/头像。
+            「创建种子」与宿主目录操作收进 ⋯ 溢出菜单，控制顶栏常驻图标数量 */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* 排序 / 视图 / 刷新（桌面端并入顶栏，移动端在 ListHeader） */}
           {!isMobile && <ListControls compact />}
@@ -541,8 +542,41 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
             <ToolBtn icon={Eraser} title={t('batchClean.title')} disabled={!hasCompleted} onClick={onOpenClean} />
           )}
 
-          {/* 创建种子：低频但有独立入口，紧邻「添加任务」归为新增类操作 */}
-          {!isMobile && <ToolBtn icon={FilePlus2} title={t('createTorrent.title')} onClick={onOpenCreate} />}
+          {/* 溢出菜单：创建种子 + 宿主目录快捷操作（仅宿主支持文件管理器时显示） */}
+          {!isMobile && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="tm-press h-9 w-9 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  aria-label={t('common.moreActions')}
+                  title={t('common.moreActions')}
+                >
+                  <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="glass-panel-strong w-56" align="end">
+                <DropdownMenuItem className="text-footnote gap-2" onSelect={onOpenCreate}>
+                  <FilePlus2 className="w-4 h-4 text-primary" />
+                  {t('createTorrent.title')}
+                </DropdownMenuItem>
+                {can('fs.revealPath') && (
+                  <>
+                    <DropdownMenuSeparator className="my-0.5" />
+                    <DropdownMenuItem className="text-footnote gap-2" onSelect={() => void openDownloadDir()}>
+                      <FolderOpen className="w-4 h-4 text-primary" />
+                      {t('action.openDownloadDir')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator className="my-0.5" />
+                    <DropdownMenuItem className="text-footnote gap-2" onSelect={() => void configDir()}>
+                      <FolderCog className="w-4 h-4 text-primary" />
+                      {t('action.configDir')}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
 
           {!isMobile && (
             <Button
@@ -646,26 +680,6 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
                 <Settings className="w-4 h-4 text-gray-500" />
                 {t('common.settings')}
               </button>
-              {/* 宿主快捷操作：仅宿主支持文件管理器时显示，从顶栏 ⋯ 移入头像菜单 */}
-              {can('fs.revealPath') && (
-                <>
-                  <div className="mx-1.5 my-1 h-px bg-gray-200/70 dark:bg-white/10" />
-                  <button
-                    onClick={() => { setAvatarOpen(false); void openDownloadDir() }}
-                    className="w-full flex items-center gap-2 px-3 py-3 rounded-lg text-body text-left hover:bg-white/60 dark:hover:bg-white/10"
-                  >
-                    <FolderOpen className="w-4 h-4 text-primary" />
-                    {t('action.openDownloadDir')}
-                  </button>
-                  <button
-                    onClick={() => { setAvatarOpen(false); void configDir() }}
-                    className="w-full flex items-center gap-2 px-3 py-3 rounded-lg text-body text-left hover:bg-white/60 dark:hover:bg-white/10"
-                  >
-                    <FolderCog className="w-4 h-4 text-primary" />
-                    {t('action.configDir')}
-                  </button>
-                </>
-              )}
             </PopoverContent>
           </Popover>
         </div>
