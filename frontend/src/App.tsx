@@ -468,7 +468,7 @@ export default function App() {
       {!isMobile && <DesktopSidebar displayWidth={displaySidebarWidth} maxWidth={maxSidebarWidth} />}
 
       {/* 顶部停靠栏 */}
-      <div ref={topDockRef} className="tm-dock-top flex flex-col gap-3">
+      <div ref={topDockRef} className="tm-dock-top flex flex-col gap-2 sm:gap-3">
         <TopBar
           isMobile={isMobile}
           onOpenDrawer={() => setDrawerOpen(true)}
@@ -490,7 +490,7 @@ export default function App() {
           filteredIds={filteredIds}
         />
         {/* 分类标题行仅移动端保留（桌面端排序/视图/刷新已并入顶栏） */}
-        {isMobile && <ListHeader count={filtered.length} isMobile onOpenCreate={() => setCreateOpen(true)} />}
+        {isMobile && <ListHeader count={filtered.length} isMobile />}
       </div>
 
       {/* 底部停靠栏 */}
@@ -498,14 +498,14 @@ export default function App() {
         <StatusBar isMobile={isMobile} />
       </div>
 
-      {/* 悬浮工具胶囊（移动端）：收起为一个 +，展开为高频操作 */}
+      {/* 悬浮工具胶囊（移动端）：收起为一个 +，展开为高频操作；低频入口在左侧抽屉 */}
       {isMobile && (
         <FloatingBar
           isMobile
           onOpenAdd={() => setAddOpen(true)}
+          onOpenCreate={() => setCreateOpen(true)}
           onOpenClean={() => setCleanOpen(true)}
           onOpenPT={() => setPtOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
           scrollHost={dropRef}
         />
       )}

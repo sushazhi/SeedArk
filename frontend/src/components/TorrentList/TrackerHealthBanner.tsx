@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Ban, ChevronDown, ChevronUp, RefreshCw, X } from 'lucide-react'
+import { Ban, ChevronDown, ChevronUp, MoreHorizontal, RefreshCw, X } from 'lucide-react'
 import { torrentApi } from '@/api/torrent'
 import { useAppStore } from '@/stores/appStore'
 import {
@@ -14,6 +14,13 @@ import type { TrackerHealth } from '@/utils/trackerHealth'
 import { toast } from '@/lib/toast'
 import { formatDuration } from '@/utils/format'
 import { cn } from '@/lib/utils'
+import { useResponsive } from '@/hooks/useResponsive'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 // 一次最多显示几条告警：超过就收起，避免一排横幅把列表顶到看不见
 const MAX_VISIBLE = 2
@@ -32,6 +39,7 @@ export function TrackerHealthBanner() {
   const torrents = useAppStore((s) => s.torrents)
   const setSelection = useAppStore((s) => s.setSelection)
   const { health, problems, affectedIds } = useTrackerHealth(torrents)
+  const { isMobile } = useResponsive()
   const [dismissed, setDismissed] = useState<DismissRecords>(() => loadDismissed())
   const [expanded, setExpanded] = useState(false)
   const [busyHost, setBusyHost] = useState<string | null>(null)
@@ -112,74 +120,148 @@ export function TrackerHealthBanner() {
 
   const shown = expanded ? visible : visible.slice(0, MAX_VISIBLE)
   const hiddenCount = visible.length - shown.length
+  // 全部清除只在不止一条告警、或确有折叠项时给出；与单条关闭语义明确分开
+  const canDismissAll = visible.length > 1 || hiddenCount > 0
 
   return (
-    <div className="shrink-0 flex flex-col gap-1 px-1 pb-1" role="region" aria-label={t('trackerHealth.region')}>
+    <div className="shrink-0 flex flex-col gap-1.5 px-1 py-1" role="region" aria-label={t('trackerHealth.region')}>
       {shown.map((h) => {
         const rejected = h.state === 'rejected'
         const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - h.since)
         const ids = idsFor(h)
+        const busy = busyHost === h.host
+        const stateText = rejected
+          ? t('trackerHealth.rejected', { result: h.result || t('trackerHealth.noDetail') })
+          : t(isMobile ? 'trackerHealth.unreachableShort' : 'trackerHealth.unreachable', {
+              elapsed: formatDuration(elapsed),
+            })
         return (
           <div
             key={h.host}
             className={cn(
-              'group flex items-center gap-2 h-8 px-2.5 rounded-full text-footnote',
-              'border backdrop-blur transition-colors',
+              'flex items-center gap-2.5 rounded-tile border px-3 py-2 transition-colors',
               rejected
-                ? 'border-orange-400/40 bg-orange-500/10 text-orange-700 dark:text-orange-300'
-                : 'border-red-400/40 bg-red-500/10 text-red-700 dark:text-red-300',
+                ? 'border-orange-400/50 bg-orange-500/10'
+                : 'border-red-400/50 bg-red-500/10',
             )}
           >
             <span
-              className={cn(
-                'w-1.5 h-1.5 rounded-full shrink-0',
-                rejected ? 'bg-orange-500' : 'bg-red-500',
-              )}
+              className={cn('w-1.5 h-1.5 rounded-full shrink-0', rejected ? 'bg-orange-500' : 'bg-red-500')}
               aria-hidden
             />
-            <span className="font-medium shrink-0 max-w-[9rem] truncate" title={h.host}>
-              {h.label}
-            </span>
-            <span className="min-w-0 truncate text-gray-600 dark:text-gray-300">
-              {rejected
-                ? t('trackerHealth.rejected', { result: h.result || t('trackerHealth.noDetail') })
-                : t('trackerHealth.unreachable', { elapsed: formatDuration(elapsed) })}
-            </span>
-            <span className="shrink-0 tm-mono text-caption1 opacity-80">
-              {t('trackerHealth.affected', { n: h.count })}
-            </span>
-            <div className="ml-auto flex items-center gap-0.5 shrink-0">
+
+            {/* 主文案：站点 + 故障状态；次文案：影响 N 个种子（数字等宽） */}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-1.5 min-w-0">
+                <span
+                  className={cn(
+                    'font-medium shrink-0 truncate max-w-full sm:max-w-[10rem]',
+                    rejected ? 'text-orange-700 dark:text-orange-200' : 'text-red-700 dark:text-red-200',
+                  )}
+                  title={h.host}
+                >
+                  {h.label}
+                </span>
+                <span className="tm-mono min-w-0 break-words text-gray-600 dark:text-gray-300 sm:truncate">
+                  {stateText}
+                </span>
+              </div>
+              <div className="text-caption1 tm-mono text-gray-600 dark:text-gray-300">
+                {t('trackerHealth.affected', { n: h.count })}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {/* 主操作：重新宣告（所有宽度常驻；逐条串行，成败 toast 语义不变） */}
               <button
                 type="button"
                 onClick={() => void reannounce(h)}
-                disabled={busyHost === h.host || ids.length === 0}
+                disabled={busy || ids.length === 0}
                 title={t('trackerHealth.reannounce')}
                 aria-label={t('trackerHealth.reannounce')}
-                className="tm-press inline-flex items-center gap-1 h-6 px-2 rounded-full hover:bg-white/60 dark:hover:bg-white/10 disabled:opacity-50"
+                className={cn(
+                  'tm-press inline-flex items-center gap-1.5 rounded-full px-2.5 text-footnote font-medium transition-colors',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-50',
+                  isMobile ? 'min-h-11' : 'min-h-8',
+                  rejected
+                    ? 'text-orange-700 dark:text-orange-200 hover:bg-orange-500/15'
+                    : 'text-red-700 dark:text-red-200 hover:bg-red-500/15',
+                )}
               >
-                <RefreshCw className={cn('w-3 h-3', busyHost === h.host && 'animate-spin')} />
-                <span className="hidden sm:inline">{t('trackerHealth.reannounce')}</span>
+                <RefreshCw className={cn('w-3.5 h-3.5', busy && 'animate-spin')} />
+                <span className="whitespace-nowrap">{t('trackerHealth.reannounce')}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setSelection(ids)}
-                disabled={ids.length === 0}
-                title={t('trackerHealth.select')}
-                aria-label={t('trackerHealth.select')}
-                className="tm-press inline-flex items-center gap-1 h-6 px-2 rounded-full hover:bg-white/60 dark:hover:bg-white/10 disabled:opacity-50"
-              >
-                <Ban className="w-3 h-3" />
-                <span className="hidden sm:inline">{t('trackerHealth.select')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => dismiss(h)}
-                title={t('trackerHealth.dismiss')}
-                aria-label={t('trackerHealth.dismiss')}
-                className="tm-press inline-flex items-center justify-center w-6 h-6 rounded-full hover:bg-white/60 dark:hover:bg-white/10"
-              >
-                <X className="w-3 h-3" />
-              </button>
+
+              {/* 桌面端次操作内联：选中受影响种子、关闭本次提醒 */}
+              {!isMobile && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSelection(ids)}
+                    disabled={ids.length === 0}
+                    title={t('trackerHealth.select')}
+                    aria-label={t('trackerHealth.select')}
+                    className={cn(
+                      'tm-press inline-flex items-center gap-1.5 rounded-full px-2.5 min-h-8 text-footnote transition-colors',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-50',
+                      'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/10',
+                    )}
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    <span className="whitespace-nowrap">{t('trackerHealth.select')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => dismiss(h)}
+                    title={t('trackerHealth.dismiss')}
+                    aria-label={t('trackerHealth.dismiss')}
+                    className={cn(
+                      'tm-press inline-flex items-center justify-center rounded-full min-h-8 w-8 transition-colors',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+                      'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/10',
+                    )}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+
+              {/* 窄屏次操作收进「更多操作」菜单，保证 44pt 触控 */}
+              {isMobile && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      title={t('common.moreActions')}
+                      aria-label={t('common.moreActions')}
+                      className={cn(
+                        'tm-press inline-flex items-center justify-center rounded-full h-11 w-11 transition-colors',
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+                        'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/10',
+                      )}
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="glass-panel-strong w-44" align="end">
+                    <DropdownMenuItem
+                      className="text-footnote gap-2 min-h-11"
+                      disabled={ids.length === 0}
+                      onSelect={() => setSelection(ids)}
+                    >
+                      <Ban className="w-4 h-4 text-primary" />
+                      {t('trackerHealth.select')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="text-footnote gap-2 min-h-11"
+                      onSelect={() => dismiss(h)}
+                    >
+                      <X className="w-4 h-4 text-primary" />
+                      {t('trackerHealth.dismiss')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
           </div>
         )
@@ -190,9 +272,9 @@ export function TrackerHealthBanner() {
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 h-6 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-white/10"
+            className="inline-flex items-center gap-1 min-h-8 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 transition-colors hover:bg-white/60 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
-            {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             {expanded
               ? t('trackerHealth.collapse')
               : t('trackerHealth.more', { n: hiddenCount })}
@@ -200,16 +282,18 @@ export function TrackerHealthBanner() {
         )}
         {/* 一条条点 × 太琐碎：一次清空当前全部告警（含折叠起来的），
             仍按「这一次故障」记账，站点下次再挂还会重新提醒 */}
-        <button
-          type="button"
-          onClick={dismissAll}
-          title={t('trackerHealth.dismissAllHint')}
-          aria-label={t('trackerHealth.dismissAllHint')}
-          className="tm-press ml-auto inline-flex items-center gap-1 h-6 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-white/10"
-        >
-          <X className="w-3 h-3" />
-          {t('trackerHealth.dismissAll')}
-        </button>
+        {canDismissAll && (
+          <button
+            type="button"
+            onClick={dismissAll}
+            title={t('trackerHealth.dismissAllHint')}
+            aria-label={t('trackerHealth.dismissAllHint')}
+            className="tm-press ml-auto inline-flex items-center gap-1 min-h-8 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 transition-colors hover:bg-white/60 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+          >
+            <X className="w-3.5 h-3.5" />
+            {t('trackerHealth.dismissAll')}
+          </button>
+        )}
       </div>
     </div>
   )

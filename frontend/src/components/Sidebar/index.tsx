@@ -31,6 +31,7 @@ import { useNavRail } from '@/hooks/useNavRail'
 import { useDiskSpaces } from '@/hooks/useDiskSpaces'
 import { useFloatingMenuPosition, useDismissOnOutside } from '@/hooks/useFloatingMenuPosition'
 import { useSemanticPath } from '@/hooks/useSemanticPath'
+import { useRevealPath } from '@/hooks/useRevealPath'
 import { usePlatform } from '@/platform'
 import { FloatingContextMenu } from '@/components/TorrentMenu'
 import type { MenuItem } from '@/components/TorrentMenu'
@@ -351,7 +352,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
       />
 
       <div className="tm-dock glass-panel rounded-dock flex-1 min-h-0 flex flex-col overflow-hidden">
-        <div className="tm-scroll tm-scroll--side flex-1 min-h-0 overflow-x-hidden px-3 flex flex-col gap-4">
+        <div className="tm-scroll tm-scroll--side flex-1 min-h-0 overflow-x-hidden px-3 flex flex-col gap-3">
           {/* LiveStats：大字号实时速度 */}
           <div className="shrink-0 grid grid-cols-2 gap-2">
             <div className="glass-subcard rounded-tile px-3 py-2.5 text-center">
@@ -411,7 +412,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                       }
                       data-nav-active={isActive ? 'true' : undefined}
                       className={cn(
-                        'relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-tile text-body transition-colors tm-nav-item',
+                        'relative w-full flex items-center gap-2.5 px-2.5 py-1.5 min-h-8 rounded-tile text-body transition-colors tm-nav-item',
                         isActive
                           ? 'text-primary font-medium'
                           : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8 hover:text-gray-800 dark:hover:text-gray-100',
@@ -477,7 +478,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                           dblSelect(torrents.filter((t) => t.downloadDir === dir).map((t) => t.id))
                         }
                         className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                          'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                           isActive
                             ? 'tm-nav-active text-primary font-medium'
                             : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -486,10 +487,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                       >
                         <FolderOpen className="w-3.5 h-3.5 shrink-0 opacity-70" />
                         <span className="truncate flex-1 text-left">{sem(dir)}</span>
-                        {groupShowSize && size > 0 && (
-                          <span className="text-caption2 tm-mono text-gray-400">{formatBytes(size)}</span>
-                        )}
-                        <span className="text-caption2 tm-mono text-gray-400">{count}</span>
+                        <RowMeta size={size} count={count} showSize={groupShowSize} />
                       </button>
                     )
                   })}
@@ -514,7 +512,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                     onClick={() => setFilters({ labels: [] })}
                     onDoubleClick={() => dblSelect(torrents.map((t) => t.id))}
                     className={cn(
-                      'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body font-medium transition-all tm-nav-item',
+                      'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-all tm-nav-item',
                       filters.labels.length === 0 ? 'scale-105' : 'opacity-90 hover:opacity-100',
                     )}
                     data-active={filters.labels.length === 0 || undefined}
@@ -522,10 +520,13 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                   >
                     {filters.labels.length === 0 && <Check className="w-3 h-3 shrink-0" strokeWidth={2.6} />}
                     {t('nav.all')}
-                    {groupShowSize && labelExtra.totalSize > 0 && (
-                      <span className="tm-mono text-caption2 opacity-70">{formatBytes(labelExtra.totalSize)}</span>
-                    )}
-                    <span className="tm-mono text-caption2 opacity-70">{torrents.length}</span>
+                    {(groupShowSize && labelExtra.totalSize > 0) || torrents.length > 0 ? (
+                      <span className="flex items-center gap-1 shrink-0 text-caption2 opacity-60">
+                        {groupShowSize && labelExtra.totalSize > 0 && <span className="tm-mono">{formatBytes(labelExtra.totalSize)}</span>}
+                        {groupShowSize && labelExtra.totalSize > 0 && torrents.length > 0 && <span aria-hidden>·</span>}
+                        {torrents.length > 0 && <span className="tm-mono">{torrents.length}</span>}
+                      </span>
+                    ) : null}
                   </button>
                   {labelExtra.none > 0 && (
                     <button
@@ -540,7 +541,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                         dblSelect(torrents.filter((t) => !t.labels || t.labels.length === 0).map((t) => t.id))
                       }
                       className={cn(
-                        'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body font-medium transition-all tm-nav-item',
+                        'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-all tm-nav-item',
                         noLabelActive ? 'scale-105' : 'opacity-90 hover:opacity-100',
                       )}
                       data-active={noLabelActive || undefined}
@@ -548,10 +549,13 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                     >
                       {noLabelActive && <Check className="w-3 h-3 shrink-0" strokeWidth={2.6} />}
                       {t('nav.noLabel')}
-                      {groupShowSize && labelExtra.noneSize > 0 && (
-                        <span className="tm-mono text-caption2 opacity-70">{formatBytes(labelExtra.noneSize)}</span>
-                      )}
-                      <span className="tm-mono text-caption2 opacity-70">{labelExtra.none}</span>
+                      {(groupShowSize && labelExtra.noneSize > 0) || labelExtra.none > 0 ? (
+                        <span className="flex items-center gap-1 shrink-0 text-caption2 opacity-60">
+                          {groupShowSize && labelExtra.noneSize > 0 && <span className="tm-mono">{formatBytes(labelExtra.noneSize)}</span>}
+                          {groupShowSize && labelExtra.noneSize > 0 && labelExtra.none > 0 && <span aria-hidden>·</span>}
+                          {labelExtra.none > 0 && <span className="tm-mono">{labelExtra.none}</span>}
+                        </span>
+                      ) : null}
                     </button>
                   )}
                   {labelCounts.map(([label, count, size]) => {
@@ -572,7 +576,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                           setGroupCtx({ x: e.clientX, y: e.clientY, kind: 'label', value: label })
                         }}
                         className={cn(
-                          'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body font-medium transition-all tm-nav-item',
+                          'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-all tm-nav-item',
                           isActive ? 'scale-105' : 'opacity-90 hover:opacity-100',
                         )}
                         data-active={isActive || undefined}
@@ -624,7 +628,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                           dblSelect(torrents.filter((t) => hasActiveError(t) && t.errorString === err).map((t) => t.id))
                         }
                         className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                          'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                           isActive
                             ? 'tm-nav-active text-red-600 dark:text-red-400 font-medium'
                             : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -634,10 +638,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                       >
                         <ShieldAlert className="w-3.5 h-3.5 shrink-0 opacity-70 text-red-500" />
                         <span className="truncate flex-1 text-left">{translateError(err, t)}</span>
-                        {groupShowSize && size > 0 && (
-                          <span className="text-caption2 tm-mono text-gray-400">{formatBytes(size)}</span>
-                        )}
-                        <span className="text-caption2 tm-mono text-gray-400">{count}</span>
+                        <RowMeta size={size} count={count} showSize={groupShowSize} />
                       </button>
                     )
                   })}
@@ -662,7 +663,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                     onClick={() => setFilters({ servers: [] })}
                     onDoubleClick={() => dblSelect(torrents.map((t) => t.id))}
                     className={cn(
-                      'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                      'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                       filters.servers.length === 0
                         ? 'tm-nav-active text-primary font-medium'
                         : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -670,7 +671,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                   >
                     <Layers className="w-3.5 h-3.5 shrink-0 opacity-70" />
                     <span className="truncate flex-1 text-left">{t('nav.all')}</span>
-                    <span className="text-caption2 tm-mono text-gray-400">{torrents.length}</span>
+                    <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{torrents.length}</span>
                   </button>
                   {serverCounts.map(([name, count, size, kind]) => {
                     const isActive = filters.servers.includes(name)
@@ -688,7 +689,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                           dblSelect(torrents.filter((t) => t.serverName === name).map((t) => t.id))
                         }
                         className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                          'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                           isActive
                             ? 'tm-nav-active text-primary font-medium'
                             : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -698,10 +699,7 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
                         {/* TR / QB 徽标：同名下载器并列时靠它一眼分辨类型 */}
                         <KindBadge kind={kind} />
                         <span className="truncate flex-1 text-left">{name}</span>
-                        {groupShowSize && size > 0 && (
-                          <span className="text-caption2 tm-mono text-gray-400">{formatBytes(size)}</span>
-                        )}
-                        <span className="text-caption2 tm-mono text-gray-400">{count}</span>
+                        <RowMeta size={size} count={count} showSize={groupShowSize} />
                       </button>
                     )
                   })}
@@ -789,6 +787,20 @@ function CtxCheck({ label, checked, onClick }: { label: string; checked: boolean
   )
 }
 
+// 行内次要元信息：体积 · 计数，等宽数字；收进低对比度分组并加玻璃高光衬底，
+// 与名称拉开主次。体积/计数缺失时整组不渲染。
+function RowMeta({ size, count, showSize }: { size: number; count: number; showSize: boolean }) {
+  const hasSize = showSize && size > 0
+  if (!hasSize && count <= 0) return null
+  return (
+    <span className="flex items-center gap-1 shrink-0 text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">
+      {hasSize && <span>{formatBytes(size)}</span>}
+      {hasSize && count > 0 && <span aria-hidden>·</span>}
+      {count > 0 && <span>{count}</span>}
+    </span>
+  )
+}
+
 // ========== 分组标题 ==========
 function SectionHeader({
   icon,
@@ -809,11 +821,14 @@ function SectionHeader({
         <ChevronDown className={cn('w-3 h-3 text-gray-400 transition-transform duration-200', collapsed && '-rotate-90')} />
       )}
       <span className="text-primary">{icon}</span>
-      <span className="text-body font-semibold uppercase tracking-wider">{title}</span>
-      {typeof count === 'number' && <span className="text-caption2 tm-mono text-gray-400 ml-auto">{count}</span>}
+      <span className="text-footnote font-semibold">{title}</span>
+      {typeof count === 'number' && (
+        <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label ml-auto">{count}</span>
+      )}
     </>
   )
-  const cls = 'flex items-center gap-1.5 px-1 select-none text-gray-500 dark:text-gray-400'
+  // 命中区：移动 ≥44px，桌面 ≥32px；行内不折行，固定高标题由内容自然撑高
+  const cls = 'flex items-center gap-1.5 px-1 select-none text-gray-500 dark:text-gray-400 min-h-11 md:min-h-8'
 
   // 可折叠的标题是一个真按钮：div + onClick 拿不到键盘焦点，也读不出展开状态
   if (!onToggle) return <div className={cls}>{inner}</div>
@@ -913,7 +928,7 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
               onClick={() => onSelect('')}
               onDoubleClick={() => onDblSelect('')}
               className={cn(
-                'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                 currentSiteIds.length === 0
                   ? 'tm-nav-active text-primary font-medium'
                   : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -921,10 +936,7 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
             >
               <Globe className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate flex-1 text-left">{t('site.all')}</span>
-              {groupShowSize && totalSiteSize > 0 && (
-                <span className="text-caption2 tm-mono text-gray-400">{formatBytes(totalSiteSize)}</span>
-              )}
-              <span className="text-caption2 tm-mono text-gray-400">{totalSiteCount}</span>
+              <RowMeta size={totalSiteSize} count={totalSiteCount} showSize={groupShowSize} />
             </button>
 
             {filtered.map((site) => {
@@ -950,7 +962,7 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
                   // 显示名可能与原始域名不同（站点别名表）：把原串放进 title，用户仍能核对
                   title={hasSiteAlias(site.name) ? `${label} · ${site.name}` : site.name}
                   className={cn(
-                    'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                    'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                     isActive
                       ? 'tm-nav-active text-primary font-medium'
                       : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -967,10 +979,7 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
                       className={cn('w-1.5 h-1.5 rounded-full shrink-0', down ? 'bg-red-500' : 'bg-amber-500')}
                     />
                   )}
-                  {groupShowSize && size > 0 && (
-                    <span className="text-caption2 tm-mono text-gray-400">{formatBytes(size)}</span>
-                  )}
-                  <span className="text-caption2 tm-mono text-gray-400">{count}</span>
+                  <RowMeta size={size} count={count} showSize={groupShowSize} />
                 </button>
               )
             })}
@@ -981,7 +990,7 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
                 onClick={() => onSelect('__other__')}
                 onDoubleClick={() => onDblSelect('__other__')}
                 className={cn(
-                  'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                  'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                   currentSiteIds.includes('__other__')
                     ? 'tm-nav-active text-primary font-medium'
                     : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -989,10 +998,7 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
               >
                 <span className="w-2 h-2 rounded-full shrink-0 bg-gray-300" />
                 <span className="truncate flex-1 text-left">{t('site.other')}</span>
-                {groupShowSize && siteStats.otherSize > 0 && (
-                  <span className="text-caption2 tm-mono text-gray-400">{formatBytes(siteStats.otherSize)}</span>
-                )}
-                <span className="text-caption2 tm-mono text-gray-400">{siteStats.other}</span>
+                <RowMeta size={siteStats.otherSize} count={siteStats.other} showSize={groupShowSize} />
               </button>
             )}
 
@@ -1015,7 +1021,9 @@ interface MobileDrawerProps {
 
 export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, onOpenSettings }) => {
   const { t } = useTranslation()
-  const { id } = usePlatform()
+  const { id, can } = usePlatform()
+  const revealPath = useRevealPath()
+  const downloadDir = useAppStore((s) => s.session?.downloadDir)
   const sem = useSemanticPath()
   const filters = useAppStore((s) => s.filters)
   const setFilters = useAppStore((s) => s.setFilters)
@@ -1227,7 +1235,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
           </SheetTitle>
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto space-y-4 py-3">
+        <div className="flex-1 overflow-y-auto space-y-3 py-3">
           {/* LiveStats */}
           <div className="grid grid-cols-2 gap-2">
             <div className="glass-subcard rounded-tile px-3 py-2.5 text-center">
@@ -1275,7 +1283,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                       onClose()
                     }}
                     className={cn(
-                      'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-body transition-all tm-nav-item',
+                      'w-full flex items-center gap-2.5 px-2.5 py-1.5 min-h-8 rounded-xl text-body transition-all tm-nav-item',
                       isActive
                         ? 'tm-nav-active text-primary font-medium'
                         : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -1339,13 +1347,13 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                           onClose()
                         }}
                         className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                          'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                           isActive ? 'tm-nav-active text-primary font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                         )}
                       >
                         <FolderOpen className="w-3.5 h-3.5 shrink-0 opacity-70" />
                         <span className="truncate flex-1 text-left">{sem(dir)}</span>
-                        <span className="text-caption2 tm-mono text-gray-400">{count}</span>
+                        <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{count}</span>
                       </button>
                     )
                   })}
@@ -1385,7 +1393,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                           onClose()
                         }}
                         className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                          'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                           isActive ? 'tm-nav-active text-red-600 dark:text-red-400 font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                         )}
                         style={ERROR_TINT}
@@ -1393,7 +1401,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                       >
                         <AlertCircle className="w-3.5 h-3.5 shrink-0 opacity-70" />
                         <span className="truncate flex-1 text-left">{translateError(msg, t)}</span>
-                        <span className="text-caption2 tm-mono text-gray-400">{count}</span>
+                        <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{count}</span>
                       </button>
                     )
                   })}
@@ -1418,7 +1426,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                     {...longPressProps((x, y) => openGroupMenu({ x, y }, torrents.map((tr) => tr.id), null))}
                     onClick={() => { setFilters({ servers: [] }); onClose() }}
                     className={cn(
-                      'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                      'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                       filters.servers.length === 0
                         ? 'tm-nav-active text-primary font-medium'
                         : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -1426,7 +1434,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                   >
                     <Layers className="w-3.5 h-3.5 shrink-0 opacity-70" />
                     <span className="truncate flex-1 text-left">{t('nav.all')}</span>
-                    <span className="text-caption2 tm-mono text-gray-400">{torrents.length}</span>
+                    <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{torrents.length}</span>
                   </button>
                   {serverCounts.map(([name, count, kind]) => {
                     const isActive = filters.servers.includes(name)
@@ -1443,7 +1451,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                           onClose()
                         }}
                         className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                          'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                           isActive
                             ? 'tm-nav-active text-primary font-medium'
                             : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -1452,7 +1460,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                       >
                         <KindBadge kind={kind} />
                         <span className="truncate flex-1 text-left">{name}</span>
-                        <span className="text-caption2 tm-mono text-gray-400">{count}</span>
+                        <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{count}</span>
                       </button>
                     )
                   })}
@@ -1477,7 +1485,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                     {...longPressProps((x, y) => openGroupMenu({ x, y }, torrents.map((tr) => tr.id), null))}
                     onClick={() => { setFilters({ labels: [] }); onClose() }}
                     className={cn(
-                      'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body font-medium transition-all tm-nav-item',
+                      'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-all tm-nav-item',
                       filters.labels.length === 0 ? 'scale-105' : 'opacity-90 hover:opacity-100',
                     )}
                     data-active={filters.labels.length === 0 || undefined}
@@ -1485,7 +1493,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                   >
                     {filters.labels.length === 0 && <Check className="w-3 h-3 shrink-0" strokeWidth={2.6} />}
                     {t('nav.all')}
-                    <span className="tm-mono text-caption2 opacity-70">{torrents.length}</span>
+                    <span className="tm-mono text-caption2 opacity-60">{torrents.length}</span>
                   </button>
                   {noLabelCount > 0 && (
                     <button
@@ -1506,7 +1514,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                         onClose()
                       }}
                       className={cn(
-                        'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body font-medium transition-all tm-nav-item',
+                        'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-all tm-nav-item',
                         filters.labels.includes('__none__') ? 'scale-105' : 'opacity-90 hover:opacity-100',
                       )}
                       data-active={filters.labels.includes('__none__') || undefined}
@@ -1514,7 +1522,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                     >
                       {filters.labels.includes('__none__') && <Check className="w-3 h-3 shrink-0" strokeWidth={2.6} />}
                       {t('nav.noLabel')}
-                      <span className="tm-mono text-caption2 opacity-70">{noLabelCount}</span>
+                      <span className="tm-mono text-caption2 opacity-60">{noLabelCount}</span>
                     </button>
                   )}
                   {labelCounts.map(([label, count]) => {
@@ -1535,7 +1543,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                           onClose()
                         }}
                         className={cn(
-                          'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body font-medium transition-all tm-nav-item',
+                          'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-all tm-nav-item',
                           isActive ? 'scale-105' : 'opacity-90 hover:opacity-100',
                         )}
                         data-active={isActive || undefined}
@@ -1543,7 +1551,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                       >
                         {isActive && <Check className="w-3 h-3 shrink-0" strokeWidth={2.6} />}
                         {label}
-                        <span className="tm-mono text-caption2 opacity-70">{count}</span>
+                        <span className="tm-mono text-caption2 opacity-60">{count}</span>
                       </button>
                     )
                   })}
@@ -1567,13 +1575,13 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                   {...longPressProps((x, y) => openGroupMenu({ x, y }, torrents.map((tr) => tr.id), null))}
                   onClick={() => { setFilters({ sites: [] }); onClose() }}
                   className={cn(
-                    'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                    'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                     filters.sites.length === 0 ? 'tm-nav-active text-primary font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                   )}
                 >
                   <Globe className="w-3.5 h-3.5" />
                   <span className="truncate flex-1 text-left">{t('site.all')}</span>
-                  <span className="text-caption2 tm-mono text-gray-400">{mobileSiteTotal}</span>
+                  <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{mobileSiteTotal}</span>
                 </button>
                 {/* 站点名聚合去重：torrentSites 的 key 是种子 ID，
                     直接拿它当站点 ID 会导致计数恒为 0 且筛选永不命中 */}
@@ -1592,13 +1600,13 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                       )}
                       onClick={() => { setFilters({ sites: isActive ? [] : [name] }); onClose() }}
                       className={cn(
-                        'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                        'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                         isActive ? 'tm-nav-active text-primary font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                       )}
                     >
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: isActive ? 'var(--color-primary)' : 'var(--color-gray-300)' }} />
                       <span className="truncate flex-1 text-left">{name}</span>
-                      <span className="text-caption2 tm-mono text-gray-400">{count}</span>
+                      <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{count}</span>
                     </button>
                   )
                 })}
@@ -1613,13 +1621,13 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                     )}
                     onClick={() => { setFilters({ sites: ['__other__'] }); onClose() }}
                     className={cn(
-                      'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-body transition-colors tm-nav-item',
+                      'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                       filters.sites.includes('__other__') ? 'tm-nav-active text-primary font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                     )}
                   >
                     <span className="w-2 h-2 rounded-full shrink-0 bg-gray-300" />
                     <span className="truncate flex-1 text-left">{t('site.other')}</span>
-                    <span className="text-caption2 tm-mono text-gray-400">{siteStats.other}</span>
+                    <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{siteStats.other}</span>
                   </button>
                 )}
                 </div>
@@ -1656,9 +1664,22 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
           document.body,
         )}
 
-        {/* 底部：设置入口（抽屉覆盖顶栏时保持可及） */}
-        <div className="border-t border-white/60 dark:border-white/10 pt-3 flex items-center">
-          <Button variant="outline" size="sm" className="w-full justify-center gap-2 bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10" onClick={() => { onClose(); onOpenSettings() }}>
+        {/* 底部：低频的系统级入口（打开下载目录、设置）收在抽屉里，胶囊只留高频操作 */}
+        <div className="border-t border-white/60 dark:border-white/10 pt-3 flex items-center gap-2">
+          {/* 「打开下载目录」需要宿主文件管理器能力，不支持时隐藏（与种子右键菜单保持一致） */}
+          {can('fs.revealPath') && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!downloadDir}
+              className="flex-1 justify-center gap-2 bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10"
+              onClick={() => { onClose(); if (downloadDir) void revealPath(downloadDir) }}
+            >
+              <FolderOpen className="w-4 h-4" />
+              {t('action.openDownloadDir')}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" className="flex-1 justify-center gap-2 bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10" onClick={() => { onClose(); onOpenSettings() }}>
             <Settings className="w-4 h-4" />
             {t('common.settings')}
           </Button>

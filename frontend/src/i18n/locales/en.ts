@@ -339,7 +339,6 @@ export default {
     openNav: 'Open navigation menu',
     quickSettings: 'Open quick settings: theme and language',
     addTask: 'Add Task',
-    moreActions: 'More actions: create torrent, open folders',
     speedLimit: 'Speed limit',
     altSpeedOn: 'Enable alt speed',
     selectAllFiltered: 'Select all results ({{n}})',
@@ -350,6 +349,7 @@ export default {
   // Tracker health banner: only appears when a whole host is down or rejects this client
   trackerHealth: {
     unreachable: 'unreachable for {{elapsed}}',
+    unreachableShort: 'down {{elapsed}}',
     rejected: 'rejected this client ({{result}})',
     noDetail: 'no detail',
     affected: '{{n}} torrents affected',

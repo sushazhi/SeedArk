@@ -54,7 +54,7 @@
   --color-secondary: #e8e8ed;
   --color-secondary-foreground: #1d1d1f;
   --color-muted: #eef0f6;
-  --color-muted-foreground: #6e6e73;
+  --color-muted-foreground: #5f5f66;
   --color-accent: rgba(0, 122, 255, 0.12);
   --color-accent-foreground: #0062d6;
   /* iOS system red：删除类等破坏性操作的语义底色（此前被引用但从未定义） */
@@ -309,8 +309,8 @@
   /* 错误分布等「异常类」筛选胶囊用：语义上接近状态色，但这里只做区分，不改状态含义 */
   --hue-red: #ff453a;
 
-  --glass-border-light: rgba(255, 255, 255, 0.7);
-  --glass-border-dark: rgba(255, 255, 255, 0.12);
+  --glass-border-light: rgba(255, 255, 255, 0.78);
+  --glass-border-dark: rgba(255, 255, 255, 0.14);
   --glass-shadow-light: 0 1px 2px rgba(60, 80, 120, 0.05), 0 4px 16px rgba(60, 80, 120, 0.08),
     0 14px 44px rgba(60, 80, 120, 0.1);
   --glass-shadow-float: 0 2px 6px rgba(60, 80, 120, 0.08), 0 12px 32px rgba(60, 80, 120, 0.14),
@@ -325,23 +325,23 @@
   /* 品牌渐变与应用背景大气层（预设主题覆盖） */
   --brand-grad-from: #007aff;
   --brand-grad-to: #268ff0;
-  --glow-primary: rgba(120, 170, 255, 0.34);
-  --glow-secondary: rgba(195, 165, 255, 0.3);
-  --glow-pink: rgba(255, 175, 200, 0.16);
-  --glow-cyan: rgba(150, 215, 255, 0.2);
-  --bg-top: #ddeaff;
-  --bg-mid: #ece9ff;
-  --bg-bot: #e4def6;
-  --glow-primary-dark: rgba(60, 110, 200, 0.28);
-  --glow-secondary-dark: rgba(120, 90, 190, 0.22);
-  --bg-dark-top: #1c1d29;
-  --bg-dark-mid: #1a1a22;
-  --bg-dark-bot: #17161f;
+  --glow-primary: rgba(112, 162, 255, 0.27);
+  --glow-secondary: rgba(184, 152, 255, 0.23);
+  --glow-pink: rgba(255, 170, 202, 0.12);
+  --glow-cyan: rgba(132, 206, 255, 0.16);
+  --bg-top: #e4eeff;
+  --bg-mid: #f0ecff;
+  --bg-bot: #e8e4f7;
+  --glow-primary-dark: rgba(72, 120, 220, 0.25);
+  --glow-secondary-dark: rgba(120, 92, 200, 0.2);
+  --bg-dark-top: #1b1e2d;
+  --bg-dark-mid: #191a26;
+  --bg-dark-bot: #15151e;
 }
 
 /* Dark mode overrides (glass turns black translucent) */
 .dark {
-  --color-background: #14141a;
+  --color-background: #14151d;
   --color-foreground: #f5f5f7;
   --color-card: rgba(40, 40, 48, 0.6);
   --color-card-foreground: #f5f5f7;
@@ -350,7 +350,7 @@
   --color-secondary: #3a3a3c;
   --color-secondary-foreground: #f5f5f7;
   --color-muted: #2a2a2e;
-  --color-muted-foreground: #98989d;
+  --color-muted-foreground: #a1a1a7;
   --color-accent: rgba(0, 122, 255, 0.22);
   --color-accent-foreground: #66b2ff;
   --color-destructive: #ff453a;
@@ -518,16 +518,19 @@ input[type='range']:disabled::-moz-range-thumb {
   overflow: hidden;
   isolation: isolate;
   background:
-    radial-gradient(1000px 620px at 12% -8%, var(--glow-primary), transparent 58%),
-    radial-gradient(860px 540px at 92% 2%, var(--glow-secondary), transparent 55%),
-    radial-gradient(720px 520px at 88% 78%, var(--glow-pink), transparent 60%),
-    radial-gradient(640px 460px at 18% 92%, var(--glow-cyan), transparent 60%),
+    radial-gradient(900px 620px at 52% 48%, rgba(255, 255, 255, 0.26), transparent 72%),
+    radial-gradient(960px 600px at 10% -8%, var(--glow-primary), transparent 56%),
+    radial-gradient(820px 540px at 94% 0%, var(--glow-secondary), transparent 54%),
+    radial-gradient(720px 500px at 90% 80%, var(--glow-pink), transparent 58%),
+    radial-gradient(640px 460px at 14% 94%, var(--glow-cyan), transparent 58%),
     linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 55%, var(--bg-bot) 100%);
 }
 .dark .tm-shell {
   background:
-    radial-gradient(1000px 620px at 12% -8%, var(--glow-primary-dark), transparent 58%),
-    radial-gradient(860px 540px at 92% 2%, var(--glow-secondary-dark), transparent 55%),
+    radial-gradient(900px 620px at 52% 48%, rgba(16, 17, 26, 0.28), transparent 72%),
+    radial-gradient(960px 600px at 10% -8%, var(--glow-primary-dark), transparent 56%),
+    radial-gradient(820px 540px at 94% 0%, var(--glow-secondary-dark), transparent 54%),
+    radial-gradient(760px 500px at 88% 82%, rgba(120, 92, 200, 0.08), transparent 58%),
     linear-gradient(180deg, var(--bg-dark-top) 0%, var(--bg-dark-mid) 55%, var(--bg-dark-bot) 100%);
 }
 
@@ -627,50 +630,104 @@ html[data-wallpaper='on'] .tm-shell::before {
   /* 可读性洗罩：与主题背景同色调的半透明层压住壁纸的高频细节，
      玻璃上的文字仍可辨识；壁纸依旧为玻璃提供颜色与亮度差 */
   background-image:
-    linear-gradient(180deg, rgba(238, 241, 251, 0.42), rgba(228, 222, 246, 0.56)),
+    linear-gradient(180deg, rgba(232, 238, 255, 0.42), rgba(235, 228, 250, 0.56)),
     var(--shell-wallpaper, none);
 }
 html[data-wallpaper='on'].dark .tm-shell::before {
   background-image:
-    linear-gradient(180deg, rgba(18, 18, 24, 0.48), rgba(16, 15, 22, 0.62)),
+    linear-gradient(180deg, rgba(20, 21, 32, 0.46), rgba(18, 17, 26, 0.6)),
     var(--shell-wallpaper, none);
 }
 
 /* ===================== Reusable visuals ===================== */
-/* Gradient progress with glow — transform: scaleX() driven (GPU compositing, no layout) */
+/* 进度：饱满玻璃轨道 + 独立等宽百分比。填充继续走 transform: scaleX()（GPU 合成，
+   不触发布局），列表在 WebSocket 推流下持续变化，width 过渡每帧都会引发 layout + paint。
+   轨道补回胶囊体量、高光与轻量渐变，但发光收在 8–10px，避免回到整块蓝底按钮感；
+   完成态用蓝绿混合压住竞争感，错误态用红色渐变保留语义。 */
+.tm-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .tm-progress-track {
-  height: 6px;
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 24px;
+  height: 7px;
   border-radius: 9999px;
   overflow: hidden;
   background: var(--color-track);
+  box-shadow: inset 0 1px 2px rgba(60, 80, 120, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+.dark .tm-progress-track {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 .tm-progress-fill {
   width: 100%;
   height: 100%;
-  border-radius: 9999px;
-  background: linear-gradient(90deg, var(--color-primary-soft), var(--color-primary));
-  box-shadow: 0 0 8px color-mix(in srgb, var(--color-primary) 45%, transparent);
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-primary) 72%, white), var(--color-primary));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-primary) 26%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
   transform-origin: left center;
   transition: transform 0.5s var(--ease-spring);
   will-change: transform;
 }
+.dark .tm-progress-fill {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-primary) 78%, white), var(--color-primary));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--color-primary) 30%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+/* 完成态：蓝绿混合降低“正在下载”的竞争感，但保留玻璃胶囊的体量与柔和光泽 */
+.tm-progress-fill--done {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-primary) 55%, var(--color-status-seeding)),
+    color-mix(in srgb, var(--color-primary) 28%, var(--color-status-seeding))
+  );
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-status-seeding) 18%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+.dark .tm-progress-fill--done {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-primary) 48%, var(--color-status-seeding)),
+    color-mix(in srgb, var(--color-primary) 22%, var(--color-status-seeding))
+  );
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-status-seeding) 14%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+/* 错误态：红色渐变保留辨识度，发光克制 */
 .tm-progress-fill--error {
-  background: linear-gradient(90deg, #d6242f, #b01d27);
-  box-shadow: 0 0 8px rgba(255, 59, 48, 0.4);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-destructive) 78%, white), var(--color-destructive));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-destructive) 24%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 .dark .tm-progress-fill--error {
-  background: linear-gradient(90deg, #ff6b61, #ff3b30);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-destructive) 82%, white), var(--color-destructive));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-destructive) 22%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
-/* 内嵌百分比文字的进度条：加高以容纳数字。
-   18px 是 11px 文字 + 上下各 3.5px 的呼吸量；再矮则数字贴边、与同排
-   tm-mono 数值的视觉重量也对不上（表头行高 40/56px，进度列宽 160px） */
-.tm-progress-track--labeled {
-  height: 18px;
+.tm-progress-label {
+  flex: 0 0 auto;
+  min-width: 3ch;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  font-size: var(--text-caption2);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-muted-foreground);
 }
-/* 内嵌百分比文字时不要走「soft → primary」渐变：soft 端比主色更亮，
-   前景文字落在上面只有约 3:1。文字层下方用实底 primary，前景由 primary-foreground 决定。 */
-.tm-progress-track--labeled .tm-progress-fill:not(.tm-progress-fill--error) {
-  background: var(--color-primary);
+.tm-progress--done .tm-progress-label {
+  color: var(--color-muted-foreground);
+}
+.dark .tm-progress--done .tm-progress-label {
+  color: var(--color-muted-foreground);
+}
+.tm-progress--error .tm-progress-label {
+  color: var(--color-destructive);
 }
 
 /* Metric numerics */
@@ -689,22 +746,27 @@ html[data-wallpaper='on'].dark .tm-shell::before {
 
 /* 玻璃上的次要文字：加一层极淡高光衬底，把对比度拉回 4.5:1 以上 */
 .tm-glass-label {
-  text-shadow: 0 0.5px 0 rgba(255, 255, 255, 0.55);
+  text-shadow: 0 0.5px 0 rgba(255, 255, 255, 0.6), 0 0 1px rgba(255, 255, 255, 0.35);
 }
 .dark .tm-glass-label {
-  text-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.5), 0 0 1px rgba(0, 0, 0, 0.4);
+}
+/* 降低透明度：玻璃退化为实底，衬底高光不再需要，去掉文字投影避免发虚 */
+html[data-a11y-glass='reduce'] .tm-glass-label {
+  text-shadow: none;
 }
 
 /* 语义徽标 / 筛选胶囊：调用方只给 --chip（一个色相），底与字由这里算。
-   此前各处把彩色原样当文字色画在自有色 11% 的底上，黄/橙/紫在玻璃上都不到 4.5:1。 */
+   回暖色相占比，让标签与玻璃面板重新有色彩层次；文字仍用深色混合保证
+   白底/彩底上的对比度，不做旧版高饱和实心胶囊。 */
 .tm-chip {
   background: color-mix(in srgb, var(--chip) 15%, transparent);
-  color: color-mix(in srgb, var(--chip) 62%, black);
+  color: color-mix(in srgb, var(--chip) 64%, black);
   border-color: color-mix(in srgb, var(--chip) 26%, transparent);
 }
 .dark .tm-chip {
   background: color-mix(in srgb, var(--chip) 24%, transparent);
-  color: color-mix(in srgb, var(--chip) 72%, white);
+  color: color-mix(in srgb, var(--chip) 74%, white);
   border-color: color-mix(in srgb, var(--chip) 34%, transparent);
 }
 /* 选中态：仍走同一套对比公式，只把色相占比推深并加外发光。
@@ -712,15 +774,84 @@ html[data-wallpaper='on'].dark .tm-shell::before {
    而且把 var() 与十六进制透明度拼接（${color}1c）会直接生成非法声明。 */
 .tm-chip[data-active='true'] {
   background: color-mix(in srgb, var(--chip) 28%, transparent);
-  color: color-mix(in srgb, var(--chip) 50%, black);
+  color: color-mix(in srgb, var(--chip) 54%, black);
   border-color: color-mix(in srgb, var(--chip) 62%, transparent);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--chip) 30%, transparent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--chip) 24%, transparent);
 }
 .dark .tm-chip[data-active='true'] {
   background: color-mix(in srgb, var(--chip) 36%, transparent);
-  color: color-mix(in srgb, var(--chip) 84%, white);
+  color: color-mix(in srgb, var(--chip) 82%, white);
   border-color: color-mix(in srgb, var(--chip) 72%, transparent);
-  box-shadow: 0 2px 12px color-mix(in srgb, var(--chip) 26%, transparent);
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--chip) 24%, transparent);
+}
+/* 降低透明度：实底界面上取消彩色底，保留中性描边与文字；选中态玻璃高亮维持 */
+html[data-a11y-glass='reduce'] .tm-chip:not([data-active='true']) {
+  background: transparent;
+  color: var(--color-foreground);
+  border-color: var(--color-gray-300);
+}
+html[data-a11y-glass='reduce'].dark .tm-chip:not([data-active='true']) {
+  background: transparent;
+  color: var(--color-foreground);
+  border-color: #48484a;
+}
+
+/* 状态标签：浅色玻璃胶囊 + 色点 + 高对比着色文字。
+   上一轮只剩色点+中性字，状态在密集表格里过平；这轮恢复轻着色底与描边，
+   字色由状态色和前景色混合，保证可读，不回到高饱和整块胶囊。 */
+.tm-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 1px 4px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--status, var(--color-gray-500)) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--status, var(--color-gray-500)) 20%, transparent);
+}
+.dark .tm-status {
+  background: color-mix(in srgb, var(--status, var(--color-gray-400)) 14%, transparent);
+  border-color: color-mix(in srgb, var(--status, var(--color-gray-400)) 28%, transparent);
+}
+.tm-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex: 0 0 auto;
+}
+.tm-status-text {
+  color: color-mix(in srgb, var(--status, var(--color-foreground)) 58%, var(--color-foreground));
+  font-size: var(--text-caption1);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.dark .tm-status-text {
+  color: color-mix(in srgb, var(--status, var(--color-foreground)) 72%, white);
+}
+.tm-status-text--error {
+  color: var(--color-destructive);
+}
+.dark .tm-status-text--error {
+  color: #ff6961;
+}
+html[data-a11y-glass='reduce'] .tm-status {
+  background: color-mix(in srgb, var(--status, var(--color-gray-500)) 8%, transparent);
+  border-color: color-mix(in srgb, var(--status, var(--color-gray-500)) 26%, transparent);
+}
+
+/* 下载器类型徽标（TR/QB）：用各自品牌色做轻量色相区分，保留聚合列表里的
+   快速扫读；浓度低于状态胶囊，不与状态/告警抢优先级。 */
+.tm-kind-badge {
+  display: inline-flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--chip, var(--color-gray-500)) 15%, transparent);
+  color: color-mix(in srgb, var(--chip, var(--color-gray-600)) 68%, black);
+  border: 1px solid color-mix(in srgb, var(--chip, var(--color-gray-500)) 28%, transparent);
+}
+.dark .tm-kind-badge {
+  background: color-mix(in srgb, var(--chip, var(--color-gray-400)) 24%, transparent);
+  color: color-mix(in srgb, var(--chip, var(--color-gray-300)) 76%, white);
+  border-color: color-mix(in srgb, var(--chip, var(--color-gray-400)) 38%, transparent);
 }
 
 /* ===================== Liquid Glass materials ===================== */
@@ -830,7 +961,7 @@ html[data-a11y-glass='reduce'].dark .glass-section {
 @media (hover: hover) {
   .glass-card:hover {
     transform: translateY(-2px);
-    background: linear-gradient(180deg, rgba(255, 255, 255, calc(0.78 * var(--glass-user-opacity))) 0%, rgba(255, 255, 255, calc(0.55 * var(--glass-user-opacity))) 100%);
+    background: linear-gradient(180deg, rgba(255, 255, 255, calc(0.8 * var(--glass-user-opacity))) 0%, rgba(255, 255, 255, calc(0.56 * var(--glass-user-opacity))) 100%);
     box-shadow: var(--glass-shadow-float), var(--glass-ring-light);
   }
 }
@@ -862,14 +993,14 @@ html[data-a11y-glass='reduce'].dark .glass-section {
 }
 
 .dark .glass-card {
-  background: linear-gradient(180deg, rgba(46, 46, 52, calc(0.74 * var(--glass-user-opacity))) 0%, rgba(28, 28, 34, calc(0.52 * var(--glass-user-opacity))) 100%);
+  background: linear-gradient(180deg, rgba(46, 46, 54, calc(0.74 * var(--glass-user-opacity))) 0%, rgba(28, 28, 36, calc(0.52 * var(--glass-user-opacity))) 100%);
   border-color: var(--glass-border-dark);
-  box-shadow: var(--glass-shadow-light), var(--glass-ring-dark);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.32), var(--glass-ring-dark);
 }
 @media (hover: hover) {
   .dark .glass-card:hover {
-    background: linear-gradient(180deg, rgba(58, 58, 66, calc(0.78 * var(--glass-user-opacity))) 0%, rgba(40, 40, 48, calc(0.6 * var(--glass-user-opacity))) 100%);
-    box-shadow: var(--glass-shadow-float-dark), var(--glass-ring-dark);
+    background: linear-gradient(180deg, rgba(58, 58, 68, calc(0.78 * var(--glass-user-opacity))) 0%, rgba(40, 40, 50, calc(0.58 * var(--glass-user-opacity))) 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.34), 0 16px 40px rgba(0, 0, 0, 0.42), var(--glass-ring-dark);
   }
 }
 
@@ -1188,6 +1319,7 @@ html[data-a11y-glass='reduce'] .glass-card {
   background: #ffffff;
   border-color: var(--color-gray-300);
   backdrop-filter: none;
+  box-shadow: none;
 }
 html[data-a11y-glass='reduce'] .glass-panel-strong {
   background: #ffffff;
@@ -1212,6 +1344,7 @@ html[data-a11y-glass='reduce'].dark .glass-panel-strong {
 html[data-a11y-glass='reduce'].dark .glass-card {
   background: #26262b;
   border-color: #48484a;
+  box-shadow: none;
 }
 html[data-a11y-glass='reduce'].dark .glass-subcard {
   background: #3a3a3c;
@@ -1252,6 +1385,10 @@ html[data-a11y-contrast='more'].dark input::placeholder,
 html[data-a11y-contrast='more'].dark textarea::placeholder {
   color: var(--color-gray-400) !important;
   opacity: 1;
+}
+/* 增强对比：进度次要数字升入主标签色；错误态红色保留 */
+html[data-a11y-contrast='more'] .tm-progress:not(.tm-progress--error) .tm-progress-label {
+  color: var(--color-foreground);
 }
 /* 减弱玻璃时半透明输入面也回落实底；用次级面料档而非面板档，
    否则会和已实心化的面板同色、边界消失。bg-white/60 多为 hover 态不在此列 */
@@ -1394,13 +1531,13 @@ html[data-theme='teal'] {
   --color-ring: var(--color-primary);
   --brand-grad-from: #0a788a;
   --brand-grad-to: #1298ac;
-  --glow-primary: rgba(16, 150, 170, 0.26);
-  --glow-secondary: rgba(90, 200, 215, 0.22);
-  --glow-pink: rgba(160, 220, 230, 0.12);
-  --glow-cyan: rgba(110, 205, 220, 0.18);
-  --bg-top: #dff3f6;
-  --bg-mid: #e7f3f5;
-  --bg-bot: #dcecef;
+  --glow-primary: rgba(16, 150, 170, 0.24);
+  --glow-secondary: rgba(90, 200, 215, 0.19);
+  --glow-pink: rgba(160, 220, 230, 0.1);
+  --glow-cyan: rgba(110, 205, 220, 0.14);
+  --bg-top: #e1f4f6;
+  --bg-mid: #e9f4f6;
+  --bg-bot: #deedef;
 }
 html[data-theme='teal'].dark {
   --color-primary: #38bccc;
@@ -1409,11 +1546,11 @@ html[data-theme='teal'].dark {
   --color-accent: color-mix(in srgb, var(--color-primary) 24%, transparent);
   --color-accent-foreground: color-mix(in srgb, var(--color-primary) 60%, white);
   --color-ring: var(--color-primary);
-  --glow-primary-dark: rgba(45, 175, 195, 0.24);
-  --glow-secondary-dark: rgba(75, 150, 175, 0.18);
-  --bg-dark-top: #12242a;
-  --bg-dark-mid: #131f24;
-  --bg-dark-bot: #10191d;
+  --glow-primary-dark: rgba(45, 175, 195, 0.22);
+  --glow-secondary-dark: rgba(75, 150, 175, 0.16);
+  --bg-dark-top: #16292e;
+  --bg-dark-mid: #162126;
+  --bg-dark-bot: #131b1e;
 }
 
 html[data-theme='iris'] {
@@ -1426,13 +1563,13 @@ html[data-theme='iris'] {
   --color-ring: var(--color-primary);
   --brand-grad-from: #5e4bc4;
   --brand-grad-to: #7d70f2;
-  --glow-primary: rgba(110, 90, 230, 0.26);
-  --glow-secondary: rgba(165, 135, 245, 0.22);
-  --glow-pink: rgba(215, 170, 250, 0.12);
-  --glow-cyan: rgba(150, 160, 250, 0.16);
-  --bg-top: #ebe8fb;
-  --bg-mid: #efecf9;
-  --bg-bot: #e6e2f4;
+  --glow-primary: rgba(110, 90, 230, 0.24);
+  --glow-secondary: rgba(165, 135, 245, 0.2);
+  --glow-pink: rgba(215, 170, 250, 0.11);
+  --glow-cyan: rgba(150, 160, 250, 0.14);
+  --bg-top: #ece9fb;
+  --bg-mid: #f0ecfa;
+  --bg-bot: #e8e4f6;
 }
 html[data-theme='iris'].dark {
   --color-primary: #a294ff;
@@ -1441,11 +1578,11 @@ html[data-theme='iris'].dark {
   --color-accent: color-mix(in srgb, var(--color-primary) 24%, transparent);
   --color-accent-foreground: color-mix(in srgb, var(--color-primary) 60%, white);
   --color-ring: var(--color-primary);
-  --glow-primary-dark: rgba(105, 90, 235, 0.24);
-  --glow-secondary-dark: rgba(160, 130, 250, 0.18);
-  --bg-dark-top: #1b1830;
-  --bg-dark-mid: #181628;
-  --bg-dark-bot: #14121f;
+  --glow-primary-dark: rgba(105, 90, 235, 0.22);
+  --glow-secondary-dark: rgba(160, 130, 250, 0.17);
+  --bg-dark-top: #1e1c30;
+  --bg-dark-mid: #1b1828;
+  --bg-dark-bot: #17151f;
 }
 
 html[data-theme='sage'] {
@@ -1458,13 +1595,13 @@ html[data-theme='sage'] {
   --color-ring: var(--color-primary);
   --brand-grad-from: #3f7257;
   --brand-grad-to: #5a9672;
-  --glow-primary: rgba(90, 155, 115, 0.24);
-  --glow-secondary: rgba(145, 190, 150, 0.2);
-  --glow-pink: rgba(225, 215, 175, 0.1);
-  --glow-cyan: rgba(130, 195, 175, 0.16);
-  --bg-top: #e7f1e9;
-  --bg-mid: #edf4ee;
-  --bg-bot: #e2ede5;
+  --glow-primary: rgba(90, 155, 115, 0.22);
+  --glow-secondary: rgba(145, 190, 150, 0.18);
+  --glow-pink: rgba(225, 215, 175, 0.09);
+  --glow-cyan: rgba(130, 195, 175, 0.13);
+  --bg-top: #e8f3ea;
+  --bg-mid: #eef5ef;
+  --bg-bot: #e4eee6;
 }
 html[data-theme='sage'].dark {
   --color-primary: #86cfa4;
@@ -1473,11 +1610,11 @@ html[data-theme='sage'].dark {
   --color-accent: color-mix(in srgb, var(--color-primary) 24%, transparent);
   --color-accent-foreground: color-mix(in srgb, var(--color-primary) 60%, white);
   --color-ring: var(--color-primary);
-  --glow-primary-dark: rgba(80, 170, 120, 0.22);
-  --glow-secondary-dark: rgba(110, 150, 110, 0.16);
-  --bg-dark-top: #16231c;
-  --bg-dark-mid: #151f1a;
-  --bg-dark-bot: #111815;
+  --glow-primary-dark: rgba(80, 170, 120, 0.18);
+  --glow-secondary-dark: rgba(110, 150, 110, 0.14);
+  --bg-dark-top: #18251d;
+  --bg-dark-mid: #171f1a;
+  --bg-dark-bot: #141915;
 }
 
 html[data-theme='terracotta'] {
@@ -1490,13 +1627,13 @@ html[data-theme='terracotta'] {
   --color-ring: var(--color-primary);
   --brand-grad-from: #a3523c;
   --brand-grad-to: #bf6d52;
-  --glow-primary: rgba(205, 120, 90, 0.24);
-  --glow-secondary: rgba(240, 180, 140, 0.2);
-  --glow-pink: rgba(255, 200, 180, 0.12);
-  --glow-cyan: rgba(230, 210, 180, 0.12);
-  --bg-top: #f8ece5;
-  --bg-mid: #f8f0e9;
-  --bg-bot: #f1e5dd;
+  --glow-primary: rgba(205, 120, 90, 0.22);
+  --glow-secondary: rgba(240, 180, 140, 0.18);
+  --glow-pink: rgba(255, 200, 180, 0.1);
+  --glow-cyan: rgba(230, 210, 180, 0.1);
+  --bg-top: #f8ede7;
+  --bg-mid: #f6efeb;
+  --bg-bot: #f0e5df;
 }
 html[data-theme='terracotta'].dark {
   --color-primary: #f29d86;
@@ -1505,11 +1642,11 @@ html[data-theme='terracotta'].dark {
   --color-accent: color-mix(in srgb, var(--color-primary) 24%, transparent);
   --color-accent-foreground: color-mix(in srgb, var(--color-primary) 60%, white);
   --color-ring: var(--color-primary);
-  --glow-primary-dark: rgba(210, 115, 85, 0.24);
-  --glow-secondary-dark: rgba(200, 140, 100, 0.16);
-  --bg-dark-top: #2a1c18;
-  --bg-dark-mid: #241a17;
-  --bg-dark-bot: #1d1513;
+  --glow-primary-dark: rgba(210, 115, 85, 0.18);
+  --glow-secondary-dark: rgba(200, 140, 100, 0.14);
+  --bg-dark-top: #2a1e1a;
+  --bg-dark-mid: #221a17;
+  --bg-dark-bot: #1c1513;
 }
 
 html[data-theme='graphite'] {
@@ -1522,13 +1659,13 @@ html[data-theme='graphite'] {
   --color-ring: var(--color-primary);
   --brand-grad-from: #63636f;
   --brand-grad-to: #8f8f9c;
-  --glow-primary: rgba(125, 130, 145, 0.2);
-  --glow-secondary: rgba(165, 170, 185, 0.16);
-  --glow-pink: rgba(190, 190, 205, 0.1);
-  --glow-cyan: rgba(150, 170, 190, 0.12);
-  --bg-top: #eef0f3;
-  --bg-mid: #f1f2f4;
-  --bg-bot: #e9eaee;
+  --glow-primary: rgba(125, 130, 145, 0.17);
+  --glow-secondary: rgba(165, 170, 185, 0.14);
+  --glow-pink: rgba(190, 190, 205, 0.07);
+  --glow-cyan: rgba(150, 170, 190, 0.1);
+  --bg-top: #eef1f5;
+  --bg-mid: #edeff3;
+  --bg-bot: #e6e9ee;
 }
 html[data-theme='graphite'].dark {
   /* 真正的石墨主色：亮色下深灰实底配白字，暗色下银灰实底配深字，不再借用蓝色主色 */
@@ -1538,9 +1675,9 @@ html[data-theme='graphite'].dark {
   --color-accent: color-mix(in srgb, var(--color-primary) 20%, transparent);
   --color-accent-foreground: color-mix(in srgb, var(--color-primary) 60%, white);
   --color-ring: var(--color-primary);
-  --glow-primary-dark: rgba(150, 155, 170, 0.16);
+  --glow-primary-dark: rgba(150, 155, 170, 0.15);
   --glow-secondary-dark: rgba(120, 125, 140, 0.12);
-  --bg-dark-top: #1e1f24;
-  --bg-dark-mid: #1b1c20;
-  --bg-dark-bot: #17181c;
+  --bg-dark-top: #1d1f24;
+  --bg-dark-mid: #1a1c21;
+  --bg-dark-bot: #16181c;
 }

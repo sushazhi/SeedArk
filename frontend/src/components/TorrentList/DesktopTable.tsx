@@ -37,6 +37,9 @@ const NUMERIC_COLS = new Set([
   'uploaded', 'downloaded', 'added', 'doneDate', 'queuePosition', 'fileCount', 'limits',
 ])
 
+// 标签列每行最多展示的标签数，其余收成 +N 中性徽章
+const MAX_LABELS = 2
+
 // 单元格渲染
 function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
   const { t } = useTranslation()
@@ -45,7 +48,7 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
     case 'name':
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          {hasActiveError(torrent) && <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />}
+          {hasActiveError(torrent) && <AlertCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />}
           <span className="truncate font-medium text-gray-800 dark:text-gray-100" title={translateError(torrent.errorString, t) || torrent.name}>
             {torrent.name}
           </span>
@@ -59,9 +62,17 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
     case 'status':
       return <StatusTag torrent={torrent} />
     case 'download':
-      return <span className="tm-mono text-green-600 dark:text-green-400">{formatSpeed(torrent.rateDownload)}</span>
+      return (
+        <span className={cn('tm-mono', torrent.rateDownload > 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500')}>
+          {formatSpeed(torrent.rateDownload)}
+        </span>
+      )
     case 'upload':
-      return <span className="tm-mono text-blue-600 dark:text-blue-400">{formatSpeed(torrent.rateUpload)}</span>
+      return (
+        <span className={cn('tm-mono', torrent.rateUpload > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-gray-500')}>
+          {formatSpeed(torrent.rateUpload)}
+        </span>
+      )
     case 'ratio':
       return <span className="tm-mono">{formatRatio(torrent.uploadRatio)}</span>
     case 'secondsSeeding':
@@ -71,9 +82,9 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
     case 'peers':
       return (
         <span className="tm-mono text-footnote">
-          <span className="text-blue-600 dark:text-blue-400">{torrent.peersSendingToUs}</span>
-          <span className="text-gray-400"> / </span>
-          <span className="text-green-600 dark:text-green-400">{torrent.peersGettingFromUs}</span>
+          <span className={torrent.peersSendingToUs > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-gray-500'}>{torrent.peersSendingToUs}</span>
+          <span className="text-gray-300 dark:text-gray-600"> / </span>
+          <span className={torrent.peersGettingFromUs > 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500'}>{torrent.peersGettingFromUs}</span>
         </span>
       )
     case 'uploaded':
@@ -97,27 +108,41 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
         </span>
       )
     }
-    case 'label':
+    case 'label': {
+      const labels = torrent.labels ?? []
+      const shownLabels = labels.slice(0, MAX_LABELS)
+      const extraCount = labels.length - shownLabels.length
       return (
-        <span className="flex gap-1">
-          {torrent.labels?.length ? (
-            torrent.labels.map((l) => (
-              <Badge
-                key={l}
-                variant="outline"
-                className="tm-chip text-caption2 px-1.5 py-0 leading-none"
-                style={cssVars({ '--chip': tagColor(l) })}
-              >
-                {l}
-              </Badge>
-            ))
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          {labels.length ? (
+            <>
+              {shownLabels.map((l) => (
+                <Badge
+                  key={l}
+                  variant="outline"
+                  className="tm-chip text-caption2 px-1.5 py-0 leading-none"
+                  style={cssVars({ '--chip': tagColor(l) })}
+                >
+                  {l}
+                </Badge>
+              ))}
+              {extraCount > 0 && (
+                <span
+                  className="tm-mono inline-flex items-center rounded-full px-1.5 py-0.5 leading-none text-caption2 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400"
+                  title={labels.slice(MAX_LABELS).join(', ')}
+                >
+                  +{extraCount}
+                </span>
+              )}
+            </>
           ) : (
             <span className="text-gray-300 dark:text-gray-600">-</span>
           )}
         </span>
       )
+    }
     case 'queuePosition':
-      return <span>{torrent.queuePosition + 1}</span>
+      return <span className="tm-mono">{torrent.queuePosition + 1}</span>
     case 'priority':
       return (
         <span
@@ -139,7 +164,7 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
       )
     case 'limits':
       return (
-        <span className="text-footnote text-gray-600 dark:text-gray-300 whitespace-nowrap">
+        <span className="tm-mono text-footnote text-gray-600 dark:text-gray-300 whitespace-nowrap">
           <span className={torrent.downloadLimited ? '' : 'text-gray-300 dark:text-gray-600'}>
             ↓ {torrent.downloadLimited ? formatBytes(torrent.downloadLimit * 1024) + '/s' : '∞'}
           </span>
@@ -150,7 +175,7 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
         </span>
       )
     case 'fileCount':
-      return <span>{torrent.fileCount}</span>
+      return <span className="tm-mono">{torrent.fileCount}</span>
     case 'downloadDir':
       return <span className="text-footnote text-gray-500 truncate" title={torrent.downloadDir}>{sem(torrent.downloadDir) || '-'}</span>
     case 'hashString':
@@ -160,7 +185,7 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
     case 'error': {
       const active = hasActiveError(torrent)
       return (
-        <span className="text-red-500 truncate" title={active ? translateError(torrent.errorString, t) || undefined : undefined}>
+        <span className="text-red-600 dark:text-red-400 truncate" title={active ? translateError(torrent.errorString, t) || undefined : undefined}>
           {active ? translateError(torrent.errorString, t) || '-' : '-'}
         </span>
       )
@@ -503,7 +528,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
           e.preventDefault()
           setColMenuPos({ x: e.clientX, y: e.clientY })
         }}
-        className="tm-dock glass-panel flex items-center pl-3 pr-10 h-9 text-footnote font-semibold tracking-wide text-gray-500 dark:text-gray-400 overflow-hidden"
+        className="tm-dock glass-panel tm-glass-label flex items-center pl-3 pr-10 h-9 text-footnote font-semibold tracking-wide text-gray-500 dark:text-gray-400 overflow-hidden"
       >
         {showCheckboxes && <div role="columnheader" className="w-8 shrink-0" />}
         {visibleColumns.map((col) => {
@@ -530,7 +555,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
                 // 等宽的排序图标位（w-3 + gap-0.5），否则加了箭头后文字会整体偏移
                 'px-2 relative flex items-center gap-0.5 select-none transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                 NUMERIC_COLS.has(col.key) ? 'justify-end text-right' : 'justify-start text-left',
-                overCol === col.key ? 'bg-primary/10' : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.06]',
+                overCol === col.key ? 'bg-primary/10' : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.04]',
                 dragCol === col.key && 'opacity-40',
               )}
               style={{ ...headerStyle(col), cursor: 'grab' }}
@@ -554,7 +579,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
                     'rounded-full transition-all duration-150',
                     resizing?.key === col.key
                       ? 'w-[3px] h-[85%] bg-primary'
-                      : 'w-[2px] h-[65%] bg-gray-400/90 dark:bg-gray-500 group-hover/resize:w-[3px] group-hover/resize:h-[85%] group-hover/resize:bg-primary',
+                      : 'w-[2px] h-[65%] bg-gray-300/85 dark:bg-white/[0.14] group-hover/resize:w-[3px] group-hover/resize:h-[85%] group-hover/resize:bg-primary',
                   )}
                 />
               </span>
@@ -575,9 +600,9 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
           aria-expanded={!!colMenuPos}
           aria-label={t('columns.manage')}
           title={t('columns.manage')}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center h-6 w-6 rounded-md text-gray-500 dark:text-gray-400 bg-white/70 dark:bg-white/10 backdrop-blur transition-colors hover:text-primary hover:bg-primary/10"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center h-8 w-8 rounded-md text-gray-500 dark:text-gray-400 bg-white/70 dark:bg-white/10 backdrop-blur transition-colors hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <Columns3 className="w-3.5 h-3.5" />
+          <Columns3 className="w-4 h-4" />
         </button>
       </div>
 
@@ -653,9 +678,9 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
                     }}
                     onClick={(e) => handleSelect(torrent, e)}
                     className={cn(
-                      'tm-nav-item tm-row-focusable flex items-center px-3 h-full border-b border-gray-100/60 dark:border-white/[0.04] text-body cursor-default select-none',
+                      'tm-nav-item tm-row-focusable flex items-center px-3 h-full border-b border-gray-200/45 dark:border-white/[0.06] text-body cursor-default select-none',
                       selectedIds.includes(torrent.id) && 'tm-row-selected',
-                      'hover:bg-gray-100/50 dark:hover:bg-white/[0.04]',
+                      'hover:bg-white/40 dark:hover:bg-white/[0.05]',
                       // 拖拽中：源行淡出并标记，落点行上缘画出插入位（与表头列拖拽同一套语言）
                       draggingId === torrent.id && 'opacity-40',
                       dragOverId === torrent.id && 'shadow-[inset_0_2px_0_var(--color-primary)]',
@@ -672,7 +697,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
                       </div>
                     )}
                     {visibleColumns.map((col) => (
-                      <div role="gridcell" key={col.key} className={cn('px-2 truncate', NUMERIC_COLS.has(col.key) && 'text-right')} style={headerStyle(col)}>
+                      <div role="gridcell" key={col.key} className={cn('px-2 truncate whitespace-nowrap', NUMERIC_COLS.has(col.key) && 'text-right')} style={headerStyle(col)}>
                         <Cell torrent={torrent} col={col} />
                       </div>
                     ))}

@@ -8,7 +8,8 @@ import type { ColumnConfig, FilterOptions } from '@/types'
 // 速度两列额外给到 88px：68px 的最坏值串（1023 KB/s）贴着 84px 列的内容盒 68px 零余量，
 // 字体换一套就会溢出。Tracker 列给 110px 是为了放下 15 个字符内的常见站点域名
 // （private-hd.club ≈ 91px、open-mirror.net ≈ 94px），更长的域名仍会截断，但单元格带 title。
-// 默认 12 列合计 1190px，1600px 窗口（内容区 1276px，含勾选框列）不出现横向滚动。
+// 默认 9 列合计 950px（加勾选框列约 982px），1600px 窗口（内容区 1276px）不出现横向滚动。
+// 做种时间、标签、优先级默认隐藏，需要时在表头右键或右端列菜单中重新开启。
 export const defaultColumns: ColumnConfig[] = [
   { key: 'name', label: 'columns.name', visible: true, width: 240 },
   { key: 'size', label: 'columns.size', visible: true, width: 80 },
@@ -17,7 +18,7 @@ export const defaultColumns: ColumnConfig[] = [
   { key: 'download', label: 'columns.download', visible: true, width: 88 },
   { key: 'upload', label: 'columns.upload', visible: true, width: 88 },
   { key: 'ratio', label: 'columns.ratio', visible: true, width: 72 },
-  { key: 'secondsSeeding', label: 'columns.secondsSeeding', visible: true, width: 84 },
+  { key: 'secondsSeeding', label: 'columns.secondsSeeding', visible: false, width: 84 },
   { key: 'eta', label: 'columns.eta', visible: true, width: 84 },
   { key: 'tracker', label: 'columns.tracker', visible: true, width: 110 },
   { key: 'peers', label: 'columns.peers', visible: false, width: 80 },
@@ -25,7 +26,7 @@ export const defaultColumns: ColumnConfig[] = [
   { key: 'downloaded', label: 'columns.downloaded', visible: false, width: 100 },
   { key: 'added', label: 'columns.added', visible: false, width: 130 },
   { key: 'doneDate', label: 'columns.doneDate', visible: false, width: 130 },
-  { key: 'label', label: 'columns.label', visible: true, width: 84 },
+  { key: 'label', label: 'columns.label', visible: false, width: 84 },
   { key: 'queuePosition', label: 'columns.queuePosition', visible: false, width: 60 },
   { key: 'error', label: 'columns.error', visible: false, width: 160 },
   // 附加列（默认隐藏，表头右键开启）
@@ -35,7 +36,7 @@ export const defaultColumns: ColumnConfig[] = [
   //   - priority：只有 Transmission 报 bandwidthPriority，qBittorrent 驱动不映射该字段
   //   - limits：只有支持「每种子限速 + 遵循全局限速」语义的驱动才给出这两项，
   //     qBittorrent 的 Capabilities.perTorrentLimits 为 false
-  { key: 'priority', label: 'columns.priority', visible: true, width: 72, requires: { driver: 'transmission' } },
+  { key: 'priority', label: 'columns.priority', visible: false, width: 72, requires: { driver: 'transmission' } },
   { key: 'limits', label: 'columns.limits', visible: false, width: 110, requires: { cap: 'perTorrentLimits' } },
   { key: 'fileCount', label: 'columns.fileCount', visible: false, width: 70 },
   { key: 'downloadDir', label: 'columns.downloadDir', visible: false, width: 180 },

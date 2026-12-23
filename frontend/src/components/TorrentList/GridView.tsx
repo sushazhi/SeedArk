@@ -5,7 +5,8 @@ import { useAppStore } from '@/stores/appStore'
 import { formatBytes, formatDuration, formatRatio, formatSpeed } from '@/utils/format'
 import { translateError } from '@/utils/errorText'
 import { tagColor } from '@/utils/tagColor'
-import { hasActiveError, statusColor, statusPulses } from '@/utils/status'
+import { hasActiveError } from '@/utils/status'
+import { StatusTag } from '@/components/status/StatusTag'
 import type { EditMode, EditTarget, MenuCtx } from '@/components/TorrentMenu'
 import { buildTorrentMenu, EditModals, TorrentMenuDropdown } from '@/components/TorrentMenu'
 import { useTorrentActions } from '@/hooks/useTorrentActions'
@@ -178,7 +179,6 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
           if (!torrent) return null
           const selected = selectedIds.includes(torrent.id)
           const pct = torrent.percentDone
-          const dot = { color: statusColor(torrent), pulse: statusPulses(torrent) }
           const labels = torrent.labels ?? []
           const errorReason = hasActiveError(torrent) ? translateError(torrent.errorString, t) : ''
           const errorOpen = errorOpenId === torrent.id
@@ -232,13 +232,13 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                   )}
                 >
                   <div className="flex-1 min-w-0">
-                    {/* 名称 + 标签 + 选择 */}
+                    {/* 第一层：标题（移动端最多两行换行）+ 标签 + 选择 */}
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-body min-w-0 truncate text-gray-800 dark:text-gray-100" title={torrent.name}>
+                      <span className="text-body font-semibold md:font-medium min-w-0 break-words line-clamp-2 text-gray-800 dark:text-gray-100" title={torrent.name}>
                         {hasActiveError(torrent) && (
                         // 「!」此前只是个 span：触屏上没有 hover，读不到原因；读屏也看不见。
                         // 现在是个可点的小按钮，点开在卡片内就地展开原因（不跳详情、不自动消失）。
-                        // 外圈 h-7 w-7 把热区撑到 28px、负 margin 抵消布局占位，红点本身仍是 16px
+                        // 外圈 h-8 w-8 把热区撑到 32px、负 margin 抵消布局占位，红点本身仍是 16px
                         <button
                           type="button"
                           onClick={(e) => {
@@ -249,7 +249,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                           aria-expanded={errorOpen}
                           aria-label={t('detail.error')}
                           title={errorReason || t('detail.error')}
-                          className="tm-hug -m-1.5 shrink-0 inline-flex h-7 w-7 items-center justify-center"
+                          className="tm-hug -m-2 shrink-0 inline-flex h-8 w-8 items-center justify-center"
                         >
                           <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-red-500/15 text-red-500 text-caption1 font-semibold leading-none">!</span>
                         </button>
@@ -258,7 +258,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                       </span>
                       {labels.length > 0 && (
                         <span className="hidden md:flex items-center gap-1.5 shrink-0 ml-auto">
-                          {labels.slice(0, 3).map((l) => {
+                          {labels.slice(0, 2).map((l) => {
                             const color = tagColor(l)
                             return (
                               <span
@@ -270,9 +270,9 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                               </span>
                             )
                           })}
-                          {labels.length > 3 && (
-                            <span className="px-2 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-400">
-                              +{labels.length - 3}
+                          {labels.length > 2 && (
+                            <span className="tm-mono px-2 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                              +{labels.length - 2}
                             </span>
                           )}
                         </span>
@@ -315,41 +315,25 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                       <p className="mt-1 text-caption1 text-red-500 break-words">{errorReason}</p>
                     )}
 
-                    {/* 大小 + 进度条（scaleX 驱动）+ 状态点；移动端标签靠右挤同一行。
-                        进度条给保底宽度，标签再长也先截断标签，避免条被挤成一条缝 */}
+                    {/* 第二层：大小（等宽）+ 细进度条 + 明确状态文字。
+                        进度条给保底宽度，避免条被挤成一条缝 */}
                     <div className="flex items-center gap-2.5 mt-1.5">
-                      <span className="tm-mono shrink-0 text-footnote text-gray-500 dark:text-gray-400">{downloadedSize}</span>
+                      <span className="tm-mono shrink-0 text-footnote text-gray-600 dark:text-gray-300">{downloadedSize}</span>
                       <ProgressBar value={pct} error={hasActiveError(torrent)} className="flex-1 min-w-20" />
-                      <span
-                        className={cn('w-2 h-2 rounded-full shrink-0', dot.pulse && 'animate-pulse')}
-                        style={{ backgroundColor: dot.color }}
-                      />
-                      {labels.length > 0 && (
-                        <span className="md:hidden flex items-center justify-end gap-1.5 min-w-0 max-w-[40%] shrink">
-                          {labels.slice(0, 2).map((l) => {
-                            const color = tagColor(l)
-                            return (
-                              <span key={l} className="tm-chip border max-w-[4.5rem] truncate px-2 py-0.5 rounded-full text-caption1 font-medium" style={cssVars({ '--chip': color })}>
-                                {l}
-                              </span>
-                            )
-                          })}
-                          {labels.length > 2 && <span className="text-caption1 text-gray-400 shrink-0">+{labels.length - 2}</span>}
-                        </span>
-                      )}
+                      <StatusTag torrent={torrent} />
                     </div>
 
-                    {/* 元信息：下行 / 上行 · 分享率 · 做种/剩余。
-                        宽屏保持一整行紧凑排列（相邻卡片高度一致）；窄屏允许折行，
-                        而不是把塞不下的部分截断——此前 flex-nowrap + overflow-hidden
-                        在窄屏会把「做种时长」直接吃掉，信息静默丢失。
-                        速度与分享率各自 shrink-0 保住，只有尾部的做种/剩余可折到第二行 */}
-                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 md:gap-x-2.5 md:flex-nowrap text-caption1 md:text-footnote text-gray-500 dark:text-gray-400 mt-1 min-w-0">
+                    {/* 第三层：实时速度 + 主指标（移动端标签靠右同列）。
+                        宽屏保留完整元信息（分享率 · 归属 · 做种时长 / 剩余）；窄屏只留
+                        一个最重要指标：未完成显示 ETA，已完成显示分享率，做种时长与
+                        下载器归属收进详情。速度为 0 用中性灰，>0 才上绿/蓝。 */}
+                    <div className="flex items-center gap-x-1.5 md:gap-x-2.5 md:flex-nowrap text-caption1 md:text-footnote text-gray-600 dark:text-gray-300 mt-1 min-w-0 tm-glass-label">
                       <span className="shrink-0 inline-flex items-center gap-x-1.5 md:gap-x-2.5">
-                        <span className="tm-mono text-green-600 dark:text-green-400">↓{formatSpeed(torrent.rateDownload)}</span>
-                        <span className="tm-mono text-blue-600 dark:text-blue-400">↑{formatSpeed(torrent.rateUpload)}</span>
+                        <span className={cn('tm-mono', torrent.rateDownload > 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-600 dark:text-gray-300')}>↓{formatSpeed(torrent.rateDownload)}</span>
+                        <span className={cn('tm-mono', torrent.rateUpload > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-600 dark:text-gray-300')}>↑{formatSpeed(torrent.rateUpload)}</span>
                       </span>
-                      <span className="inline-flex items-center gap-x-1.5 md:gap-x-2.5 min-w-0 flex-wrap">
+                      {/* 桌面完整元信息 */}
+                      <span className="hidden md:inline-flex items-center gap-x-2.5 min-w-0 flex-wrap">
                         <Sep />
                         <span className="tm-mono shrink-0">{t('columns.ratio')} {formatRatio(torrent.uploadRatio)}</span>
                         {/* 归属下载器（仅聚合视图有值）：TR/QB 徽标 + 服务器名 */}
@@ -361,17 +345,48 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                         )}
                         {seedingFor && (
                           <>
-                            <Sep className="hidden md:inline" />
+                            <Sep />
                             <span className="text-gray-400 dark:text-gray-500 truncate min-w-0">{seedingFor}</span>
                           </>
                         )}
                         {eta && (
                           <>
-                            <Sep className="hidden md:inline" />
-                            <span className="truncate min-w-0">{eta}</span>
+                            <Sep />
+                            <span className="tm-mono truncate min-w-0">{eta}</span>
                           </>
                         )}
                       </span>
+                      {/* 移动端主指标：未完成 ETA，已完成分享率 */}
+                      {!isDone && eta && (
+                        <span className="md:hidden inline-flex items-center gap-x-1.5 min-w-0">
+                          <Sep />
+                          <span className="tm-mono truncate min-w-0">{eta}</span>
+                        </span>
+                      )}
+                      {isDone && (
+                        <span className="md:hidden inline-flex items-center gap-x-1.5 min-w-0">
+                          <Sep />
+                          <span className="tm-mono shrink-0">{t('columns.ratio')} {formatRatio(torrent.uploadRatio)}</span>
+                        </span>
+                      )}
+                      {/* 移动端标签：第三行右侧，最多 2 个，其余收进 +N；空间不足时标签先收缩 */}
+                      {labels.length > 0 && (
+                        <span className="md:hidden ml-auto flex items-center gap-1 min-w-0 shrink">
+                          {labels.slice(0, 2).map((l) => {
+                            const color = tagColor(l)
+                            return (
+                              <span key={l} className="tm-chip border max-w-[4.5rem] min-w-0 truncate px-2 py-0.5 rounded-full text-caption1 font-medium" style={cssVars({ '--chip': color })}>
+                                {l}
+                              </span>
+                            )
+                          })}
+                          {labels.length > 2 && (
+                            <span className="tm-mono shrink-0 px-1.5 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                              +{labels.length - 2}
+                            </span>
+                          )}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -380,9 +395,10 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
           )
         })}
       </div>
-      {/* 移动端底部留白：悬浮胶囊静止时浮在列表之上，最后一张卡片原本会被它压住
-          半行信息（速度/剩余时间）。尾部补一段净空，滚到底时整张卡片仍可读 */}
-      {isMobile && <div aria-hidden className="h-16" />}
+      {/* 移动端底部留白：悬浮胶囊静止时浮在列表右下角，最后一张卡片原本会被它压住
+          半行信息（速度/主指标）。尾部补一段净空，滚到底时整张卡片仍可读；
+          安全区已由 tm-scroll 的 --pad-bottom 收口，这里不再叠加 env(safe-area-*) */}
+      {isMobile && <div aria-hidden className="h-20" />}
       <EditModals target={editTarget} onClose={() => setEditTarget(null)} />
       <DeferredDialog open={!!removeIds}>
         <LazyRemoveTorrentDialog open={!!removeIds} ids={removeIds ?? []} onClose={() => setRemoveIds(null)} />

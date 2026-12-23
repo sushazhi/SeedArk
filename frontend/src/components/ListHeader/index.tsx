@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowDownUp, ArrowUpDown, FilePlus2, LayoutGrid, LayoutList, RefreshCw } from 'lucide-react'
+import { ArrowDownUp, ArrowUpDown, LayoutGrid, LayoutList, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { torrentApi } from '@/api/torrent'
 import { useAppStore } from '@/stores/appStore'
@@ -56,7 +56,7 @@ const SORT_OPTIONS = [
 const SORT_LABEL: Record<string, string> = Object.fromEntries(SORT_OPTIONS.map((o) => [o.key, o.label]))
 
 // 排序 / 视图切换 / 刷新 控制组（桌面端并入 TopBar，移动端留在 ListHeader）
-export function ListControls({ compact, isMobile, onOpenCreate }: { compact?: boolean; isMobile?: boolean; onOpenCreate?: () => void }) {
+export function ListControls({ compact, isMobile }: { compact?: boolean; isMobile?: boolean }) {
   const { t } = useTranslation()
   const { isCoarse } = useResponsive()
   const sortField = useAppStore((s) => s.sortField)
@@ -80,6 +80,7 @@ export function ListControls({ compact, isMobile, onOpenCreate }: { compact?: bo
   const big = isMobile || isCoarse
   const iconBtn = big ? 'h-11 w-11 rounded-full' : compact ? 'h-9 w-9 rounded-full' : 'h-8 w-8 rounded-lg'
   const iconSize = big ? 'w-5 h-5' : 'w-4 h-4'
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60'
 
   const refresh = async () => {
     setRefreshing(true)
@@ -96,12 +97,13 @@ export function ListControls({ compact, isMobile, onOpenCreate }: { compact?: bo
 
   return (
     <div className={cn('flex items-center gap-1.5 shrink-0', compact && 'gap-0.5')}>
-      {/* 排序 */}
+      {/* 排序（两端常驻） */}
       <Popover open={sortOpen} onOpenChange={setSortOpen}>
         <PopoverTrigger asChild>
           <button
             className={cn(
               iconBtn,
+              focusRing,
               'flex items-center justify-center transition-colors',
               sortField !== 'name'
                 ? 'text-primary bg-primary/10'
@@ -126,7 +128,7 @@ export function ListControls({ compact, isMobile, onOpenCreate }: { compact?: bo
                   key={opt.key}
                   onClick={() => { changeSort(opt.key); setSortOpen(false) }}
                   className={cn(
-                    'w-full flex items-center justify-between px-2.5 rounded-lg text-footnote transition-colors',
+                    'w-full flex items-center justify-between px-2.5 rounded-lg text-footnote transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
                     big ? 'min-h-11' : 'py-1.5',
                     isActive
                       ? 'bg-primary/15 text-primary font-medium'
@@ -142,12 +144,13 @@ export function ListControls({ compact, isMobile, onOpenCreate }: { compact?: bo
         </PopoverContent>
       </Popover>
 
-      {/* 视图切换（移动端隐藏） */}
+      {/* 视图切换（桌面端常驻） */}
       {!isMobile && (
         <button
           onClick={() => setViewMode(viewMode === 'grid' ? 'table' : 'grid')}
           className={cn(
             iconBtn,
+            focusRing,
             'flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/60 dark:hover:bg-white/10 transition-colors',
           )}
           title={viewMode === 'grid' ? t('dashboard.viewTable') : t('dashboard.viewGrid')}
@@ -157,11 +160,13 @@ export function ListControls({ compact, isMobile, onOpenCreate }: { compact?: bo
         </button>
       )}
 
-      {/* 刷新 */}
+      {/* 刷新（两端常驻）：手动刷新是兜底动作，放在排序旁边一眼可见，
+          不再收进 ⋯ 菜单，也不塞进底部「+」（「+」只表达创建/添加） */}
       <button
         onClick={() => void refresh()}
         className={cn(
           iconBtn,
+          focusRing,
           'flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/60 dark:hover:bg-white/10 transition-colors',
         )}
         title={t('common.refresh')}
@@ -169,27 +174,12 @@ export function ListControls({ compact, isMobile, onOpenCreate }: { compact?: bo
       >
         <RefreshCw className={cn(iconSize, refreshing && 'animate-spin')} />
       </button>
-
-      {/* 创建种子：移动端与统计仪表并排（桌面端入口在顶栏） */}
-      {isMobile && onOpenCreate && (
-        <button
-          onClick={onOpenCreate}
-          className={cn(
-            iconBtn,
-            'flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/60 dark:hover:bg-white/10 transition-colors',
-          )}
-          title={t('createTorrent.title')}
-          aria-label={t('createTorrent.title')}
-        >
-          <FilePlus2 className={iconSize} />
-        </button>
-      )}
     </div>
   )
 }
 
 // 主区标题栏：分类标题（点击下拉切换状态分组）+ 计数 + 排序/视图/刷新（仅移动端渲染）
-export function ListHeader({ count, isMobile, onOpenCreate }: { count: number; isMobile?: boolean; onOpenCreate?: () => void }) {
+export function ListHeader({ count, isMobile }: { count: number; isMobile?: boolean }) {
   const { t } = useTranslation()
   const filters = useAppStore((s) => s.filters)
   const setFilters = useAppStore((s) => s.setFilters)
@@ -211,18 +201,18 @@ export function ListHeader({ count, isMobile, onOpenCreate }: { count: number; i
   }
 
   return (
-    <div className="tm-dock glass-panel rounded-dock min-h-14 px-4 py-1.5 flex items-center gap-3">
-      {/* 标题 + 计数：点击展开状态分组下拉，快速切换分类（移动端一级页用 Large Title 34/41） */}
+    <div className="tm-dock glass-panel rounded-dock min-h-11 px-4 py-1.5 flex items-center gap-3">
+      {/* 标题 + 计数：点击展开状态分组下拉，快速切换分类（移动端标题收到 title1 20px） */}
       <Popover open={statusOpen} onOpenChange={setStatusOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
             aria-label={t('nav.filter')}
-            className="flex items-center min-w-0 min-h-11 -my-1 -ml-1 pl-1 pr-1.5 rounded-lg transition-colors hover:bg-white/60 dark:hover:bg-white/10 active:bg-white/80 dark:active:bg-white/15"
+            className="flex items-center min-w-0 min-h-11 -my-1 -ml-1 pl-1 pr-1.5 rounded-lg transition-colors hover:bg-white/60 dark:hover:bg-white/10 active:bg-white/80 dark:active:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             {/* 文字基线对齐由内层负责：按钮自身 44pt 高，直接 baseline 会把文字锚到顶部而偏上 */}
             <span className="flex items-baseline gap-1.5 min-w-0">
-              <span className="text-large-title font-semibold tracking-large-title text-gray-800 dark:text-gray-100 whitespace-nowrap shrink-0">{t(titleKey)}</span>
+              <span className="text-title1 font-semibold text-gray-800 dark:text-gray-100 whitespace-nowrap shrink-0">{t(titleKey)}</span>
               <span className="text-footnote text-gray-400 tm-mono truncate min-w-0">{`(${count})`}</span>
             </span>
           </button>
@@ -238,7 +228,7 @@ export function ListHeader({ count, isMobile, onOpenCreate }: { count: number; i
                   key={item.key}
                   onClick={() => pickStatus(item.key)}
                   className={cn(
-                    'w-full flex items-center gap-2.5 px-2.5 rounded-lg text-footnote transition-colors min-h-11',
+                    'w-full flex items-center gap-2.5 px-2.5 rounded-lg text-footnote transition-colors min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
                     isActive
                       ? 'bg-primary/15 text-primary font-medium'
                       : 'text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/10',
@@ -274,7 +264,7 @@ export function ListHeader({ count, isMobile, onOpenCreate }: { count: number; i
       </Popover>
 
       <div className="ml-auto flex items-center gap-1.5 shrink-0">
-        <ListControls isMobile onOpenCreate={onOpenCreate} />
+        <ListControls isMobile />
       </div>
     </div>
   )

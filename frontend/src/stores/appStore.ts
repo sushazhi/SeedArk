@@ -15,6 +15,10 @@ const RETIRED_THEME_PRESETS: Record<string, string> = {
   pink: 'blue',
 }
 
+// 非「状态」分组（目录/标签/站点/错误/下载器）对新用户默认折叠。
+// 已持久化的显式偏好原样保留，升级时不强制展开或收起；缺失的键回落到该缺省值。
+const DEFAULT_SIDEBAR_COLLAPSED: SidebarCollapsed = { labels: true, dirs: true, sites: true, error: true, servers: true }
+
 // pruneSelection 剔除选区中已不存在的种子 id。
 // 无变化时返回原数组，避免无谓的重渲染。
 function pruneSelection(selectedIds: number[], torrents: Torrent[]): number[] {
@@ -180,7 +184,7 @@ export const useAppStore = create<AppState>()(
       groupShowSize: true,
       showStats: true,
       viewMode: 'grid',
-      sidebarCollapsed: { labels: false, dirs: false, sites: false, error: false, servers: false },
+      sidebarCollapsed: { ...DEFAULT_SIDEBAR_COLLAPSED },
       reduceGlass: false,
       reduceMotion: false,
       moreContrast: false,
@@ -372,7 +376,7 @@ export const useAppStore = create<AppState>()(
             return RETIRED_THEME_PRESETS[saved] ?? (THEME_PRESET_IDS.has(saved) ? saved : 'blue')
           })(),
           wallpaper: p.wallpaper ?? '',
-          sidebarCollapsed: { servers: false, ...(p.sidebarCollapsed ?? { labels: false, dirs: false, sites: false, error: false }) },
+          sidebarCollapsed: { ...DEFAULT_SIDEBAR_COLLAPSED, ...(p.sidebarCollapsed ?? {}) },
         }
       },
     },

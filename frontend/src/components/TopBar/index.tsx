@@ -11,7 +11,6 @@ import {
   Gauge,
   Globe,
   Menu,
-  MoreHorizontal,
   Pause,
   Play,
   Plus,
@@ -48,7 +47,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -91,7 +89,7 @@ function ToolBtn({ icon: Icon, title, onClick, danger, disabled, large }: {
       aria-label={title}
       className={cn(
         large ? 'h-11 w-11' : 'h-9 w-9',
-        'tm-press flex items-center justify-center rounded-full shrink-0',
+        'tm-press flex items-center justify-center rounded-full shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
         disabled
           ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
           : danger
@@ -384,12 +382,12 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           </button>
         )}
 
-        {/* Logo + 标题 */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        {/* Logo + 标题：移动端隐藏圆标与文字（抽屉/头像已承担品牌），宽度让给搜索 */}
+        <div className="hidden sm:flex items-center gap-2.5 shrink-0">
           <span className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--brand-grad-from)] to-[var(--brand-grad-to)] flex items-center justify-center shadow-[0_4px_14px_color-mix(in_srgb,var(--color-primary)_34%,transparent)]">
             <span className="text-brand-foreground font-semibold text-body tracking-tight">SA</span>
           </span>
-          <div className="leading-tight hidden sm:flex items-center gap-2">
+          <div className="leading-tight flex items-center gap-2">
             <span className="font-semibold text-subhead text-gray-800 dark:text-gray-100">
               <span className="text-primary">SeedArk</span>
               {id === 'fnos' && <span className="text-gray-400 dark:text-gray-500 font-medium text-body"> for fnOS</span>}
@@ -429,7 +427,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
               aria-label={t('topbar.searchAria')}
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
-              placeholder={t('topbar.searchPlaceholder')}
+              placeholder={isMobile ? t('common.search') : t('topbar.searchPlaceholder')}
               // 语法提示挂在 title 上：不占版面，鼠标停留即可看到「还能怎么搜」
               title={t('topbar.searchSyntax')}
               className={cn(
@@ -483,12 +481,15 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           </div>
         )}
 
-        {/* 右侧操作：只保留高频项（排序/视图/刷新/添加/头像），
-            低频的宿主目录与创建种子收进 ⋯ 溢出菜单。
-            此前这条常驻 9 颗图标按钮，顶栏永远处于"满配"状态，视觉上没有落点 */}
+        {/* 右侧操作按「列表控制 → 运行与工具 → 主操作 → 全局」从左到右排布：
+            排序/视图/刷新 | 限速/自动化 | 保种台/清理/创建种子 | 添加任务 | 通知/头像。
+            快捷图标上限 8 颗，全部平铺不加溢出菜单；后续新增入口超出上限时再引入 ⋯ 收纳。
+            宿主目录操作低频，收进头像菜单 */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* 排序 / 视图 / 刷新（桌面端并入顶栏，移动端在 ListHeader） */}
           {!isMobile && <ListControls compact />}
+
+          {!isMobile && <span className="w-px h-5 bg-gray-200 dark:bg-white/10 mx-0.5 shrink-0" aria-hidden />}
 
           {/* 限速：全局限速 + 备用限速快捷控制（桌面端） */}
           {!isMobile && <SpeedLimitPopover />}
@@ -530,49 +531,18 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
             </DropdownMenu>
           )}
 
-          {/* 清理已完成种子：移动端在底部胶囊，桌面端放右上角 */}
-          {!isMobile && (
-            <ToolBtn icon={Eraser} title={t('batchClean.title')} disabled={!hasCompleted} onClick={onOpenClean} />
-          )}
-
           {/* 保种台：桌面端留在顶栏，移动端移到底部胶囊。
               移动端顶栏右侧只剩一个窄条，还要容纳批量操作与头像；同一颗入口两处都在，
               既挤掉搜索框，又和胶囊里的「添加」撞图标（两者都曾用 Sprout）。 */}
           {!isMobile && <ToolBtn icon={Sprout} title={t('pt.title')} onClick={onOpenPT} />}
 
+          {/* 清理已完成种子：移动端在底部胶囊，桌面端放右上角；条件置灰的按钮远离主操作 */}
           {!isMobile && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  className="tm-press h-9 w-9 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                  aria-label={t('topbar.moreActions')}
-                  title={t('topbar.moreActions')}
-                >
-                  <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="glass-panel-strong w-56" align="end">
-                <DropdownMenuItem className="text-footnote gap-2" onSelect={onOpenCreate}>
-                  <FilePlus2 className="w-4 h-4 text-primary" />
-                  {t('createTorrent.title')}
-                </DropdownMenuItem>
-                {/* 宿主快捷操作：仅宿主支持文件管理器时显示 */}
-                {can('fs.revealPath') && (
-                  <>
-                    <DropdownMenuSeparator className="my-0.5" />
-                    <DropdownMenuItem className="text-footnote gap-2" onSelect={() => void openDownloadDir()}>
-                      <FolderOpen className="w-4 h-4 text-primary" />
-                      {t('action.openDownloadDir')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className="text-footnote gap-2" onSelect={() => void configDir()}>
-                      <FolderCog className="w-4 h-4 text-primary" />
-                      {t('action.configDir')}
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <ToolBtn icon={Eraser} title={t('batchClean.title')} disabled={!hasCompleted} onClick={onOpenClean} />
           )}
+
+          {/* 创建种子：低频但有独立入口，紧邻「添加任务」归为新增类操作 */}
+          {!isMobile && <ToolBtn icon={FilePlus2} title={t('createTorrent.title')} onClick={onOpenCreate} />}
 
           {!isMobile && (
             <Button
@@ -676,6 +646,26 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
                 <Settings className="w-4 h-4 text-gray-500" />
                 {t('common.settings')}
               </button>
+              {/* 宿主快捷操作：仅宿主支持文件管理器时显示，从顶栏 ⋯ 移入头像菜单 */}
+              {can('fs.revealPath') && (
+                <>
+                  <div className="mx-1.5 my-1 h-px bg-gray-200/70 dark:bg-white/10" />
+                  <button
+                    onClick={() => { setAvatarOpen(false); void openDownloadDir() }}
+                    className="w-full flex items-center gap-2 px-3 py-3 rounded-lg text-body text-left hover:bg-white/60 dark:hover:bg-white/10"
+                  >
+                    <FolderOpen className="w-4 h-4 text-primary" />
+                    {t('action.openDownloadDir')}
+                  </button>
+                  <button
+                    onClick={() => { setAvatarOpen(false); void configDir() }}
+                    className="w-full flex items-center gap-2 px-3 py-3 rounded-lg text-body text-left hover:bg-white/60 dark:hover:bg-white/10"
+                  >
+                    <FolderCog className="w-4 h-4 text-primary" />
+                    {t('action.configDir')}
+                  </button>
+                </>
+              )}
             </PopoverContent>
           </Popover>
         </div>

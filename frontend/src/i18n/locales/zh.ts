@@ -337,7 +337,6 @@ export default {
     openNav: '打开导航菜单',
     quickSettings: '打开快速设置：主题与语言',
     addTask: '添加任务',
-    moreActions: '更多操作：创建种子、打开目录',
     speedLimit: '限速',
     altSpeedOn: '启用备用限速',
     selectAllFiltered: '全选当前结果（{{n}} 项）',
@@ -348,6 +347,7 @@ export default {
   // tracker 健康度横幅：整站不可达 / 客户端被拒时才出现
   trackerHealth: {
     unreachable: '已连续 {{elapsed}} 无法连接',
+    unreachableShort: '已断连 {{elapsed}}',
     rejected: '拒绝了本客户端（{{result}}）',
     noDetail: '无详情',
     affected: '影响 {{n}} 个种子',
