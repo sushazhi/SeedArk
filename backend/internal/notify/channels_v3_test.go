@@ -162,7 +162,7 @@ func TestWeChatClawBotSender(t *testing.T) {
 		gotAuth = r.Header.Get("Authorization")
 		gotUIN = r.Header.Get("X-WECHAT-UIN")
 		_ = json.NewDecoder(r.Body).Decode(&sendBody)
-		_, _ = w.Write([]byte(`{"ret":0}`))
+		_, _ = w.Write([]byte(`{"message_id":7541515282856155784}`))
 	}))
 	defer srv.Close()
 

@@ -129,8 +129,12 @@ func (s *Service) persistClawBotStateLocked() {
 		return
 	}
 	if err := os.Rename(tmpName, s.clawPath); err != nil {
-		os.Remove(tmpName)
-		slog.Warn("通知：写入微信 ClawBot 状态失败", "err", err)
+		// 部分 Windows 环境（目录 ACL 限制删除/替换）下 Rename 会返回 Access denied，
+		// 退化为直接覆盖写入，避免状态（接收用户与 context_token）丢失。
+		if writeErr := os.WriteFile(s.clawPath, data, 0o600); writeErr != nil {
+			os.Remove(tmpName)
+			slog.Warn("通知：写入微信 ClawBot 状态失败", "err", err, "fallbackErr", writeErr)
+		}
 	}
 }
 
@@ -618,52 +622,50 @@ func (s *Service) sendWeChatClawBot(ctx context.Context, cfg map[string]string, 
 	base := s.clawbotBaseURL(cfg["baseUrl"])
 	text := truncateUTF8(renderText(n), 3000)
 
-	var lastErr error
-	for _, candidate := range clawBotUserCandidates(target) {
-		msg := map[string]any{
-			// iLink 协议要求出站消息的 from_user_id 必须为空，由服务端根据 token 填充；
-			// 填入 accountId 会被判为 invalid arguments。
-			"from_user_id":  "",
-			"to_user_id":    candidate,
-			"client_id":     "seedark-" + randomHex(16),
-			"message_type":  2,
-			"message_state": 2,
-			"item_list": []map[string]any{
-				{"type": 1, "text_item": map[string]string{"text": text}},
-			},
-		}
-		if contextToken != "" {
-			msg["context_token"] = contextToken
-		}
-		body := map[string]any{
-			"msg": msg,
-			"base_info": map[string]string{
-				"channel_version": clawBotChannelVersion,
-			},
-		}
-		for _, endpoint := range []string{
-			base + "/ilink/bot/sendmessage",
-			base + "/ilink/bot/sendmessage?bot_type=3",
-		} {
-			raw, _, err := s.postJSON(ctx, s.client, endpoint, clawBotHeaders(token, true), body)
-			payload := parseJSONObject(raw)
-			if err == nil && !clawBotPayloadIsFailure(payload) {
-				return nil
-			}
-			if err != nil {
-				lastErr = err
-			} else {
-				lastErr = fmt.Errorf("%s", clawBotErrMessage(payload, raw))
-			}
-		}
+	msg := map[string]any{
+		// iLink 协议要求出站消息的 from_user_id 必须为空，由服务端根据 token 填充。
+		"from_user_id":  "",
+		"to_user_id":    target,
+		"client_id":     "seedark-" + randomHex(16),
+		"message_type":  2,
+		"message_state": 2,
+		"item_list": []map[string]any{
+			{"type": 1, "text_item": map[string]string{"text": text}},
+		},
 	}
-	if lastErr == nil {
-		lastErr = errors.New("发送请求失败")
+	if contextToken != "" {
+		msg["context_token"] = contextToken
 	}
-	if strings.Contains(strings.ToLower(lastErr.Error()), "invalid arguments") && contextToken == "" {
-		return fmt.Errorf("微信 ClawBot 发送失败：%w（缺少会话令牌，请先在微信中向机器人发送一条消息后重试）", lastErr)
+	body := map[string]any{
+		"msg": msg,
+		"base_info": map[string]string{
+			"channel_version": clawBotChannelVersion,
+		},
 	}
-	return fmt.Errorf("微信 ClawBot 发送失败：%w", lastErr)
+	endpoint := base + "/ilink/bot/sendmessage"
+	raw, status, err := s.postJSON(ctx, s.client, endpoint, clawBotHeaders(token, true), body)
+	if err != nil {
+		slog.Warn("通知：微信 ClawBot 发送失败", "endpoint", endpoint, "toUser", target,
+			"hasContextToken", contextToken != "", "err", err)
+		return fmt.Errorf("微信 ClawBot 发送失败：%w", err)
+	}
+	payload := parseJSONObject(raw)
+	if !clawBotPayloadIsFailure(payload) {
+		return nil
+	}
+	errMsg := clawBotErrMessage(payload, raw)
+	slog.Warn("通知：微信 ClawBot 被服务端拒绝", "endpoint", endpoint, "toUser", target,
+		"hasContextToken", contextToken != "", "status", status,
+		"response", truncateRunes(strings.TrimSpace(string(raw)), 300))
+	lowerMsg := strings.ToLower(strings.TrimSpace(errMsg))
+	if lowerMsg == "prepare failed" {
+		// iLink 对同一 Bot 向同一用户的连续下行有频率/条数窗口限制，触发后短时间内所有发送都会被拒。
+		return errors.New("微信 ClawBot 发送失败：prepare failed（服务端限流，请等待几分钟并在微信中向机器人发送一条消息后重试）")
+	}
+	if contextToken == "" && lowerMsg == "invalid arguments" {
+		return fmt.Errorf("微信 ClawBot 发送失败：%s（缺少会话令牌，请先在微信中向机器人发送一条消息后重试）", errMsg)
+	}
+	return fmt.Errorf("微信 ClawBot 发送失败：%s", errMsg)
 }
 
 func (s *Service) resolveClawBotTarget(cfg map[string]string) (string, string) {
@@ -936,7 +938,11 @@ func clawBotPayloadIsFailure(payload map[string]any) bool {
 	if explicit := clawBotExplicitSuccess(payload); explicit != nil {
 		return !*explicit
 	}
-	if msg := clawBotErrMessage(payload, nil); msg != "" {
+	// iLink sendmessage 成功时只返回 {"message_id": ...}，不带 ret/errmsg 字段。
+	if pickString(payload, "message_id", "msg_id", "messageId", "msgId") != "" {
+		return false
+	}
+	if msg := pickString(payload, "errmsg", "error", "error_msg", "message", "detail", "msg"); msg != "" {
 		lower := strings.ToLower(strings.TrimSpace(msg))
 		if lower != "ok" && lower != "success" && lower != "succeed" && lower != "sent" {
 			return true
