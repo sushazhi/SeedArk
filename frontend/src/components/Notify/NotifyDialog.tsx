@@ -25,7 +25,7 @@ export function NotifyDialog({ open, onClose }: { open: boolean; onClose: () => 
             <Bell className="h-5 w-5 shrink-0 text-primary" />
             <span>{t('notify.title')}</span>
             {unread > 0 && (
-              <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-semibold leading-none text-white">
+              <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-caption2 font-semibold leading-none text-white">
                 {unread > 99 ? '99+' : unread}
               </span>
             )}
@@ -44,7 +44,7 @@ export function NotifyDialog({ open, onClose }: { open: boolean; onClose: () => 
                 <Icon className="h-4 w-4" />
                 {t(`notify.tab.${id}`)}
                 {id === 'notifications' && unread > 0 && (
-                  <span className="rounded-full bg-primary/12 px-1.5 text-[10px] font-semibold leading-[18px] text-primary">
+                  <span className="rounded-full bg-primary/12 px-1.5 text-caption2 font-semibold leading-[18px] text-primary">
                     {unread > 99 ? '99+' : unread}
                   </span>
                 )}

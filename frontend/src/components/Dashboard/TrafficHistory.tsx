@@ -238,7 +238,7 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
       <div className="flex gap-1.5">
         {/* y 轴刻度用 HTML 而不是 SVG <text>：SVG 会随容器整体缩放，
             桌面端弹窗里文字会被放大到 20px 以上 */}
-        <div className="flex shrink-0 flex-col justify-between text-caption2 leading-none tabular-nums text-gray-400 dark:text-gray-500">
+        <div className="flex shrink-0 flex-col justify-between text-caption2 leading-none tm-num text-gray-400 dark:text-gray-500">
           <span className="-translate-y-1/2">{formatBytes(yMax)}</span>
           <span>{formatBytes(yMax / 2)}</span>
           <span className="translate-y-1/2">{formatBytes(0)}</span>
@@ -301,10 +301,10 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
                 className="pointer-events-none absolute z-10 rounded-lg border border-gray-200/70 bg-white/95 px-2 py-1 text-caption1 shadow-lg backdrop-blur dark:border-white/10 dark:bg-gray-900/95"
                 style={{ left: `${cursorX}%`, top: `${cursorY}%`, transform: `translate(${tooltipX}, ${tooltipY})` }}
               >
-                <div className="whitespace-nowrap tabular-nums text-gray-500 dark:text-gray-400">
+                <div className="whitespace-nowrap tm-num text-gray-500 dark:text-gray-400">
                   {formatDate(cursor.t, EXACT_FMT[range])}
                 </div>
-                <div className="mt-0.5 flex gap-2 whitespace-nowrap tabular-nums">
+                <div className="mt-0.5 flex gap-2 whitespace-nowrap tm-num">
                   <span className="text-green-600 dark:text-green-400">
                     ↓ {formatBytes(cursor.down)}
                   </span>
@@ -318,7 +318,7 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
           {/* 屏读用户看不到悬停，用方向键也能逐点走 */}
           <span className="sr-only">{t('traffic.keyboardHint')}</span>
           {/* x 轴刻度与图同宽同一列：不靠左内边距猜 y 轴标签的宽度 */}
-          <div className="mt-0.5 flex justify-between text-caption2 tabular-nums text-gray-400 dark:text-gray-500">
+          <div className="mt-0.5 flex justify-between text-caption2 tm-num text-gray-400 dark:text-gray-500">
             {ticks.map((tk) => (
               <span key={tk.idx}>{formatDate(tk.t, AXIS_FMT[range])}</span>
             ))}

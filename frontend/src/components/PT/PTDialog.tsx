@@ -157,7 +157,7 @@ function StatCard({ label, value, hint, tone }: { label: string; value: string; 
     <div className="glass-subcard rounded-tile px-3 py-2">
       <p className="truncate text-caption1 text-gray-500 dark:text-gray-400">{label}</p>
       <p
-        className={cn('mt-0.5 truncate text-title2 font-semibold tabular-nums')}
+        className={cn('mt-0.5 truncate text-title2 font-semibold tm-num')}
         style={tone ? { color: tone === 'warn' ? 'var(--color-status-error)' : 'var(--color-status-seeding)' } : undefined}
       >
         {value}
@@ -516,10 +516,10 @@ function OverviewTab() {
                           )}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-gray-500 dark:text-gray-400">{s.count}</td>
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right tm-num text-gray-500 dark:text-gray-400">{s.count}</td>
                       {/* 今日上传增量：非 exact 时挂 ≈ 并把口径放进 title，避免把它读成精确值 */}
                       <td
-                        className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-green-600 dark:text-green-400"
+                        className="whitespace-nowrap px-3 py-1.5 text-right tm-num text-green-600 dark:text-green-400"
                         title={t(`pt.today.${s.todayQuality}`)}
                       >
                         {s.uploadedToday > 0 ? (
@@ -531,7 +531,7 @@ function OverviewTab() {
                           <span className="text-gray-400 dark:text-gray-500">—</span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right tm-num">
                         {formatBytes(s.size)}
                         {s.budgetBytes > 0 && (
                           <span className="ml-1 text-caption2 text-gray-400">/ {formatBytes(s.budgetBytes)}</span>
@@ -540,7 +540,7 @@ function OverviewTab() {
                       {/* v3.1 时魔列：与概览时魔卡片同一个实现（bonusForSite），两处数字不同就是 bug。
                           bonusSet=false 时：接了数据源但读数还不够 → 「—」+ 原因（title）；
                           完全没数据 → 只有「—」。配了但算出 0 仍显示 0/h——「不知道」不能冒充「没有」 */}
-                      <td className="whitespace-nowrap pl-3 py-1.5 text-right tabular-nums">
+                      <td className="whitespace-nowrap pl-3 py-1.5 text-right tm-num">
                         {s.bonusSet ? (
                           <span title={bonusCellTitle(s, t)}>
                             {s.bonusEngine === 'measured' && (
@@ -589,9 +589,9 @@ function OverviewTab() {
                 <tbody>
                   {upcoming.map((d) => (
                     <tr key={d.date} className="border-t border-gray-200/60 dark:border-white/10">
-                      <td className="py-1.5 pr-2 tabular-nums">{d.date}</td>
-                      <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-gray-500 dark:text-gray-400">{d.count}</td>
-                      <td className="whitespace-nowrap pl-2 py-1.5 text-right tabular-nums">{formatBytes(d.bytes)}</td>
+                      <td className="py-1.5 pr-2 tm-num">{d.date}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num text-gray-500 dark:text-gray-400">{d.count}</td>
+                      <td className="whitespace-nowrap pl-2 py-1.5 text-right tm-num">{formatBytes(d.bytes)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -642,7 +642,7 @@ function CalendarTab() {
         <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => shift(-1)} aria-label={t('pt.calendar.prev')}>
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <span className="min-w-[6.5rem] text-center text-body font-semibold tabular-nums">{month}</span>
+        <span className="min-w-[6.5rem] text-center text-body font-semibold tm-num">{month}</span>
         <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => shift(1)} aria-label={t('pt.calendar.next')}>
           <ChevronRight className="h-4 w-4" />
         </Button>
@@ -697,10 +697,10 @@ function CalendarTab() {
                     isToday && !active && 'border-primary/40',
                   )}
                 >
-                  <span className="text-caption1 tabular-nums text-gray-500 dark:text-gray-400">{day}</span>
+                  <span className="text-caption1 tm-num text-gray-500 dark:text-gray-400">{day}</span>
                   {entry && (
                     <>
-                      <span className="text-caption1 font-semibold tabular-nums">{formatBytes(entry.bytes)}</span>
+                      <span className="text-caption1 font-semibold tm-num">{formatBytes(entry.bytes)}</span>
                       <span className="flex items-center gap-1 text-caption2 text-gray-500 dark:text-gray-400">
                         {entry.count}
                         {entry.ready && (
@@ -748,7 +748,7 @@ function CalendarTab() {
                       {tor.name}
                     </span>
                     <span className="hidden shrink-0 text-gray-500 dark:text-gray-400 sm:inline">{tor.site || t('pt.unknownSite')}</span>
-                    <span className="w-20 shrink-0 text-right tabular-nums">{formatBytes(tor.size)}</span>
+                    <span className="w-20 shrink-0 text-right tm-num">{formatBytes(tor.size)}</span>
                     <span className="hidden w-24 shrink-0 text-right text-caption1 text-gray-500 dark:text-gray-400 sm:inline">
                       {t(`pt.reason.${tor.reason}`)}
                     </span>
@@ -1036,13 +1036,13 @@ function LedgerTab() {
                     {r.name}
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-gray-500 dark:text-gray-400">{r.site || t('pt.unknownSite')}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{formatBytes(r.size)}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{r.seedDays.toFixed(1)}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{formatRatio(r.ratio)}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{formatBytes(r.size)}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{r.seedDays.toFixed(1)}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{formatRatio(r.ratio)}</td>
                   {/* 实测增量：窗口不足一天时显示「—」（不是 0）；只有比全库窗口更短的
                       种子才挂 title 说明天数——和列头一致的行不需要逐行再解释一遍 */}
                   <td
-                    className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums"
+                    className="whitespace-nowrap px-2 py-1.5 text-right tm-num"
                     title={
                       r.windowDays === 0
                         ? t('pt.ledger.uploadedNoData')
@@ -1054,7 +1054,7 @@ function LedgerTab() {
                     {r.windowDays > 0 ? formatBytes(r.uploaded30d) : <span className="text-gray-400 dark:text-gray-500">—</span>}
                   </td>
                   {/* 今日增量：非 exact 时挂 ≈ 并给出原因 */}
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums" title={t(`pt.today.${r.todayQuality}`)}>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num" title={t(`pt.today.${r.todayQuality}`)}>
                     {r.uploadedToday > 0 ? (
                       <span className="text-green-600 dark:text-green-400">
                         {formatBytes(r.uploadedToday)}
@@ -1064,9 +1064,9 @@ function LedgerTab() {
                       <span className="text-gray-400 dark:text-gray-500">—</span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{r.efficiency.toFixed(1)}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{r.efficiency.toFixed(1)}</td>
                   {/* v3 做种/下载：未知要显示成「未知」而不是 0，否则会被读成「没人做种」 */}
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums" title={t('pt.ledger.swarmHint')}>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num" title={t('pt.ledger.swarmHint')}>
                     {r.seeders > 0 ? (
                       <span className="inline-flex items-center gap-1">
                         <span>{r.seeders}</span>
@@ -1082,12 +1082,12 @@ function LedgerTab() {
                       <span className="text-gray-400 dark:text-gray-500">{t('pt.swarmTag.unknown')}</span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums" title={t('pt.ledger.scarcityHint')}>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num" title={t('pt.ledger.scarcityHint')}>
                     <span className={cn(r.scarcity >= 80 && 'text-amber-600 dark:text-amber-300')}>{r.scarcity}</span>
                   </td>
                   {/* 时魔·GB：各站内核不同，同一个数在不同站是不同东西，所以必须把口径一起显示。
                       口径文案由后端给（它知道是 NPHP 估的边际值还是抄录的站点时魔摊到体积）。 */}
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums" title={r.bonusMethod || t('pt.ledger.bonusHint')}>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num" title={r.bonusMethod || t('pt.ledger.bonusHint')}>
                     {r.bonusPerGb > 0 ? (
                       <span className="inline-flex flex-col items-end leading-tight">
                         <span>{r.bonusPerGb.toFixed(3)}</span>
@@ -1100,7 +1100,7 @@ function LedgerTab() {
                     )}
                   </td>
                   <td
-                    className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums"
+                    className="whitespace-nowrap px-2 py-1.5 text-right tm-num"
                     title={r.ageSource === 'created' ? t('pt.ledger.ageCreated') : t('pt.ledger.ageClient')}
                   >
                     {r.ageDays > 0 ? Math.round(r.ageDays) : <span className="text-gray-400 dark:text-gray-500">—</span>}
@@ -1111,7 +1111,7 @@ function LedgerTab() {
                       <div className="h-1.5 w-14 overflow-hidden rounded-full bg-gray-200 dark:bg-white/10">
                         <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, r.score))}%`, background: 'var(--color-primary)' }} />
                       </div>
-                      <span className="tabular-nums">{r.score}</span>
+                      <span className="tm-num">{r.score}</span>
                     </div>
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5">
@@ -1136,7 +1136,7 @@ function LedgerTab() {
                     )}
                   </td>
                   {/* ② 连续无上传天数；0 表示还没有足够的采样数据，不判断 */}
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums" title={t('pt.ledger.idleHint')}>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num" title={t('pt.ledger.idleHint')}>
                     {r.idleDays > 0 ? (
                       <span className={cn(r.idleDays >= 7 && 'text-amber-600 dark:text-amber-300')}>{r.idleDays}</span>
                     ) : (
@@ -1353,7 +1353,7 @@ function VaultTab() {
                           <span className="min-w-0 flex-1 truncate" title={f.name}>
                             {f.name}
                           </span>
-                          <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">{formatBytes(f.size)}</span>
+                          <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400">{formatBytes(f.size)}</span>
                         </div>
                       ))}
                     </div>
@@ -1417,7 +1417,7 @@ function MatrixTab() {
                 </span>
                 {/* 真重复才给「可省」，其余一律不给数字 */}
                 {g.verdict === 'duplicate' && g.reclaimableBytes > 0 && (
-                  <span className="shrink-0 text-caption1 tabular-nums" style={{ color: 'var(--color-status-error)' }}>
+                  <span className="shrink-0 text-caption1 tm-num" style={{ color: 'var(--color-status-error)' }}>
                     {t('pt.matrix.reclaimable', { size: formatBytes(g.reclaimableBytes) })}
                   </span>
                 )}
@@ -1425,7 +1425,7 @@ function MatrixTab() {
                 <span className="shrink-0 text-caption1 text-gray-500 dark:text-gray-400">
                   {t('pt.matrix.copies', { count: g.copies.length })}
                 </span>
-                <span className="shrink-0 text-caption1 tabular-nums">{formatBytes(g.totalBytes)}</span>
+                <span className="shrink-0 text-caption1 tm-num">{formatBytes(g.totalBytes)}</span>
               </button>
               {openKey === g.key && (
                 <div className="mt-2 space-y-1.5 border-t border-gray-200/60 pt-2 dark:border-white/10">
@@ -1441,8 +1441,8 @@ function MatrixTab() {
                       </span>
                       <span className="min-w-0 flex-1 truncate">{c.site || t('pt.unknownSite')}</span>
                       <StatusChip status={c.status} />
-                      <span className="shrink-0 tabular-nums">{formatBytes(c.size)}</span>
-                      <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">↑{formatBytes(c.uploaded)}</span>
+                      <span className="shrink-0 tm-num">{formatBytes(c.size)}</span>
+                      <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400">↑{formatBytes(c.uploaded)}</span>
                     </div>
                   ))}
                 </div>
@@ -1832,9 +1832,9 @@ function SitesTab() {
                       </span>
                     )}
                   </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{p.minSeedDays}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{p.minRatio}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{p.hrSeedHours}</td>
+                  <td className="px-2 py-1.5 text-right tm-num">{p.minSeedDays}</td>
+                  <td className="px-2 py-1.5 text-right tm-num">{p.minRatio}</td>
+                  <td className="px-2 py-1.5 text-right tm-num">{p.hrSeedHours}</td>
                   {/* 时魔口径列：一眼看出哪些站还没配（会显示「—」）、它是哪一档、以及
                       公式估算用的是哪条曲线（log 站的时魔没有上限，混在一个列表里必须能分出来） */}
                   <td className="px-2 py-1.5 text-gray-500 dark:text-gray-400">

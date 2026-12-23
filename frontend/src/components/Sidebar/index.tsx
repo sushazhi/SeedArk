@@ -1220,7 +1220,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
         <SheetHeader className="border-b border-white/60 dark:border-white/10 pb-2">
           <SheetTitle className="flex items-center gap-2">
             <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[var(--brand-grad-from)] to-[var(--brand-grad-to)] flex items-center justify-center">
-              <span className="text-brand-foreground font-bold text-footnote">SA</span>
+              <span className="text-brand-foreground font-semibold text-footnote">SA</span>
             </span>
             <span className="text-primary">SeedArk</span>
             {id === 'fnos' && <span className="text-gray-400 dark:text-gray-500 font-medium text-footnote"> for fnOS</span>}

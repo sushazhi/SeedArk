@@ -97,7 +97,7 @@ function Card({ label, value, tone }: { label: string; value: string; tone?: str
   return (
     <div className="glass-subcard rounded-tile px-3 py-2">
       <p className="truncate text-caption1 text-gray-500 dark:text-gray-400">{label}</p>
-      <p className={cn('mt-0.5 truncate text-title2 font-semibold tabular-nums', tone)}>{value}</p>
+      <p className={cn('mt-0.5 truncate text-title2 font-semibold tm-num', tone)}>{value}</p>
     </div>
   )
 }

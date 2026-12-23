@@ -188,7 +188,7 @@ export function FarmPanel() {
         {data && (
           <span
             className={cn(
-              'rounded px-1.5 py-0.5 text-caption2 tabular-nums',
+              'rounded px-1.5 py-0.5 text-caption2 tm-num',
               data.coverageRatio >= 0.8
                 ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                 : 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
@@ -279,15 +279,15 @@ export function FarmPanel() {
           <div className="mb-2 grid grid-cols-3 gap-2 text-caption1">
             <div>
               <div className="text-gray-400 dark:text-gray-500">{t('pt.farm.uploaded', { days: data?.days ?? days })}</div>
-              <div className="tabular-nums">{formatBytes(data?.totals.uploaded ?? 0)}</div>
+              <div className="tm-num">{formatBytes(data?.totals.uploaded ?? 0)}</div>
             </div>
             <div>
               <div className="text-gray-400 dark:text-gray-500">{t('pt.farm.downloaded', { days: data?.days ?? days })}</div>
-              <div className="tabular-nums">{formatBytes(data?.totals.downloaded ?? 0)}</div>
+              <div className="tm-num">{formatBytes(data?.totals.downloaded ?? 0)}</div>
             </div>
             <div>
               <div className="text-gray-400 dark:text-gray-500">{t('pt.farm.daily')}</div>
-              <div className="tabular-nums">{formatBytes(data?.totals.dailyUpload ?? 0)}</div>
+              <div className="tm-num">{formatBytes(data?.totals.dailyUpload ?? 0)}</div>
             </div>
           </div>
 
@@ -353,7 +353,7 @@ export function FarmPanel() {
                 })}
               </div>
               {/* 悬停那天的明细：放在图下面而不是浮层里，窄屏也不会被裁 */}
-              <div className="mt-1 h-4 truncate text-caption2 tabular-nums text-gray-500 dark:text-gray-400">
+              <div className="mt-1 h-4 truncate text-caption2 tm-num text-gray-500 dark:text-gray-400">
                 {hover !== null && data ? (
                   <>
                     <span className="text-gray-600 dark:text-gray-300">{data.series[hover]}</span>
@@ -421,19 +421,19 @@ export function FarmPanel() {
                           <ChevronRight className={cn('mr-0.5 inline h-3 w-3 text-gray-400 transition-transform', expanded && 'rotate-90')} />
                           {s.site}
                         </td>
-                        <td className="whitespace-nowrap px-1.5 py-1 text-right tabular-nums">{formatBytes(s.uploaded)}</td>
-                        <td className="whitespace-nowrap px-1.5 py-1 text-right tabular-nums">
+                        <td className="whitespace-nowrap px-1.5 py-1 text-right tm-num">{formatBytes(s.uploaded)}</td>
+                        <td className="whitespace-nowrap px-1.5 py-1 text-right tm-num">
                           {s.downDays > 0 ? formatBytes(s.downloaded) : '—'}
                         </td>
-                        <td className="whitespace-nowrap px-1.5 py-1 text-right tabular-nums">
+                        <td className="whitespace-nowrap px-1.5 py-1 text-right tm-num">
                           {s.knownDays > 0 ? formatBytes(s.dailyUpload) : '—'}
                         </td>
-                        <td className="whitespace-nowrap px-1.5 py-1 text-right tabular-nums">
+                        <td className="whitespace-nowrap px-1.5 py-1 text-right tm-num">
                           <span className={cn(s.coverage < 0.8 && 'text-amber-600 dark:text-amber-300')}>
                             {Math.round((s.coverage ?? 0) * 100)}%
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-1.5 py-1 text-right tabular-nums">
+                        <td className="whitespace-nowrap px-1.5 py-1 text-right tm-num">
                           {typeof s.promo === 'number' ? (
                             <span title={t('pt.farm.promoHint', { days: (s.promoDays ?? 0).toFixed(1) })}>
                               ×{s.promo.toFixed(2)}
@@ -444,7 +444,7 @@ export function FarmPanel() {
                             </span>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-1.5 py-1 text-right tabular-nums">
+                        <td className="whitespace-nowrap px-1.5 py-1 text-right tm-num">
                           {s.siteUploadedSet || s.siteUploaded ? (
                             <span title={s.siteAt ? t('pt.farm.siteAt', { time: new Date(s.siteAt * 1000).toLocaleString() }) : undefined}>
                               {formatBytes(s.siteUploaded ?? 0)}
@@ -453,7 +453,7 @@ export function FarmPanel() {
                             <span className="text-gray-400 dark:text-gray-500">{t('pt.farm.noSnapshot')}</span>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-1.5 py-1 text-right tabular-nums">
+                        <td className="whitespace-nowrap px-1.5 py-1 text-right tm-num">
                           {s.count} · {formatBytes(s.size)}
                         </td>
                       </tr>
@@ -463,7 +463,7 @@ export function FarmPanel() {
                             {typeof s.promo === 'number' && promoDetail ? (
                               <div className="rounded bg-gray-500/5 px-2 py-1 text-caption2 text-gray-600 dark:text-gray-300">
                                 <div className="font-medium">{t('pt.farm.promoDetail')}</div>
-                                <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                                <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 tm-num">
                                   <span>{t('pt.farm.siteDelta', { size: formatBytes(promoDetail.siteDelta) })}</span>
                                   <span>{t('pt.farm.localDelta', { size: formatBytes(promoDetail.localDelta) })}</span>
                                   <span>{t('pt.farm.promoSpan', { days: promoDetail.spanDays.toFixed(1), localDays: promoDetail.localDays })}</span>
@@ -488,10 +488,10 @@ export function FarmPanel() {
                                     {it.deleted && (
                                       <span className="shrink-0 text-amber-600 dark:text-amber-300">{t('pt.farm.topDeleted')}</span>
                                     )}
-                                    <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">
+                                    <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400">
                                       ↑{formatBytes(it.uploaded)}
                                     </span>
-                                    <span className="w-20 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">
+                                    <span className="w-20 shrink-0 text-right tm-num text-gray-500 dark:text-gray-400">
                                       {it.size > 0 ? `×${it.efficiency.toFixed(2)}` : '—'}
                                     </span>
                                   </li>

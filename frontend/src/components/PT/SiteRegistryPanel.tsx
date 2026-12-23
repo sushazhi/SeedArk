@@ -188,7 +188,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                             title={t(sourceLabelKey(tr.source))}
                           >
                             <span className="font-mono">{tr.host}</span>
-                            {tr.count > 0 && <span className="tabular-nums text-caption2">×{tr.count}</span>}
+                            {tr.count > 0 && <span className="tm-num text-caption2">×{tr.count}</span>}
                             {/* 只有「规则里登记过」的域名才给解绑：靠匹配串推断出来的归属，
                                 删清单项并不会让它不再被认领，按钮点了没反应比没有更糟 */}
                             {(tr.source === 'rule' || tr.source === 'both') && (
@@ -220,7 +220,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                       </div>
                     )}
                   </td>
-                  <td className="whitespace-nowrap py-1.5 pl-2 text-right tabular-nums text-gray-500 dark:text-gray-400">
+                  <td className="whitespace-nowrap py-1.5 pl-2 text-right tm-num text-gray-500 dark:text-gray-400">
                     {row.count}
                   </td>
                 </tr>
@@ -245,7 +245,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
             {unassigned.map((tr) => (
               <div key={`${tr.site}|${tr.host}`} className="flex flex-wrap items-center gap-1.5">
                 <span className="font-mono text-caption1 text-gray-600 dark:text-gray-300">{tr.host}</span>
-                <span className="text-caption2 tabular-nums text-gray-400 dark:text-gray-500">×{tr.count}</span>
+                <span className="text-caption2 tm-num text-gray-400 dark:text-gray-500">×{tr.count}</span>
                 <Input
                   list={SITE_LIST_ID}
                   value={drafts[tr.host] ?? ''}

@@ -251,7 +251,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                           title={errorReason || t('detail.error')}
                           className="tm-hug -m-1.5 shrink-0 inline-flex h-7 w-7 items-center justify-center"
                         >
-                          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-red-500/15 text-red-500 text-caption1 font-bold leading-none">!</span>
+                          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-red-500/15 text-red-500 text-caption1 font-semibold leading-none">!</span>
                         </button>
                       )}
                         {torrent.name}

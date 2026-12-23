@@ -86,7 +86,7 @@ function EvictionPanel() {
         </div>
         {trig.targetFreeGb > 0 ? (
           <>
-            <div className="text-body tabular-nums">{formatBytes(trig.freeBytes)}</div>
+            <div className="text-body tm-num">{formatBytes(trig.freeBytes)}</div>
             <p className="mt-0.5 text-caption1 text-gray-500 dark:text-gray-400">
               {t('pt.space.target', { gb: trig.targetFreeGb })}
             </p>
@@ -129,11 +129,11 @@ function EvictionPanel() {
                     <td className="max-w-[18rem] truncate px-2 py-1.5" title={c.name}>
                       {c.name}
                     </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{formatBytes(c.size)}</td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{c.seeders > 0 ? c.seeders : '—'}</td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{formatBytes(c.size)}</td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{c.seeders > 0 ? c.seeders : '—'}</td>
                     {/* 时魔·GB 与「本站第几便宜」并排：各站点数不可通约，绝对值只在站内有意义，
                         真正决定「先放哪颗」的是站内相对位置（后端按站内分位算好） */}
-                    <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">
                       <span className="inline-flex flex-col items-end leading-tight">
                         <span>{c.bonusPerGb > 0 ? c.bonusPerGb.toFixed(3) : '—'}</span>
                         {typeof c.bonusEff === 'number' && (
@@ -192,7 +192,7 @@ function LonePanel() {
               <span className="min-w-0 flex-1 truncate" title={it.path}>
                 {it.path}
               </span>
-              <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">{formatBytes(it.size)}</span>
+              <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400">{formatBytes(it.size)}</span>
             </div>
           ))}
         </div>

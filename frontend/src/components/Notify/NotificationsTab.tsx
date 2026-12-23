@@ -258,7 +258,7 @@ export function NotificationsTab() {
             >
               {key === 'all' ? t('notify.filter.all') : t('notify.filter.unread')}
               {key === 'unread' && unread > 0 && (
-                <span className="min-w-[18px] rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-[18px] text-primary-foreground">
+                <span className="h-4 min-w-4 rounded-full bg-primary px-1 text-center text-caption2 font-semibold leading-none inline-flex items-center justify-center text-primary-foreground">
                   {unread > 99 ? '99+' : unread}
                 </span>
               )}
@@ -385,7 +385,7 @@ export function NotificationsTab() {
                           {text.message}
                         </p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption1 text-gray-400 dark:text-gray-500">
-                          <span className="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.08]">
+                          <span className="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-caption2 dark:bg-white/[0.08]">
                             {categoryLabel(n.category, t, i18n)}
                           </span>
                           <span title={formatDate(n.time, 'YYYY-MM-DD HH:mm:ss')}>

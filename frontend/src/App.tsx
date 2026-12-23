@@ -77,8 +77,11 @@ export default function App() {
   // 卡片 ⋮ 菜单、hover 显现控件等触屏增强不再只靠 pointer/hover 媒体查询：
   // 窄屏（isMobile）或粗指针（isCoarse）都会打上 data-touch-ui，CSS 只认这个属性。
   // 这样桌面窄窗口和 CDP 的移动视口模拟也能走同一套交互，不必依赖无法模拟的粗指针。
+  // data-mobile 单独标记「移动布局」：移动端正文按 HIG 抬到 17/22（桌面保持 14/20），
+  // 不能用 data-touch-ui 代替——大屏触屏设备仍应使用桌面密度。
   useLayoutEffect(() => {
     document.documentElement.dataset.touchUi = isMobile || isCoarse ? 'true' : 'false'
+    document.documentElement.dataset.mobile = isMobile ? 'true' : 'false'
   }, [isMobile, isCoarse])
 
   const torrents = useAppStore((s) => s.torrents)

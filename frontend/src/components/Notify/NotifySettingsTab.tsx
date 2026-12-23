@@ -144,7 +144,7 @@ function BotQRLoginPanel({
               <h5 className="text-footnote font-semibold text-gray-900 dark:text-gray-100">{title}</h5>
               <span
                 className={cn(
-                  'rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none',
+                  'rounded-full px-1.5 py-0.5 text-caption2 font-medium leading-none',
                   connected
                     ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
                     : 'bg-gray-500/10 text-gray-500 dark:text-gray-400',
@@ -708,7 +708,7 @@ export function NotifySettingsTab() {
                       {t(`notify.channels.${meta.type}.name`)}
                     </h4>
                     {draft.enabled && (
-                      <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-primary">
+                      <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-caption2 font-medium leading-none text-primary">
                         {t('notify.settings.enabledBadge')}
                       </span>
                     )}

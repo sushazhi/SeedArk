@@ -209,7 +209,7 @@ export function LogsTab() {
               )}
             >
               <span className="uppercase">{lv === 'all' ? t('notify.logs.all') : lv}</span>
-              <span className={cn('tabular-nums', active ? 'text-primary-foreground/80' : 'text-gray-400 dark:text-gray-500')}>
+              <span className={cn('tm-num', active ? 'text-primary-foreground/80' : 'text-gray-400 dark:text-gray-500')}>
                 {count}
               </span>
             </button>
@@ -308,15 +308,15 @@ export function LogsTab() {
               return (
                 <div
                   key={`${e.time}-${idx}`}
-                  className="flex flex-col gap-0.5 border-b border-gray-100 px-3 py-1.5 font-mono text-[12px] leading-relaxed last:border-b-0 hover:bg-gray-50 sm:flex-row sm:items-baseline sm:gap-2.5 dark:border-white/[0.06] dark:hover:bg-white/[0.03]"
+                  className="flex flex-col gap-0.5 border-b border-gray-100 px-3 py-1.5 font-mono text-caption1 leading-relaxed last:border-b-0 hover:bg-gray-50 sm:flex-row sm:items-baseline sm:gap-2.5 dark:border-white/[0.06] dark:hover:bg-white/[0.03]"
                 >
-                  <span className="shrink-0 tabular-nums text-gray-400 dark:text-gray-500">
+                  <span className="shrink-0 tm-num text-gray-400 dark:text-gray-500">
                     {dayjs(e.time).format('MM-DD HH:mm:ss.SSS')}
                   </span>
                   <span className={cn('w-[42px] shrink-0 font-semibold uppercase', levelTextClass(e.level))}>
                     {e.level}
                   </span>
-                  <span className="shrink-0 rounded bg-gray-100 px-1 text-[11px] text-gray-500 dark:bg-white/[0.08] dark:text-gray-400">
+                  <span className="shrink-0 rounded bg-gray-100 px-1 text-caption2 text-gray-500 dark:bg-white/[0.08] dark:text-gray-400">
                     {sourceLabel(e.source)}
                   </span>
                   <div

@@ -406,7 +406,7 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
             <div className="space-y-1">
               {logs.map((l, i) => (
                 <div key={`${l.time}-${i}`} className="flex items-baseline gap-2 text-footnote border-b border-gray-100 dark:border-gray-700/40 pb-1">
-                  <span className="text-gray-400 shrink-0 tabular-nums">{new Date(l.time * 1000).toLocaleString(i18n.language)}</span>
+                  <span className="text-gray-400 shrink-0 tm-num">{new Date(l.time * 1000).toLocaleString(i18n.language)}</span>
                   {l.dryRun && <span className="text-amber-600 dark:text-amber-400 shrink-0">{t('seedPolicy.previewTag')}</span>}
                   <span className={isDelete(l.action) ? 'text-red-500 shrink-0' : 'shrink-0'}>{actionText(l.action)}</span>
                   <span className="truncate flex-1" title={l.torrent}>{l.torrent}</span>

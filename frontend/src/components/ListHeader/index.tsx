@@ -211,8 +211,8 @@ export function ListHeader({ count, isMobile, onOpenCreate }: { count: number; i
   }
 
   return (
-    <div className="tm-dock glass-panel rounded-dock h-11 px-4 flex items-center gap-3">
-      {/* 标题 + 计数：点击展开状态分组下拉，快速切换分类 */}
+    <div className="tm-dock glass-panel rounded-dock min-h-14 px-4 py-1.5 flex items-center gap-3">
+      {/* 标题 + 计数：点击展开状态分组下拉，快速切换分类（移动端一级页用 Large Title 34/41） */}
       <Popover open={statusOpen} onOpenChange={setStatusOpen}>
         <PopoverTrigger asChild>
           <button
@@ -222,7 +222,7 @@ export function ListHeader({ count, isMobile, onOpenCreate }: { count: number; i
           >
             {/* 文字基线对齐由内层负责：按钮自身 44pt 高，直接 baseline 会把文字锚到顶部而偏上 */}
             <span className="flex items-baseline gap-1.5 min-w-0">
-              <span className="text-subhead font-semibold text-gray-800 dark:text-gray-100 whitespace-nowrap shrink-0">{t(titleKey)}</span>
+              <span className="text-large-title font-semibold tracking-large-title text-gray-800 dark:text-gray-100 whitespace-nowrap shrink-0">{t(titleKey)}</span>
               <span className="text-footnote text-gray-400 tm-mono truncate min-w-0">{`(${count})`}</span>
             </span>
           </button>

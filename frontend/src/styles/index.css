@@ -108,11 +108,13 @@
   --color-yellow-800: #965300;
   --color-yellow-900: #7a4400;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text',
-    'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
-    'Segoe UI', system-ui, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas,
-    'JetBrains Mono', monospace;
+  /* 字体栈（桌面/移动共用一套，按平台解析到系统原生 UI 字体，不打包 Web 字体）：
+     Apple → SF Pro + 苹方；Windows → Segoe UI + 微软雅黑 UI；Android/Linux → 系统默认 + Noto Sans CJK。 */
+  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI Variable Text', 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Noto Sans CJK SC', 'Noto Sans SC', 'WenQuanYi Micro Hei', sans-serif;
+  --font-mono: 'SF Mono', SFMono-Regular, 'Cascadia Mono', ui-monospace, 'JetBrains Mono', 'Roboto Mono',
+    Consolas, Menlo, Monaco, 'DejaVu Sans Mono', monospace;
 
   /* Apple HIG 语义化字号刻度（rem 基准，随"字体大小"设置全局缩放） */
   --text-caption2: 0.6875rem; /* 11px：玻璃上 10px 次要文字对比度不足，整体上抬一档 */
@@ -129,6 +131,9 @@
   --text-title2--line-height: 1.375rem;
   --text-title1: 1.25rem; /* 20px */
   --text-title1--line-height: 1.5625rem;
+  --text-large-title: 2.125rem; /* 34px：仅移动端一级页大标题（M12） */
+  --text-large-title--line-height: 2.5625rem; /* 41px */
+  --tracking-large-title: -0.4px; /* 仅 Large Title 收紧字距，中文正文不额外加字距 */
 
   /* 同心圆角：外层 22（dock/面板）→ 内层 16（卡片）→ 控件 10/12
      内半径 = 外半径 − 层间距，这是 LG 面板嵌套的视觉连续性要求 */
@@ -363,8 +368,22 @@ body,
   margin: 0;
 }
 
+html {
+  /* iOS 横屏/聚焦时会擅自放大文字，固定高度外壳下会把布局撑破 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* iOS HIG：移动端正文抬到 17/22；桌面保持 14/20 的高密度信息排版。
+   通过 data-mobile 而不是 pointer 媒体查询，桌面窄窗口与设备模拟都能命中同一套口径 */
+html[data-mobile='true'] {
+  --text-body: 1.0625rem; /* 17px */
+  --text-body--line-height: 1.375rem; /* 22px */
+}
+
 body {
   font-family: var(--font-sans);
+  font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   letter-spacing: -0.01em;
@@ -655,9 +674,16 @@ html[data-wallpaper='on'].dark .tm-shell::before {
 }
 
 /* Metric numerics */
+/* .tm-num：表格数字的唯一入口（速度/体积/进度/分享率/倒计时/计数统一等宽 tnum），
+   组件侧不再散落 tabular-nums，保证不同字体回退下数字列始终对齐 */
+.tm-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
 .tm-mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
   letter-spacing: -0.01em;
 }
 

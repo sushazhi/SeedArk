@@ -660,21 +660,21 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                 )}
                 {it.levelName && <span className="shrink-0 text-gray-500 dark:text-gray-400">{it.levelName}</span>}
                 {(it.hasUploaded || (it.uploaded ?? 0) > 0) && (
-                  <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400" title={t('pt.site.snapshotUploaded')}>
+                  <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400" title={t('pt.site.snapshotUploaded')}>
                     ↑{((it.uploaded ?? 0) / GB).toFixed(2)}G
                   </span>
                 )}
-                {typeof it.bonus === 'number' && <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">{it.bonus.toLocaleString()}</span>}
+                {typeof it.bonus === 'number' && <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400">{it.bonus.toLocaleString()}</span>}
                 <span className="shrink-0 text-gray-400 dark:text-gray-500">{formatDate(it.at, 'M-D HH:mm')}</span>
                 {isLatest && d && d.localVsSiteRatio > 0 && (
-                  <span className="shrink-0 tabular-nums text-caption2 text-gray-500 dark:text-gray-400" title={t('pt.site.diffHint')}>
+                  <span className="shrink-0 tm-num text-caption2 text-gray-500 dark:text-gray-400" title={t('pt.site.diffHint')}>
                     ×{d.localVsSiteRatio.toFixed(2)}
                   </span>
                 )}
                 {/* 时魔三通道：实测（快照差分）/ 复刻（NPHP 公式）/ 对账（页面 A 值）。 */}
                 {isLatest && d && (d.bonusPerHourMeasured ?? 0) > 0 && (
                   <span
-                    className="shrink-0 tabular-nums text-caption2"
+                    className="shrink-0 tm-num text-caption2"
                     style={{ color: 'var(--color-status-seeding)' }}
                     title={t(d.bonusMeasuredBySource ? 'pt.site.bonusMeasuredHintSource' : 'pt.site.bonusMeasuredHint', { hours: (d.bonusMeasuredHours ?? 0).toFixed(1) })}
                   >
@@ -688,7 +688,7 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                 )}
                 {isLatest && d && (d.bonusPerHourFormula ?? 0) > 0 && (
                   <span
-                    className="shrink-0 tabular-nums text-caption2 text-gray-500 dark:text-gray-400"
+                    className="shrink-0 tm-num text-caption2 text-gray-500 dark:text-gray-400"
                     title={
                       (d.bonusAScale ?? 0) > 0
                         ? t('pt.site.bonusFormulaHintScaled', {
@@ -812,7 +812,7 @@ function ExamPanel() {
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate font-medium">{e.name || e.site}</span>
                   {p.daysLeft !== 0 && (
-                    <span className={cn('shrink-0 tabular-nums', p.daysLeft < 3 && 'text-amber-600 dark:text-amber-300')}>
+                    <span className={cn('shrink-0 tm-num', p.daysLeft < 3 && 'text-amber-600 dark:text-amber-300')}>
                       {t('pt.site.examDaysLeft', { days: Math.round(p.daysLeft) })}
                     </span>
                   )}

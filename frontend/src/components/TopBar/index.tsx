@@ -387,7 +387,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
         {/* Logo + 标题 */}
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--brand-grad-from)] to-[var(--brand-grad-to)] flex items-center justify-center shadow-[0_4px_14px_color-mix(in_srgb,var(--color-primary)_34%,transparent)]">
-            <span className="text-brand-foreground font-bold text-body tracking-tight">SA</span>
+            <span className="text-brand-foreground font-semibold text-body tracking-tight">SA</span>
           </span>
           <div className="leading-tight hidden sm:flex items-center gap-2">
             <span className="font-semibold text-subhead text-gray-800 dark:text-gray-100">
@@ -595,7 +595,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           >
             <Bell className="h-5 w-5" strokeWidth={1.75} />
             {notifyUnread > 0 && (
-              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm sm:right-0 sm:top-0">
+              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-caption2 font-semibold leading-none text-white shadow-sm sm:right-0 sm:top-0">
                 {notifyUnread > 99 ? '99+' : notifyUnread}
               </span>
             )}
