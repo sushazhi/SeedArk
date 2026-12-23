@@ -70,6 +70,8 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
   const [trackerOpen, setTrackerOpen] = useState(false)
   // 卡片错误原因的就地展开：同一时刻只展开一张卡（长列表里不该出现多个展开块改变行高）
   const [errorOpenId, setErrorOpenId] = useState<number | null>(null)
+  // 标签「+N」就地展开：同样只展开一张卡，点「收起」或再点别的卡即收回
+  const [labelsOpenId, setLabelsOpenId] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const lastClickRef = useRef<{ id: number; t: number }>({ id: -1, t: 0 })
 
@@ -199,6 +201,8 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
           const labels = torrent.labels ?? []
           const errorReason = hasActiveError(torrent) ? translateError(torrent.errorString, t) : ''
           const errorOpen = errorOpenId === torrent.id
+          const labelsOpen = labelsOpenId === torrent.id
+          const toggleLabels = () => setLabelsOpenId((cur) => (cur === torrent.id ? null : torrent.id))
           const eta = torrent.eta > 0 ? `${t('card.remaining')} ${formatEtaShort(torrent.eta)}` : ''
           // 已下载大小 = 种子文件里实际持有的字节（含未校验部分）；只下载了一部分就只显示这部分
           const downloadedSize = formatBytes(Math.min(torrent.haveValid + torrent.haveUnchecked, torrent.totalSize))
@@ -273,7 +277,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                       )}
                         {renderBreakableName(torrent.name)}
                       </span>
-                      {labels.length > 0 && (
+                      {labels.length > 0 && !labelsOpen && (
                         <span className="hidden md:flex items-center gap-1.5 shrink-0 ml-auto">
                           {labels.slice(0, 2).map((l) => {
                             const color = tagColor(l)
@@ -288,9 +292,20 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                             )
                           })}
                           {labels.length > 2 && (
-                            <span className="tm-mono px-2 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                toggleLabels()
+                              }}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              title={labels.slice(2).join(', ')}
+                              aria-expanded={false}
+                              aria-label={`${t('card.expandLabels')}: ${labels.slice(2).join(', ')}`}
+                              className="tm-mono px-2 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer"
+                            >
                               +{labels.length - 2}
-                            </span>
+                            </button>
                           )}
                         </span>
                       )}
@@ -386,8 +401,9 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                           <span className="tm-mono shrink-0">{t('columns.ratio')} {formatRatio(torrent.uploadRatio)}</span>
                         </span>
                       )}
-                      {/* 移动端标签：第三行右侧，最多 2 个，其余收进 +N；空间不足时标签先收缩 */}
-                      {labels.length > 0 && (
+                      {/* 移动端标签：第三行右侧，最多 2 个，其余收进 +N；空间不足时标签先收缩。
+                          点 +N 在卡片内展开全部标签（触屏没有 hover，不能只靠 title） */}
+                      {labels.length > 0 && !labelsOpen && (
                         <span className="md:hidden ml-auto flex items-center gap-1 min-w-0 shrink">
                           {labels.slice(0, 2).map((l) => {
                             const color = tagColor(l)
@@ -398,13 +414,57 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                             )
                           })}
                           {labels.length > 2 && (
-                            <span className="tm-mono shrink-0 px-1.5 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                toggleLabels()
+                              }}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              title={labels.slice(2).join(', ')}
+                              aria-expanded={false}
+                              aria-label={`${t('card.expandLabels')}: ${labels.slice(2).join(', ')}`}
+                              className="tm-mono shrink-0 px-1.5 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 cursor-pointer"
+                            >
                               +{labels.length - 2}
-                            </span>
+                            </button>
                           )}
                         </span>
                       )}
                     </div>
+
+                    {/* 展开后的全部标签：卡片内就地换行显示，点「收起」收回 */}
+                    {labelsOpen && (
+                      <div
+                        className="flex flex-wrap items-center gap-1.5 mt-1"
+                        onClick={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => e.stopPropagation()}
+                      >
+                        {labels.map((l) => {
+                          const color = tagColor(l)
+                          return (
+                            <span
+                              key={l}
+                              className="tm-chip max-w-full truncate px-2 py-0.5 rounded-full border text-caption1 font-medium"
+                              style={cssVars({ '--chip': color })}
+                            >
+                              {l}
+                            </span>
+                          )
+                        })}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setLabelsOpenId(null)
+                          }}
+                          aria-expanded={true}
+                          className="tm-mono px-2 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer"
+                        >
+                          {t('card.collapseLabels')}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </TorrentMenuDropdown>

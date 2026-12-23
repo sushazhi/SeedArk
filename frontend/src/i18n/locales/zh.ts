@@ -375,6 +375,8 @@ export default {
   card: {
     remaining: '剩余',
     seeding: '做种',
+    expandLabels: '展开全部标签',
+    collapseLabels: '收起',
   },
   detail: {
     files: '文件',

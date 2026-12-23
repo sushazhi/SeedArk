@@ -377,6 +377,8 @@ export default {
   card: {
     remaining: 'ETA',
     seeding: 'Seeding',
+    expandLabels: 'Show all labels',
+    collapseLabels: 'Collapse',
   },
   detail: {
     files: 'Files',
