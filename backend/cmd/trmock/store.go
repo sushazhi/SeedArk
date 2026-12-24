@@ -267,12 +267,9 @@ func (s *Store) Step(dt time.Duration) {
 	for _, t := range s.torrents {
 		switch t.Status {
 		case stDownload:
-			rate := jitter(s.rng, t.baseDown)
-			if t.DownloadLimited && t.DownloadLimit > 0 && rate > t.DownloadLimit*1024 {
-				rate = t.DownloadLimit * 1024
-			}
+			rate := capRate(jitter(s.rng, t.baseDown), t.DownloadLimited, t.DownloadLimit)
 			t.RateDownload = rate
-			t.RateUpload = jitter(s.rng, t.baseUp/4)
+			t.RateUpload = capRate(jitter(s.rng, t.baseUp/4), t.UploadLimited, t.UploadLimit)
 			added := rate * sec
 			t.DownloadedEver += added
 			t.HaveValid += added
@@ -299,7 +296,7 @@ func (s *Store) Step(dt time.Duration) {
 			downBytes += added
 			upBytes += t.RateUpload * sec
 		case stSeed:
-			rate := jitter(s.rng, t.baseUp)
+			rate := capRate(jitter(s.rng, t.baseUp), t.UploadLimited, t.UploadLimit)
 			t.RateUpload = rate
 			t.RateDownload = 0
 			t.UploadedEver += rate * sec
@@ -333,6 +330,15 @@ func (s *Store) Step(dt time.Duration) {
 	s.cumulative.DownloadedBytes += downBytes
 	s.cumulative.UploadedBytes += upBytes
 	s.cumulative.SecondsActive += sec
+}
+
+// capRate 按单种限速（KB/s）压住模拟速率，与 Transmission 的 torrent-set
+// uploadLimit / downloadLimit 语义一致。
+func capRate(rate int64, limited bool, limitKB int64) int64 {
+	if limited && limitKB > 0 && rate > limitKB*1024 {
+		return limitKB * 1024
+	}
+	return rate
 }
 
 // jitter 在基准速度上下 ±30% 抖动，返回非负值。

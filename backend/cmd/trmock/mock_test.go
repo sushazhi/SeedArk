@@ -200,6 +200,40 @@ func TestSimulationAdvances(t *testing.T) {
 	}
 }
 
+func TestSimulationRespectsUploadLimit(t *testing.T) {
+	store := NewStore(7)
+	store.mu.Lock()
+	for _, tt := range store.torrents {
+		tt.Status = stStopped
+	}
+	down := store.torrents[0]
+	down.Status = stDownload
+	down.PercentDone = 0.1
+	down.HaveValid = down.TotalSize / 10
+	down.baseDown = 5 * 1024 * 1024
+	down.baseUp = 5 * 1024 * 1024
+	down.UploadLimited = true
+	down.UploadLimit = 100
+	seed := store.torrents[1]
+	seed.Status = stSeed
+	seed.baseUp = 5 * 1024 * 1024
+	seed.UploadLimited = true
+	seed.UploadLimit = 200
+	store.mu.Unlock()
+
+	store.Step(time.Second)
+	store.Step(time.Second)
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if down.RateUpload != 100*1024 {
+		t.Fatalf("下载中种子的上传速率应被 uploadLimit 压到 100KB/s，得到 %d", down.RateUpload)
+	}
+	if seed.RateUpload != 200*1024 {
+		t.Fatalf("做种种子的上传速率应被 uploadLimit 压到 200KB/s，得到 %d", seed.RateUpload)
+	}
+}
+
 func TestSequentialDownloadRoundTrip(t *testing.T) {
 	s := newTestServer(t)
 	args := call(t, s, "torrent-get", map[string]any{"fields": []any{"id"}}, 1)
