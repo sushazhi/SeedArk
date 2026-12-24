@@ -47,10 +47,6 @@ on:
         description: Optional external optimized WebSocket URL
         required: false
         default: ""
-  push:
-    branches: [master]
-    paths:
-      - .github/workflows/perf.yml
 
 permissions:
   contents: read
@@ -65,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      BASE_REF: ${{ inputs.base_ref || github.event.before || 'master' }}
+      BASE_REF: ${{ inputs.base_ref || 'master' }}
       HEAD_REF: ${{ inputs.head_ref || github.sha }}
       BENCH_COUNT: ${{ inputs.count || '5' }}
       BENCH_TIME: ${{ inputs.benchtime || '2s' }}
@@ -80,7 +76,7 @@ jobs:
       - name: Checkout baseline
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.base_ref || github.event.before || 'master' }}
+          ref: ${{ inputs.base_ref || 'master' }}
           path: baseline
           fetch-depth: 1
 
