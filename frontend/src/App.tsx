@@ -13,6 +13,7 @@ import { DisconnectedList } from '@/components/TorrentList/EmptyList'
 import { useFilter } from '@/hooks/useFilter'
 import { useGlassChrome } from '@/hooks/useGlassChrome'
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
+import { useLayoutRegion } from '@/hooks/useLayoutRegion'
 import { useNotificationWatcher } from '@/hooks/useNotificationWatcher'
 import { useResponsive } from '@/hooks/useResponsive'
 import { useEnsureSemanticPaths } from '@/hooks/useSemanticPath'
@@ -69,20 +70,10 @@ const SWIPE_CHROME = '.tm-dock-top, .tm-dock-bottom, [role="dialog"], [role="men
 
 export default function App() {
   const { t, i18n } = useTranslation()
-  const { isMobile, isCoarse } = useResponsive()
+  const { isCoarse } = useResponsive()
   const { env } = usePlatform()
   useWebSocket()
   useNotificationWatcher()
-
-  // 卡片 ⋮ 菜单、hover 显现控件等触屏增强不再只靠 pointer/hover 媒体查询：
-  // 窄屏（isMobile）或粗指针（isCoarse）都会打上 data-touch-ui，CSS 只认这个属性。
-  // 这样桌面窄窗口和 CDP 的移动视口模拟也能走同一套交互，不必依赖无法模拟的粗指针。
-  // data-mobile 单独标记「移动布局」：移动端正文按 HIG 抬到 17/22（桌面保持 14/20），
-  // 不能用 data-touch-ui 代替——大屏触屏设备仍应使用桌面密度。
-  useLayoutEffect(() => {
-    document.documentElement.dataset.touchUi = isMobile || isCoarse ? 'true' : 'false'
-    document.documentElement.dataset.mobile = isMobile ? 'true' : 'false'
-  }, [isMobile, isCoarse])
 
   const torrents = useAppStore((s) => s.torrents)
   const filters = useAppStore((s) => s.filters)
@@ -99,24 +90,7 @@ export default function App() {
   const fontSize = useAppStore((s) => s.fontSize)
   const sortField = useAppStore((s) => s.sortField)
   const sortOrder = useAppStore((s) => s.sortOrder)
-  const sidebarWidth = useAppStore((s) => s.sidebarWidth)
-  // 视口宽度只在跨断点时用得到，rAF 合并 resize 风暴，避免每次拖动窗口都重渲染整页
-  const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
-  useEffect(() => {
-    let raf = 0
-    const onResize = () => {
-      if (raf) return
-      raf = requestAnimationFrame(() => {
-        raf = 0
-        setViewportWidth(window.innerWidth)
-      })
-    }
-    window.addEventListener('resize', onResize)
-    return () => {
-      window.removeEventListener('resize', onResize)
-      if (raf) cancelAnimationFrame(raf)
-    }
-  }, [])
+
   const statusFilterVisible = useAppStore((s) => s.statusFilterVisible)
   const reduceGlass = useAppStore((s) => s.reduceGlass)
   const reduceMotion = useAppStore((s) => s.reduceMotion)
@@ -161,11 +135,31 @@ export default function App() {
   // 边界只留给状态栏。居中悬浮胶囊不占边界：它只有 56px 宽，但任何预留净空
   // 都是按整条列表的宽度算的，等于为一颗圆钮让出一条全宽空带。
   // 它不遮挡列表靠的是自身"滑动即隐藏"（见 useHideOnScroll），不是靠让位。
+  const dropRef = useRef<HTMLDivElement>(null)
   useGlassChrome({
     shell: shellRef,
     top: topDockRef,
     bottoms: [statusDockRef],
   })
+
+  // 五档布局决策唯一来源：按壳体宽度与输入能力推导抽屉/窄轨/完整侧栏、表格档位与详情形态。
+  const layout = useLayoutRegion({
+    shell: shellRef,
+    content: dropRef,
+    detailOpen: detailTorrent !== null,
+    allowPane: true,
+  })
+  const isCompactLayout = layout.sidebarForm === 'drawer'
+
+  useEffect(() => {
+    if (!isCompactLayout) setDrawerOpen(false)
+  }, [isCompactLayout])
+
+  // data-touch-ui 表达触屏交互增强；data-mobile 只表达抽屉档移动布局。
+  useLayoutEffect(() => {
+    document.documentElement.dataset.touchUi = isCompactLayout || isCoarse ? 'true' : 'false'
+    document.documentElement.dataset.mobile = isCompactLayout ? 'true' : 'false'
+  }, [isCompactLayout, isCoarse])
 
   // fnOS App 等内嵌 WebView 虚报 inset-top 时归零，顶栏不被推离屏幕顶
   useSafeAreaGuard()
@@ -223,7 +217,9 @@ export default function App() {
   }, [theme, themePreset])
 
   useEffect(() => {
-    document.documentElement.style.fontSize = `${fontSize}px`
+    const root = document.documentElement
+    root.style.removeProperty('font-size')
+    root.style.setProperty('--font-scale', String(fontSize / 14))
   }, [fontSize])
 
   // 未手动干预前跟随系统偏好；用户在「界面设置」里拨过任一开关后即由用户接管
@@ -377,7 +373,6 @@ export default function App() {
   }
 
   // 拖拽添加种子文件/磁力链接
-  const dropRef = useRef<HTMLDivElement>(null)
   const [dragOver, setDragOver] = useState(false)
   const [, forceUpdate] = useState(0)
   const dragFiles = useRef<string[]>([])
@@ -425,17 +420,21 @@ export default function App() {
   // 侧栏宽度要让位给表格：829px 半屏窗口下固定 300px 只剩约 500px 内容区，
   // 列被压成窄条、右侧列被视口裁掉。这里按视口收窄“显示宽”，
   // 不改写用户保存的偏好值（回到宽屏自动恢复）
-  const maxSidebarWidth = Math.max(200, viewportWidth - 560 - 24)
-  const displaySidebarWidth = Math.min(sidebarWidth, maxSidebarWidth)
-  const contentLeft = isMobile
-    ? 'calc(var(--shell-gap) + var(--safe-left))'
-    : `calc(var(--shell-gap) * 2 + var(--safe-left) + ${displaySidebarWidth}px)`
+  // 内容层贴侧栏右沿起步，列表自身的 12px 内边距负责 gutter，避免双重内缩造成左右不对称。
+  const contentLeft = isCompactLayout
+    ? '0px'
+    : `calc(var(--shell-gap) + var(--safe-left) + ${layout.sidebarSlot}px)`
+  const paneOpen = layout.paneSlot > 0 && detailTorrent !== null
+  const contentRight = paneOpen
+    ? `calc(var(--shell-gap) + var(--safe-right) + ${layout.paneSlot}px)`
+    : '0px'
+  const detailVariant = paneOpen ? 'pane' : layout.detailVariant === 'sheet' ? 'sheet' : 'dialog'
 
   return (
     <>
       <div ref={shellRef} className="tm-shell h-full w-full text-gray-800 dark:text-gray-100" style={{ height: '100dvh' }}>
       {/* 内容层：全出血，列表从屏幕顶端开始滚动，才会真正穿过停靠玻璃 */}
-      <div className="tm-content" style={{ left: contentLeft }} ref={dropRef}>
+      <div className="tm-content" style={{ left: contentLeft, right: contentRight }} ref={dropRef}>
         {dragOver && (
           // 拖拽落点提示：此前是整屏 bg-primary/20 + 16px 图标 + 20px 标题，
           // 深色主题下大块品牌蓝非常刺眼，也与玻璃材质克制的观感冲突。
@@ -460,17 +459,40 @@ export default function App() {
           // 这里改说真实状态并给出下一步
           <DisconnectedList onOpenSettings={() => setSettingsOpen(true)} />
         ) : (
-          <TorrentList torrents={filtered} isMobile={isMobile} onOpenDetail={setDetailTorrent} onOpenBatchClean={() => setCleanOpen(true)} />
+          <TorrentList
+            torrents={filtered}
+            isMobile={isCompactLayout}
+            allowTable={layout.allowTable}
+            layoutTier={layout.tier}
+            rowHeightPx={layout.rowHeight}
+            singleClickOpensDetail={paneOpen}
+            onOpenDetail={setDetailTorrent}
+            onOpenBatchClean={() => setCleanOpen(true)}
+          />
         )}
       </div>
 
-      {/* 侧栏：顶边与顶栏齐平，其内容同样穿过玻璃 */}
-      {!isMobile && <DesktopSidebar displayWidth={displaySidebarWidth} maxWidth={maxSidebarWidth} />}
+      {/* 侧栏：抽屉档由 MobileDrawer 承担，窄轨与完整侧栏位于顶/底停靠栏之间 */}
+      {!isCompactLayout && (
+        <DesktopSidebar
+          rail={layout.sidebarForm === 'rail'}
+          displayWidth={layout.sidebarSlot}
+          maxWidth={400}
+          onOpenDrawer={() => setDrawerOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      )}
 
       {/* 顶部停靠栏 */}
-      <div ref={topDockRef} className="tm-dock-top flex flex-col gap-2 sm:gap-3">
+      <div
+        ref={topDockRef}
+        className={isCompactLayout
+          ? 'tm-dock-top tm-dock glass-panel rounded-dock overflow-hidden'
+          : 'tm-dock-top flex flex-col gap-2 sm:gap-3'}
+      >
         <TopBar
-          isMobile={isMobile}
+          isMobile={isCompactLayout}
+          allowTable={layout.allowTable}
           onOpenDrawer={() => setDrawerOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenAdd={() => setAddOpen(true)}
@@ -489,17 +511,16 @@ export default function App() {
           }}
           filteredIds={filteredIds}
         />
-        {/* 分类标题行仅移动端保留（桌面端排序/视图/刷新已并入顶栏） */}
-        {isMobile && <ListHeader count={filtered.length} isMobile />}
+        {isCompactLayout && <ListHeader count={filtered.length} isMobile />}
       </div>
 
       {/* 底部停靠栏 */}
+      {/* 桌面/窄轨档底部状态栏；抽屉档只留右下悬浮胶囊，连接摘要收进顶栏 */}
       <div ref={statusDockRef} className="tm-dock-bottom">
-        <StatusBar isMobile={isMobile} />
+        {!isCompactLayout && <StatusBar isMobile={false} />}
       </div>
 
-      {/* 悬浮工具胶囊（移动端）：收起为一个 +，展开为高频操作；低频入口在左侧抽屉 */}
-      {isMobile && (
+      {isCompactLayout && (
         <FloatingBar
           isMobile
           onOpenAdd={() => setAddOpen(true)}
@@ -510,7 +531,7 @@ export default function App() {
         />
       )}
 
-      {isMobile && (
+      {layout.sidebarForm !== 'full' && (
         <MobileDrawer
           visible={drawerOpen}
           onClose={() => setDrawerOpen(false)}
@@ -523,6 +544,7 @@ export default function App() {
 
       <AddTorrent
         open={addOpen}
+        isMobile={isCompactLayout}
         onClose={() => {
           setAddOpen(false)
           setAddInitial(null)
@@ -538,10 +560,26 @@ export default function App() {
       <DeferredDialog open={cleanOpen}>
         <LazyBatchCleanDialog open={cleanOpen} onClose={() => setCleanOpen(false)} />
       </DeferredDialog>
-      <TorrentDetail torrent={detailTorrent} onClose={() => setDetailTorrent(null)} onOpenChange={(open) => { if (!open) setDetailTorrent(null) }} isMobile={isMobile} />
+      <div
+        className={paneOpen ? 'fixed z-20 flex flex-col' : 'contents'}
+        style={paneOpen ? {
+          top: 'var(--pad-top)',
+          bottom: 'var(--pad-bottom)',
+          right: 'calc(var(--shell-gap) + var(--safe-right))',
+          width: layout.paneSlot,
+        } : undefined}
+      >
+        <TorrentDetail
+          torrent={detailTorrent}
+          onClose={() => setDetailTorrent(null)}
+          onOpenChange={(open) => { if (!open) setDetailTorrent(null) }}
+          isMobile={detailVariant === 'sheet'}
+          variant={detailVariant}
+        />
+      </div>
       {settingsMounted && (
         <Suspense fallback={null}>
-          <LazySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+          <LazySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} isMobile={isCompactLayout} />
         </Suspense>
       )}
       {ptMounted && (

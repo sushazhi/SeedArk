@@ -20,6 +20,34 @@ interface Props {
 
 // 状态码 → 图标/颜色/文案统一取自 utils/status，这里不再维护副本
 
+// 轻量连接状态指示（移动端顶栏复用）：绿=已连接 / 黄=连接中 / 灰=已断开
+export function StatusIndicator({ className }: { className?: string }) {
+  const { t } = useTranslation()
+  const wsStatus = useAppStore((s) => s.wsStatus)
+  const statusText = wsStatus === 'connected'
+    ? t('common.connected')
+    : wsStatus === 'connecting'
+      ? t('common.connecting')
+      : t('common.disconnected')
+  const dotClass = wsStatus === 'connected'
+    ? 'bg-green-500'
+    : wsStatus === 'connecting'
+      ? 'bg-yellow-400 animate-pulse'
+      : 'bg-gray-400'
+
+  return (
+    <span
+      role="status"
+      aria-live="polite"
+      title={statusText}
+      aria-label={statusText}
+      className={cn('inline-flex h-6 w-7 shrink-0 items-center justify-center', className)}
+    >
+      <span className={cn('h-2 w-2 rounded-full', dotClass)} aria-hidden />
+    </span>
+  )
+}
+
 // 图一状态栏：已连接 · PPC 免密认证 · 本次会话 ↓/↑ 流量
 export const StatusBar: React.FC<Props> = ({ isMobile }) => {
   const { t } = useTranslation()

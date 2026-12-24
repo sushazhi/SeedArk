@@ -351,10 +351,12 @@ const LONG_PRESS_MS = 500
 // 落点抖动容差：超过即认为用户是在滑动而不是长按
 const LONG_PRESS_SLACK = 10
 
-function ContextMenuAnchor({ items, onClick, children }: {
+function ContextMenuAnchor({ items, onClick, children, anchorClassName }: {
   items: MenuItems
   onClick: (key: string) => void
   children: ReactNode
+  // 仅调用方显式传入时给包装 div 加高度类（如表格行槽内的 h-full）；不传保持自然高度（卡片列表）
+  anchorClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState({ x: 0, y: 0 })
@@ -380,6 +382,7 @@ function ContextMenuAnchor({ items, onClick, children }: {
   return (
     <>
       <div
+        className={anchorClassName ? cn('h-full', anchorClassName) : undefined}
         onContextMenu={(e) => {
           e.preventDefault()
           cancel()
@@ -436,6 +439,7 @@ export function TorrentMenuDropdown({
   children,
   align = 'end',
   triggerAriaLabel,
+  anchorClassName,
 }: {
   items: MenuItems
   onClick: (key: string) => void
@@ -443,11 +447,12 @@ export function TorrentMenuDropdown({
   children: ReactNode
   align?: 'start' | 'center' | 'end'
   triggerAriaLabel?: string
+  anchorClassName?: string
 }) {
   const [open, setOpen] = useState(false)
 
   if (trigger === 'contextMenu') {
-    return <ContextMenuAnchor items={items} onClick={onClick}>{children}</ContextMenuAnchor>
+    return <ContextMenuAnchor items={items} onClick={onClick} anchorClassName={anchorClassName}>{children}</ContextMenuAnchor>
   }
 
   return (

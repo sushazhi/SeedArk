@@ -9,9 +9,10 @@ iOS 27 beta 的方向保留「玻璃更透、用户可控」的无障碍降级�
 | 档位 | 类名 | 用途 | 模糊 |
 | --- | --- | --- | --- |
 | dock | `.glass-panel` + `.tm-dock` | 压在滚动内容之上的停靠栏（顶栏/侧栏/状态栏/列表表头） | rest 8px → scrolled 28px，随滚动增强 |
-| card | `.glass-card` | 种子卡片（列表项） | 14px / 160% |
-| float | `.glass-panel-strong` | 弹窗 / 菜单 / Toast / 悬浮胶囊（顶层浮层） | 40px / 200%，不随滚动变化 |
-| solid | `.glass-panel-solid` | 玻璃弹窗**内**的下拉 / 子菜单（二级浮层） | 无（实底 + 浮层阴影） |
+| card | `.glass-card` | 种子卡片（列表项） | 无（半实色填充 + 内高光，避免每张卡模糊） |
+| table-head | `.tm-table-header` | 桌面表格列头 | 无（安静半实底 + 底部分隔线） |
+| float | `.glass-panel-strong` | 弹窗 / 顶层菜单 / Toast / 悬浮胶囊 | 40px / 200%，不随滚动变化 |
+| solid | `.glass-panel-solid`（`SelectContent` 默认） | 下拉 / 子菜单（默认实底，`variant="float"` 仅用于明确非嵌套场景） | 无（实底 + 浮层阴影） |
 | subcard | `.glass-subcard` | 面板**内部**的子卡片、分组块 | 无（实色半透明 + 内高光） |
 | section | `.glass-section` | 玻璃弹窗/面板内的**分区块与规则行**（设置、统计卡片） | 无（极淡填充 + 内高光） |
 
@@ -37,13 +38,17 @@ iOS 27 beta 的方向保留「玻璃更透、用户可控」的无障碍降级�
 | `text-caption2` | 11 | 玻璃上的最小文字；**禁止 <11px**（对比度不足） |
 | `text-caption1` | 12 | 标签、徽章、次级时间 |
 | `text-footnote` | 13 | 元信息、状态栏 |
-| `text-body` | 14 | 正文、列表项 |
+| `text-body` | 14 | 正文、控件标签 |
+| `text-card-title` | 桌面 14 / 移动 15 | 种子卡片标题（移动端 15/21，不抬升全局 `text-body`） |
 | `text-subhead` | 15 | 小标题、按钮 |
 | `text-title2` | 17 | 弹窗/区块标题 |
 | `text-title1` | 20 | 页面标题 |
 
 - 玻璃上的次要文字叠加 `.tm-glass-label`（text-shadow）把对比度拉回 ≥4.5:1。
 - 数字一律 `.tm-mono`（等宽数字）。
+- **字号与几何解耦**：`html` 根字号保持 16px，禁止给 `html.style.fontSize` 赋值；「字体大小」设置只写
+  `--font-scale`（默认 14px 对应 1），各 `--text-*` 以 px 基准乘 `--font-scale`，行高同步乘。按钮高宽、
+  44px 触控目标与 32px 最小命中区不会被字体设置意外缩放。
 
 ## 4. 颜色与语义
 
@@ -74,25 +79,42 @@ iOS 27 beta 的方向保留「玻璃更透、用户可控」的无障碍降级�
   不直接写 `env(safe-area-*)`（已在 :root 收口）。
 - 全出血滚动容器用 `.tm-content` + `.tm-scroll`；停靠栏用 `.tm-dock-top/bottom`。
 - 横屏刘海域：列表左右留白需叠加 `--safe-left/right`。
+- **壳层几何不重叠**：桌面完整侧栏与窄轨（`.tm-side`）位于顶栏与底栏之间（`top/bottom` 取实测
+  `--pad-top/bottom`），顶栏不再跨压侧栏玻璃，底栏也不跨压侧栏。桌面表格使用 `.tm-table-header`，
+  不再套第二层毛玻璃；列表左右各自 12px 内缩与 `--shell-gap` 对齐，禁止双重内缩。
+- **五档布局唯一决策源**：由 `useLayoutRegion` / `useLayoutStore` 按壳体实测宽度与粗指针能力推导
+  `drawer`（窄抽屉档）/ `rail`（64px 状态窄轨 + 筛选抽屉入口）/ `full` 侧栏、表格档位与详情
+  `sheet / dialog / pane`。组件不要再自行用另一套断点重复决定导航形态；窄抽屉档时 App 把
+  `data-mobile="true"` 写在根节点。
 - **固定高的停靠栏（顶栏 `h-9`、底栏 `h-9`、列表表头 `h-9`）不要加内容**：
   它们是 `h-9` 定高 flex，行内一旦放不下就会换行并被裁掉（内嵌 WebView 视口更窄，
   更容易触发）。要往里面加东西，先确认最窄目标宽度下仍放得下，或把可省略项
   交给更宽的断点；不要靠 `flex-wrap` 兜底——那正是"变成两行"的成因。
 
-### 7.1 长表单面板：桌面双列 / 窄屏单列
+### 7.1 长表单面板：桌面双列 / 窄屏索引进子页
 
-设置这类"分节多、单节可能极长"的面板，一律按 **`md`（768px）** 一分为二：
-宽屏左侧 `PaneNav` 常驻节导航、右侧只渲染选中的那一节；窄屏退回单列长滚动 +
-`Section` 折叠分节。判据与 `useResponsive` 的 `isMobile` 同口径。
+设置、添加任务这类"分节多、单节可能极长"的面板跟随 App 的抽屉档（`isMobile` prop）切换外壳：
 
-- **显示断点必须与 `isMobile` 一致**（都用 `md`）。曾用 `sm` 隐藏导航，导致
-  640–767px 之间"导航已出现、右侧仍按移动端长滚动渲染"的两不像布局。
-- **同一时刻只渲染一节**，不要靠折叠隐藏其它节——几十个隐藏表单留在渲染树里
-  正是长滚动卡顿的来源。
-- **状态提升到面板**：草稿、当前节这类跨节共享的状态放在面板组件里
-  （见 `useQBDraft`）。挂在节内会随节卸载而丢失，翻页后已改未存的内容就没了。
-- 内容超高时用 `ScrollArea`（量父级实测高度）而不是写死 `dvh`：写死会在内容更矮时
-  留一大片空白，看起来就是"这一节底下空着半屏"。
+- **非抽屉档（桌面/窄轨）**：居中 Dialog；设置左侧 `PaneNav` 常驻节导航、右侧只渲染当前节。
+  `PaneNav` 只在该分支挂载，不再用 `md:` 类二次判断宽度，防止断点错位导致导航消失。
+- **抽屉档（移动窄屏）**：设置使用 94dvh 底部 Sheet，首屏是「分组索引」列表，点击进入单节子页
+  （带返回栏），每次打开回到索引；添加任务使用 92dvh Sheet，表单区滚动、底部提交按钮固定在安全区上方。
+- **同一时刻只渲染一节**：索引页不挂载任何节表单，子页只渲染当前节。禁止 `visiblePanes = panes`
+  式的移动端全量长滚动，也不要在子页里再套一层默认收起的 `Section`。
+- **状态提升到面板**：草稿、当前节这类跨节共享的状态放在面板组件里（见 `useQBDraft`）。
+- 桌面内容超高时用 `ScrollArea`（量父级实测高度）；Sheet 滚动区必须 `flex-1 min-h-0 overflow-y-auto`
+  并补齐 `px-4`，底部 footer 放在滚动区外 `shrink-0`。
+
+### 7.2 管理面板与批量表单：统一 `ModalShell`
+
+多标签中心、规则管理器与中长表单统一使用 `components/ui/modal-shell.tsx`：
+
+- **断点同源**：外壳直接订阅全局 `layoutStore` 的 `sidebarForm === 'drawer'`，与 App 抽屉档一致；从顶栏打开或从移动设置子页内嵌打开都走同一形态。
+- **抽屉档 → 底部 Sheet**：自带下滑关闭、把手与右上关闭钮；`mobileHeight` 固定 `'92dvh'` 用于保种台、通知、规则管理；`'auto'`（`maxHeight: 92dvh`）用于建种与批量移动/限速/清理/换 Tracker 等中短表单，按内容收缩不留大段空白。
+- **非抽屉档 → 桌面 Dialog**：通过 `desktopClassName` 传入不带断点前缀的 `max-w-[...]`、`h-[...]`，经 `cn` 覆盖基础宽度。
+- **滚动与页签**：普通表单用默认 `bodyScroll={true}`（单一滚动区），底部操作放进 `footer` 固定不随表单滚走；带 `Tabs` 的自分栏面板传 `bodyScroll={false}`，保持 `<Tabs className="flex min-h-0 flex-1 flex-col">` 内部自滚。
+- **保留居中 Dialog 的例外**：删除确认（`RemoveTorrentDialog`）、`confirm()` 确认框、保种台合同确认等短确认/破坏性确认继续使用 Dialog。
+- **Sheet 样式合并**：`SheetContent` 必须把调用方 `style`（如高度）与拖拽位移 `transform` 合并，不能因 `{...props}` 展开顺序覆盖跟手位移。
 
 ## 8. 深色与无障碍（必维护）
 
@@ -173,3 +195,19 @@ iOS 27 beta 的方向保留「玻璃更透、用户可控」的无障碍降级�
 - WWDC25/iOS 26：Liquid Glass 首发——半透明折射、滚动边缘、控件随内容形变。
 - WWDC26/iOS 27 beta：玻璃默认更透、提供「降低透明度」系统开关——对应本项目
   `data-a11y-glass="reduce"` 必须是可预期的一等路径，不是兜底。
+
+## 13. 合规审计（2026-12-24，第四轮：跨端基线靠齐）
+
+| # | 问题 | 修复 |
+| --- | --- | --- |
+| 1 | 默认 14px 字体写进 `html` 根字号，导致全部 rem 尺寸 ×0.875（正文 12.25px、移动卡片标题 14.875px、44pt 按钮 38.5px） | `html` 固定 16px，字体设置改 `--font-scale` 只驱动字号 token；新增独立 `text-card-title`，移动端不再全局抬升 `text-body` |
+| 2 | 桌面顶栏/底栏与侧栏玻璃重叠；表格表头直角贴边且叠毛玻璃；行高被无高度包装层压塌 | 侧栏落在顶底栏之间；表头改 `.tm-table-header` 非玻璃并与列表留白对齐；右键锚点透传 `h-full`，行高恢复满槽 |
+| 3 | 移动顶栏两条独立玻璃 + 底部桌面状态栏 + FAB 四套 chrome；汉堡打开底部 Sheet 且滚动区溢出压底 | 顶栏与分类标题合并进外层唯一玻璃面板；抽屉档移除底部状态栏；`MobileDrawer` 改 `side="left"` 左侧抽屉并补 `min-h-0 px-4` |
+| 4 | 移动设置把所有节塞进长滚动 Dialog；添加任务仍是居中弹窗 | 设置改 Sheet 分组索引 → 单节子页；添加任务抽屉档改大 Sheet + 固定底部提交栏 |
+| 5 | 五档布局代码闲置，中等宽度侧栏挤压表格、粗指针视图切换失效 | App 接入 `useLayoutRegion`：drawer / rail / full 与详情 sheet / dialog / pane 同源；表格按 `fitColumns` 像素预算让列且不回写用户偏好 |
+| 6 | `SelectContent` 默认 float 模糊且 Viewport 固定触发器高度导致选项可视区异常；服务器标签实色大蓝块 | `SelectContent` 默认 `glass-panel-solid`、移除 Viewport 固定高度；子菜单默认 solid；服务器选中标签统一品牌渗入；补充 left drawer 动画与无障碍遮罩降级 |
+
+### 13.1 第二轮补充（管理面板 Sheet 化与截图自动化）
+
+- 保种台、通知中心、分组限速、自动文件管理、做种策略、MCP、创建种子及批量换 Tracker/清理/限速/移动共 11 个面板接入 `ModalShell`；短确认框与合同确认保持 Dialog。
+- `build:demo` 默认在本地自动更新三张标准截图（`scripts/build-demo.mjs` + `scripts/screenshots.mjs`）；纯打包入口保留为 `build:demo:only`，Pages CI 使用纯打包入口。

@@ -184,7 +184,8 @@ export function resolveLayout(
     sidebarSlot: ctx.sidebarSlot,
     paneSlot: ctx.paneSlot,
     free: ctx.free,
-    detailVariant: ctx.paneMounted ? 'pane' : narrow ? 'sheet' : 'dialog',
+    // 详情容器按设备形态而非内容列宽档决定：1280px 桌面扣掉侧栏仍是桌面 Dialog，不退成底部 Sheet。
+    detailVariant: ctx.paneMounted ? 'pane' : (ctx.sidebarForm === 'drawer' || ctx.coarse) ? 'sheet' : 'dialog',
     allowTable: tierRank(tier) >= tierRank('sm'),
     rowHeight: ctx.singleLine ? ROW_HEIGHT[tier].single : ROW_HEIGHT[tier].double,
     gridCols: GRID_COLS[tier],

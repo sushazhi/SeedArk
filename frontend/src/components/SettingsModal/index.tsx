@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   Bot,
   Bug,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   FolderOpen,
   Info,
@@ -34,6 +36,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import type { DownloaderKind, ServerInfo, Session, SessionStatus, SettingsSection } from '@/types'
@@ -48,7 +56,7 @@ import {
 // 磁盘容量按 GB 录入、按字节落库（1024 进制，与做种策略的上传量目标同口径）
 const GIB = 1024 ** 3
 
-// 设置弹窗的一节：既是移动端长滚动里的一个分节，也是桌面端左栏的一个导航项。
+// 设置弹窗的一节：既是移动端分组索引里的一项，也是桌面端左栏的一个导航项。
 // 两者同源——加/删一节只改这一份数据，状态不会漂移。
 interface PaneDef {
   id: string
@@ -284,11 +292,18 @@ function isConnMismatch(err: unknown): boolean {
 // 下载器元信息（默认地址 / 显示名 / 短标 / 是否 schema 驱动）集中在注册表
 
 // 设置弹窗：连接配置 + 轮询 + 队列 + Blocklist + 端口测试 + 界面 + 高级会话
-export function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open: boolean; onClose: () => void; isMobile?: boolean }) {
   const { t, i18n } = useTranslation()
-  const { isMobile } = useResponsive()
-  // 桌面端左栏选中的节。移动端不用它（窄屏放不下双列，走单列长滚动）
+  const { isMobile: viewportMobile } = useResponsive()
+  const isMobile = isMobileProp ?? viewportMobile
+  // 桌面端左栏选中的节；移动端进入子页时同样复用它记录当前节
   const [pane, setPane] = useState('connection')
+  // 移动端当前处于「分组索引」还是「单节子页」：false 索引，true 子页
+  const [mobileSectionOpen, setMobileSectionOpen] = useState(false)
+  // 每次打开设置弹窗，移动端都先回到分组索引，避免上次关在某节进来找不到其它节
+  useEffect(() => {
+    if (open) setMobileSectionOpen(false)
+  }, [open])
   const storeSession = useAppStore((s) => s.session)
   const setSession = useAppStore((s) => s.setSession)
   const setTorrentSites = useAppStore((s) => s.setTorrentSites)
@@ -1263,11 +1278,10 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
   // 是否有「未保存改动」这回事：自述面板走草稿 + 吸顶保存条，
   // 内置表单是即时保存的（没有改动条）。同样按数据判断而非按类型。
   const schemaDriven = schemaSections.length > 0
-  // 移动端：套折叠分节；桌面端：裸内容（导航即标题）
-  const chrome = (id: string, title: string, body: ReactNode, icon?: ReactNode) =>
-    isMobile
-      ? <Section id={id} title={title} icon={icon}>{body}</Section>
-      : <div className="space-y-1">{body}</div>
+  // 桌面端左侧导航即标题；移动端子页顶部也已有返回栏与当前节标题，
+  // 两处都不再套一层默认收起的 Section（否则点进子页还要再点一次展开）。
+  const chrome = (_id: string, _title: string, body: ReactNode, _icon?: ReactNode) =>
+    <div className="space-y-1">{body}</div>
 
   const panes: PaneDef[] = [
     {
@@ -1479,8 +1493,8 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
       id: 'about',
       label: t('session.about'),
       icon: <Info />,
-      // AboutSection 自身带外壳，这里不能再套一层（否则又是"点进去多一层"）
-      node: <AboutSection transmissionVersion={status?.version} framed={isMobile} />,
+      // 子页页头已显示「关于」标题，不再额外套折叠卡片
+      node: <AboutSection transmissionVersion={status?.version} framed={false} />,
     },
   ]
 
@@ -1488,138 +1502,194 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
   // 否则右侧会是一片空白。这里只做渲染期兜底，不改 pane 状态——
   // 状态改了反而会在用户切回旧服务器时丢掉原来的位置。
   const current = panes.find((p) => p.id === pane) ?? panes[0]
-  const visiblePanes = isMobile ? panes : current ? [current] : []
+  // 两端在任意时刻都只渲染当前这一节，绝不把全部设置节堆进同一个滚动容器
+  const visiblePanes = current ? [current] : []
+
+  // 弹窗头下方的固定区（连接状态 / 服务器标签）：与表单分开滚动，
+  // 滚表单时不会把「我正在配置哪台」滚出视野；移动端索引页与子页共用同一块紧凑条。
+  const serverBar = (
+    <div className={cn(
+      'space-y-1 border-b border-gray-200/40 dark:border-gray-700/30 shrink-0',
+      isMobile ? 'px-3 py-2' : 'px-4 pt-2 pb-2 space-y-1.5',
+    )}>
+      {/* 连接状态 */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={cn('shrink-0', isMobile ? 'text-footnote' : 'text-body')}>{t('session.connectionStatus')}:</span>
+        {status ? (
+          status.connected ? (
+            // nowrap：版本串较长时不允许在胶囊内折行，放不下就让整个徽章换到下一行
+            <Badge className="min-w-0 max-w-full truncate bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">
+              {t('common.connected')}{status.version ? ` · ${status.version}` : ''}{status.type ? ` · ${downloaderMeta(status.type).label}` : ''}
+            </Badge>
+          ) : (
+            <Badge className="bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">{t('common.disconnected')}</Badge>
+          )
+        ) : (
+          <Badge variant="outline">{t('common.connecting')}</Badge>
+        )}
+      </div>
+
+      {/* 设置目标标签：同时连接多台时一台一个标签，各读各写各的设置 */}
+      {serversLoaded && target && (
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="flex flex-nowrap items-center gap-1.5 shrink-0" role="tablist" aria-orientation="horizontal" aria-label={t('session.targetTitle')}>
+              {targets.map((x, i) => (
+                <button
+                  key={x.key}
+                  ref={(el) => { targetTabRefs.current[i] = el }}
+                  id={`session-target-tab-${x.key}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={x.key === target.key}
+                  aria-controls={isMobile && !mobileSectionOpen ? undefined : 'settings-pane'}
+                  tabIndex={x.key === target.key ? 0 : -1}
+                  title={x.index != null ? t('session.targetDoubleClickHint') : undefined}
+                  onClick={() => setTargetKey(x.key)}
+                  onDoubleClick={() => void switchTargetServer(x)}
+                  onKeyDown={(e) => {
+                    const next = rovingTargetIndex(e.key, i, targets.length, 'horizontal')
+                    if (next == null) return
+                    e.preventDefault()
+                    const t2 = targets[next]
+                    setTargetKey(t2.key)
+                    targetTabRefs.current[next]?.focus()
+                  }}
+                  className={cn(
+                    'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-footnote transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                    x.key === target.key
+                      ? 'border-primary/45 bg-primary/14 text-primary font-medium'
+                      : 'border-gray-200/80 bg-white/30 text-gray-600 hover:border-gray-300 dark:border-gray-700 dark:bg-white/5 dark:text-gray-300',
+                  )}
+                >
+                  <span className="max-w-[10rem] truncate">{x.label}</span>
+                  <span className="text-caption1 opacity-70">{downloaderMeta(x.kind).short}</span>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              title={t('session.multiServer.addServer')}
+              aria-label={t('session.multiServer.addServer')}
+              onClick={addServerFromTabs}
+              className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-gray-300/80 bg-white/40 px-2.5 text-footnote text-gray-600 transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring dark:border-gray-600/70 dark:bg-white/5 dark:text-gray-300"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{t('session.multiServer.addServer')}</span>
+            </button>
+          </div>
+          {!targetActive && (
+            <p className="text-caption1 text-amber-600 dark:text-amber-400">{t('session.targetNotActive')}</p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+
+  const mobileIndex = (
+    <>
+      <SheetHeader className="shrink-0 space-y-0.5 px-4 pt-1 pb-2 pr-12 text-left">
+        <SheetTitle>{t('session.title')}</SheetTitle>
+        <p className="text-footnote text-gray-500 dark:text-gray-400">{t('session.settingsIndexTitle')}</p>
+      </SheetHeader>
+      {serverBar}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3" id="settings-index">
+        <div className="glass-section divide-y divide-gray-200/40 overflow-hidden rounded-tile dark:divide-white/10">
+          {panes.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => { setPane(p.id); setMobileSectionOpen(true) }}
+              className="flex min-h-12 w-full items-center gap-3 px-3.5 py-3 text-left text-body transition-colors hover:bg-black/5 active:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/5 dark:active:bg-white/10"
+            >
+              <span className="shrink-0 text-primary/80 [&>svg]:h-5 [&>svg]:w-5">{p.icon}</span>
+              <span className="min-w-0 flex-1 truncate font-medium">{p.label}</span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" />
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  )
+
+  const mobileSubpage = (
+    <>
+      <div className="shrink-0 border-b border-gray-200/40 px-2 pb-1.5 pr-12 dark:border-gray-700/30">
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setMobileSectionOpen(false)}
+            className="inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-lg px-2 text-body text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronLeft className="h-5 w-5" />
+            <span>{t('common.back')}</span>
+          </button>
+          <SheetTitle className="min-w-0 flex-1 truncate leading-snug">{current?.label}</SheetTitle>
+        </div>
+      </div>
+      {serverBar}
+      <div
+        className="flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain px-3 py-3"
+        id="settings-pane"
+        role="tabpanel"
+        aria-label={current?.label}
+        tabIndex={-1}
+      >
+        {/* 未保存改动条在滚动区内吸顶，子页里始终可见 */}
+        {schemaDriven && (
+          <QBSaveBar draft={qb.draft} saving={qb.saving} setDraft={qb.setDraft} submit={qb.submit} />
+        )}
+        {visiblePanes.map((p) => <div key={p.id}>{p.node}</div>)}
+      </div>
+    </>
+  )
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      {/* 宽度断点与 useResponsive 的 isMobile 同口径（md/768）：
-          窄屏是满屏单列，宽屏才撑到 960 给左栏导航留出位置 */}
-      <DialogContent className="md:max-w-[960px] h-[85dvh] md:h-[78dvh] flex flex-col p-0 gap-0">
-        <DialogHeader className="px-4 pt-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
-          <DialogTitle className="pr-10">{t('session.title')}</DialogTitle>
-        </DialogHeader>
-
-        {/* 弹窗头下方的固定区（连接状态 / 服务器标签）：与右侧表单分开滚动，
-            滚表单时不会把「我正在配置哪台」滚出视野 */}
-        <div className="px-4 pt-2 pb-2 space-y-1.5 border-b border-gray-200/40 dark:border-gray-700/30 shrink-0">
-          {/* 连接状态 */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-body shrink-0">{t('session.connectionStatus')}:</span>
-            {status ? (
-              status.connected ? (
-                // nowrap：版本串较长时不允许在胶囊内折行，放不下就让整个徽章换到下一行
-                <Badge className="min-w-0 max-w-full whitespace-nowrap bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">
-                  {t('common.connected')}{status.version ? ` · ${status.version}` : ''}{status.type ? ` · ${downloaderMeta(status.type).label}` : ''}
-                </Badge>
-              ) : (
-                <Badge className="bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">{t('common.disconnected')}</Badge>
-              )
-            ) : (
-              <Badge variant="outline">{t('common.connecting')}</Badge>
-            )}
-          </div>
-
-          {/* 设置目标标签：同时连接多台时一台一个标签，各读各写各的设置 */}
-          {serversLoaded && target && (
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-orientation="horizontal" aria-label={t('session.targetTitle')}>
-                  {targets.map((x, i) => (
-                    <button
-                      key={x.key}
-                      ref={(el) => { targetTabRefs.current[i] = el }}
-                      id={`session-target-tab-${x.key}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={x.key === target.key}
-                      aria-controls="settings-pane"
-                      tabIndex={x.key === target.key ? 0 : -1}
-                      title={x.index != null ? t('session.targetDoubleClickHint') : undefined}
-                      onClick={() => setTargetKey(x.key)}
-                      onDoubleClick={() => void switchTargetServer(x)}
-                      onKeyDown={(e) => {
-                        const next = rovingTargetIndex(e.key, i, targets.length, 'horizontal')
-                        if (next == null) return
-                        e.preventDefault()
-                        const t2 = targets[next]
-                        setTargetKey(t2.key)
-                        targetTabRefs.current[next]?.focus()
-                      }}
-                      className={cn(
-                        'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-footnote transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                        x.key === target.key
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-gray-200 text-gray-600 hover:border-gray-300 dark:border-gray-700 dark:text-gray-300',
-                      )}
-                    >
-                      <span className="max-w-[10rem] truncate">{x.label}</span>
-                      <span className="text-caption1 opacity-70">{downloaderMeta(x.kind).short}</span>
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  title={t('session.multiServer.addServer')}
-                  aria-label={t('session.multiServer.addServer')}
-                  onClick={addServerFromTabs}
-                  className="inline-flex h-8 items-center gap-1 rounded-md border border-dashed border-gray-300 px-2.5 text-footnote text-gray-500 transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring dark:border-gray-600 dark:text-gray-400"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{t('session.multiServer.addServer')}</span>
-                </button>
-              </div>
-              {!targetActive && (
-                <p className="text-caption1 text-amber-600 dark:text-amber-400">{t('session.targetNotActive')}</p>
-              )}
+    <>
+      {isMobile ? (
+        <Sheet open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+          <SheetContent
+            onDismiss={onClose}
+            className="flex h-[94dvh] max-w-none flex-col gap-0 overflow-hidden px-0 pt-0"
+          >
+            {mobileSectionOpen ? mobileSubpage : mobileIndex}
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+          <DialogContent className="h-[78dvh] w-[min(94vw,960px)] max-w-none flex flex-col p-0 gap-0">
+            <DialogHeader className="px-4 pt-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
+              <DialogTitle className="pr-10">{t('session.title')}</DialogTitle>
+            </DialogHeader>
+            {serverBar}
+            <div className="flex-1 min-h-0 flex gap-3 px-4 py-3">
+              <PaneNav
+                items={panes.map((p) => ({ id: p.id, label: p.label, icon: p.icon }))}
+                active={current?.id ?? ''}
+                onSelect={setPane}
+                label={t('session.title')}
+                panelId="settings-pane"
+              />
+              <ScrollArea
+                className="flex-1 min-w-0 pr-1 space-y-3"
+                id="settings-pane"
+                role="tabpanel"
+                labelledBy={`settings-tab-${current?.id ?? ''}`}
+                tabIndex={-1}
+              >
+                {schemaDriven && (
+                  <QBSaveBar draft={qb.draft} saving={qb.saving} setDraft={qb.setDraft} submit={qb.submit} />
+                )}
+                {visiblePanes.map((p) => <div key={p.id}>{p.node}</div>)}
+              </ScrollArea>
             </div>
-          )}
-        </div>
-
-        {/* 双列：左侧节导航常驻，右侧只渲染当前节的表单。
-            此前是单列长滚动，某一节展开后整页拉到十几屏，找下一节只能一路滚。 */}
-        <div className="flex-1 min-h-0 flex gap-3 px-4 py-3">
-          <PaneNav
-            items={panes.map((p) => ({ id: p.id, label: p.label, icon: p.icon }))}
-            active={visiblePanes[0]?.id ?? ''}
-            onSelect={setPane}
-            label={t('session.title')}
-            panelId="settings-pane"
-          />
-          {/* 窄屏长滚动要的是浏览器原生惯性；桌面单节用 ScrollArea 把超长列表限制在弹窗内 */}
-          {isMobile ? (
-            <div
-              className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1"
-              id="settings-pane"
-              role="tabpanel"
-              aria-labelledby={`settings-tab-${visiblePanes[0]?.id ?? ''}`}
-              tabIndex={-1}
-            >
-              {/* schema 驱动面板的未保存改动条：移动端长滚动，吸顶才一直可见 */}
-              {schemaDriven && (
-                <QBSaveBar draft={qb.draft} saving={qb.saving} setDraft={qb.setDraft} submit={qb.submit} />
-              )}
-              {visiblePanes.map((p) => <div key={p.id}>{p.node}</div>)}
-            </div>
-          ) : (
-            <ScrollArea
-              className="flex-1 min-w-0 pr-1 space-y-3"
-              id="settings-pane"
-              role="tabpanel"
-              labelledBy={`settings-tab-${visiblePanes[0]?.id ?? ''}`}
-              tabIndex={-1}
-            >
-              {schemaDriven && (
-                <QBSaveBar draft={qb.draft} saving={qb.saving} setDraft={qb.setDraft} submit={qb.submit} />
-              )}
-              {visiblePanes.map((p) => <div key={p.id}>{p.node}</div>)}
-            </ScrollArea>
-          )}
-        </div>
-      </DialogContent>
+          </DialogContent>
+        </Dialog>
+      )}
       <AutoMoveManager open={openMove} onClose={() => setOpenMove(false)} />
       <SeedPolicyManager open={openPolicy} onClose={() => setOpenPolicy(false)} />
       <McpManager open={openMcp} onClose={() => setOpenMcp(false)} />
-    </Dialog>
+    </>
   )
 }
 

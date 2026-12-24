@@ -6,13 +6,7 @@ import { useAppStore } from '@/stores/appStore'
 import { confirm } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { ModalShell } from '@/components/ui/modal-shell'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import TagInput from '@/components/TagInput'
@@ -162,12 +156,15 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-[620px] h-[80dvh] flex flex-col p-0">
-        <DialogHeader className="px-4 pt-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
-          <DialogTitle>{t('speedPolicy.title')}</DialogTitle>
-        </DialogHeader>
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-4">
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title={t('speedPolicy.title')}
+      desktopClassName="h-[80dvh] max-w-[620px]"
+      mobileHeight="92dvh"
+      bodyClassName="space-y-4"
+      footer={<Button variant="outline" onClick={onClose}>{t('common.close')}</Button>}
+    >
           <p className="text-footnote text-gray-500 leading-relaxed">{t('speedPolicy.intro')}</p>
 
           {/* 引擎开关 */}
@@ -195,30 +192,32 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
             )}
             {rules.map((rule) => (
               <div key={rule.id} className="rounded-xl glass-section p-3">
-                <div className="flex items-center gap-2 mb-1">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
                   <Switch checked={rule.enabled} onCheckedChange={(v) => toggleRule(rule, v)} />
-                  <span className="font-medium text-body flex-1 truncate">{rule.name || t('speedPolicy.untitled')}</span>
+                  <span className="font-medium text-body min-w-[8rem] flex-1 truncate">{rule.name || t('speedPolicy.untitled')}</span>
                   <span className="text-footnote shrink-0 text-gray-500 tm-mono">
                     {capsText(rule)}
                   </span>
-                  <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setEditing({ ...rule })}>{t('common.edit')}</Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    className="h-8 text-footnote"
-                    onClick={() => {
-                      void confirm({ title: t('common.confirm'), danger: true }).then((ok) => {
-                        if (ok) void remove(rule.id)
-                      })
-                    }}
-                  >
-                    {t('common.delete')}
-                  </Button>
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                    <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setEditing({ ...rule })}>{t('common.edit')}</Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      className="h-8 text-footnote"
+                      onClick={() => {
+                        void confirm({ title: t('common.confirm'), danger: true }).then((ok) => {
+                          if (ok) void remove(rule.id)
+                        })
+                      }}
+                    >
+                      {t('common.delete')}
+                    </Button>
+                  </div>
                 </div>
                 <div className="text-footnote text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5">
-                  {rule.sites.length > 0 && <span>{t('speedPolicy.sites')}: {rule.sites.join(', ')}</span>}
-                  {rule.labels.length > 0 && <span>{t('speedPolicy.labels')}: {rule.labels.join(', ')}</span>}
-                  {rule.nameMatch && <span>{t('speedPolicy.nameMatch')}: {rule.nameMatch}</span>}
+                  {rule.sites.length > 0 && <span className="break-all">{t('speedPolicy.sites')}: {rule.sites.join(', ')}</span>}
+                  {rule.labels.length > 0 && <span className="break-all">{t('speedPolicy.labels')}: {rule.labels.join(', ')}</span>}
+                  {rule.nameMatch && <span className="break-all">{t('speedPolicy.nameMatch')}: {rule.nameMatch}</span>}
                   {rule.sites.length === 0 && rule.labels.length === 0 && !rule.nameMatch && (
                     <span className="text-gray-400">{t('speedPolicy.allScope')}</span>
                   )}
@@ -237,16 +236,16 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
             <div className="rounded-xl border border-primary/30 p-3 space-y-2">
               <div className="text-body font-medium">{editing.id ? t('speedPolicy.editRule') : t('speedPolicy.addRule')}</div>
               <div className="grid grid-cols-2 gap-2">
-                <Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder={t('speedPolicy.ruleName')} className="h-8 text-footnote" />
-                <Input value={editing.nameMatch} onChange={(e) => setEditing({ ...editing, nameMatch: e.target.value })} placeholder={t('speedPolicy.nameMatchPlaceholder')} className="h-8 text-footnote" />
+                <Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder={t('speedPolicy.ruleName')} className="h-8 min-w-0 text-footnote" />
+                <Input value={editing.nameMatch} onChange={(e) => setEditing({ ...editing, nameMatch: e.target.value })} placeholder={t('speedPolicy.nameMatchPlaceholder')} className="h-8 min-w-0 text-footnote" />
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <TagInput value={editing.sites} onChange={(v) => setEditing({ ...editing, sites: v })} suggestions={allSites} placeholder={t('speedPolicy.sites')} className="text-footnote" />
-                <TagInput value={editing.labels} onChange={(v) => setEditing({ ...editing, labels: v })} suggestions={allLabels} placeholder={t('speedPolicy.labels')} className="text-footnote" />
+                <TagInput value={editing.sites} onChange={(v) => setEditing({ ...editing, sites: v })} suggestions={allSites} placeholder={t('speedPolicy.sites')} className="min-w-0 text-footnote" />
+                <TagInput value={editing.labels} onChange={(v) => setEditing({ ...editing, labels: v })} suggestions={allLabels} placeholder={t('speedPolicy.labels')} className="min-w-0 text-footnote" />
               </div>
               <div className="text-footnote text-gray-400">{t('speedPolicy.scopeHint')}</div>
               <div className="grid grid-cols-2 gap-2">
-                <div>
+                <div className="min-w-0">
                   <div className="text-footnote text-gray-500 mb-1">{t('speedPolicy.downLimit')} (KB/s)</div>
                   <Input
                     type="number"
@@ -261,7 +260,7 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
                     }}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="text-footnote text-gray-500 mb-1">{t('speedPolicy.upLimit')} (KB/s)</div>
                   <Input
                     type="number"
@@ -288,11 +287,6 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
               </div>
             </div>
           )}
-        </div>
-        <DialogFooter className="px-4 pb-4">
-          <Button variant="outline" onClick={onClose}>{t('common.close')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ModalShell>
   )
 }

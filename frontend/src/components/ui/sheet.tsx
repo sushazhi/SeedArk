@@ -25,10 +25,11 @@ const RUBBER = 0.7
 
 interface SheetContentProps extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   onDismiss?: () => void
+  side?: 'bottom' | 'left'
 }
 
 const SheetContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, SheetContentProps>(
-  ({ className, children, onDismiss, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  ({ className, children, style, onDismiss, side = 'bottom', onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
     const { t } = useTranslation()
     // 抽屉由外部 state 打开时 Radix 不会返还焦点，关闭后键盘用户会落到 body
     const restoreFocus = useDialogFocusRestore()
@@ -77,24 +78,29 @@ const SheetContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Co
 
     return (
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[14px] backdrop-saturate-[.8] data-[state=open]:animate-tm-fade-in data-[state=closed]:animate-tm-fade-out" />
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-end justify-center">
+        <DialogPrimitive.Overlay className="tm-modal-overlay fixed inset-0 z-50 bg-black/35 backdrop-blur-[10px] backdrop-saturate-[.8] data-[state=open]:animate-tm-fade-in data-[state=closed]:animate-tm-fade-out" />
+        <div
+          className={cn(
+            'pointer-events-none fixed inset-0 z-50 flex',
+            side === 'left' ? 'items-stretch justify-start' : 'items-end justify-center',
+          )}
+        >
           <DialogPrimitive.Content
             ref={ref}
             onPointerDownOutside={(e) => {
               // 拖拽过程中指针可能落在遮罩上，别让一次下滑顺手把 sheet 关掉
               if (activeRef.current || dragging) e.preventDefault()
             }}
-            style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}
             className={cn(
-              'pointer-events-auto relative w-full max-w-lg tm-sheet glass-panel-strong rounded-t-dock',
-              'pb-[calc(1rem+var(--safe-bottom))] data-[state=open]:animate-tm-sheet-in data-[state=closed]:animate-tm-sheet-out',
-              // 未达阈值松手时回弹要有弹性，而不是直接跳回原位
-              'transition-transform duration-[420ms] [transition-timing-function:var(--ease-spring)]',
-              dragging && '!transition-none',
+              'pointer-events-auto relative tm-sheet glass-panel-strong',
+              side === 'left'
+                ? 'h-full max-h-none w-full max-w-xs rounded-r-dock rounded-t-none pb-[calc(1rem+var(--safe-bottom))] data-[state=open]:animate-tm-drawer-left-in data-[state=closed]:animate-tm-drawer-left-out'
+                : 'w-full max-w-lg rounded-t-dock pb-[calc(1rem+var(--safe-bottom))] data-[state=open]:animate-tm-sheet-in data-[state=closed]:animate-tm-sheet-out transition-transform duration-[420ms] [transition-timing-function:var(--ease-spring)]',
+              dragging && side === 'bottom' && '!transition-none',
               className,
             )}
             {...props}
+            style={{ ...style, ...(side === 'bottom' && dragY > 0 ? { transform: `translateY(${dragY}px)` } : {}) }}
             onOpenAutoFocus={(e) => {
               restoreFocus.onOpenAutoFocus()
               onOpenAutoFocus?.(e)
@@ -104,18 +110,20 @@ const SheetContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Co
               onCloseAutoFocus?.(e)
             }}
           >
-            {/* 拖拽指示条 + 把手热区 */}
-            <div
-              onPointerDown={onHandlePointerDown}
-              onPointerMove={onHandlePointerMove}
-              onPointerUp={release}
-              onPointerCancel={release}
-              data-sheet-handle
-              aria-hidden="true"
-              className="shrink-0 pt-3 pb-2 flex justify-center cursor-grab active:cursor-grabbing touch-none"
-            >
-              <span className="h-[5px] w-9 rounded-full bg-gray-400/50 dark:bg-gray-500/60" />
-            </div>
+            {/* 拖拽指示条 + 把手热区（仅底部 Sheet） */}
+            {side === 'bottom' && (
+              <div
+                onPointerDown={onHandlePointerDown}
+                onPointerMove={onHandlePointerMove}
+                onPointerUp={release}
+                onPointerCancel={release}
+                data-sheet-handle
+                aria-hidden="true"
+                className="shrink-0 pt-3 pb-2 flex justify-center cursor-grab active:cursor-grabbing touch-none"
+              >
+                <span className="h-[5px] w-9 rounded-full bg-gray-400/50 dark:bg-gray-500/60" />
+              </div>
+            )}
             {/* 显式关闭入口：此前移动端只能点遮罩、按 Esc 或下滑关闭，平板和无障碍用户很难发现 */}
             <DialogPrimitive.Close
               type="button"

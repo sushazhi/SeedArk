@@ -59,7 +59,7 @@
 | 🖥️ | **[电脑版预览](https://sushazhi.github.io/SeedArk/)** | 桌面布局：虚拟滚动表格、右键菜单、拖拽排序 |
 | 📱 | **[移动版预览](https://sushazhi.github.io/SeedArk/mobile.html)** | 手机壳样式的移动版预览；真机打开自动进入应用本体 |
 
-> 演示模式为纯前端构建（`pnpm build:demo`），不连接任何后端；推送到 `master` 自动部署（[工作流](.github/workflows/demo-pages.yml)）。首次启用需在仓库 **Settings → Pages** 将 Source 设为 **GitHub Actions**。
+> 演示模式为纯前端构建（`pnpm build:demo`），不连接任何后端；推送到 `v*` 标签或手动触发自动部署（[工作流](.github/workflows/demo-pages.yml)）。首次启用需在仓库 **Settings → Pages** 将 Source 设为 **GitHub Actions**。
 
 <table align="center">
   <tr>
@@ -231,6 +231,26 @@ go build -o seedark ./cmd/server
 | 前端（Vite） | http://localhost:5173（已代理 `/api`、`/ws` 到后端） |
 | 后端（Go） | http://localhost:8200 |
 
+### 📸 演示构建与 README 截图
+
+本地执行 `pnpm build:demo` 会在完成演示包构建后，**自动调用本机 Chrome / Edge / Chromium 更新三张标准截图**（零新增 npm 浏览器依赖，直接走 Node + CDP）：
+
+- `docs/screenshots/desktop-light.png`（1600×1000，浅色表格）
+- `docs/screenshots/desktop-dark.png`（1600×1000，深色表格）
+- `docs/screenshots/mobile-dark.png`（420×900 @2x = 840×1800，深色移动卡片）
+
+截图前会固定演示时间戳与随机种子、冻结 1 秒一次的 mock 状态游走并关闭 CSS 动画与 Toast，消除进度数字与动效跳动导致的截图漂移，使同一台机器重复构建时画面保持稳定一致。首次/连续改动 UI 后正常跑 `pnpm build:demo` 即可顺带刷新配图。
+
+| 命令 / 环境变量 | 作用 |
+| --- | --- |
+| `pnpm screenshots` | 重新构建演示包并单独刷新三张截图 |
+| `pnpm build:demo:only` | 只构建 `dist` 演示包，不更新截图（GitHub Pages 工作流使用此项） |
+| `pnpm build:demo -- --no-screenshots` | 本次构建临时跳过截图更新 |
+| `SKIP_DEMO_SCREENSHOTS=1` | 环境变量跳过自动截图（CI 环境默认跳过，可用 `UPDATE_DEMO_SCREENSHOTS=1` 强制开启） |
+| `CHROME_PATH` | 指定 Chrome / Edge / Chromium 可执行文件路径（非标准安装目录时使用） |
+
+未安装浏览器时 `pnpm build:demo` 仍会正常产出演示包并打印警告；找到浏览器后若截图本身失败则会报错退出，避免静默留下过期图片。跨操作系统字体渲染会有像素差异，提交截图时建议固定在同一台机器生成。
+
 ### 🔥 热更新（默认开启）
 
 - **前端**：Vite HMR + React Fast Refresh，保存 `.tsx` / `.ts` / CSS 即热替换，尽量保留组件状态
@@ -307,7 +327,7 @@ qBittorrent 驱动有基于 qbmock 的端到端测试（cookie / API Key 登录�
 - **选中**：`Ctrl+A` 或动作条首颗「全选」按钮选中当前筛选结果，`Esc` 取消
 - **操作**：`Space` 开始 / 暂停，`Delete` 删除（弹窗含名称列表）
 - **桌面**：拖拽行调整队列顺序；拖拽侧边栏调宽（自动持久化）；表头右键管理列显隐 / 顺序
-- **移动**：点卡片打开详情，长按或 ⋮ 弹菜单；左右滑切分类；勾选进入批量；底部悬浮胶囊承载添加 / 全部启停 / 清理
+- **移动**：点卡片打开详情（底部 Sheet），长按或 ⋮ 弹菜单；左右滑切分类；左上角菜单打开左侧筛选抽屉；勾选进入批量；底部悬浮胶囊承载添加 / 保种台 / 全部启停 / 清理
 - **右键菜单**：强制开始、队列调整、优先级、Tracker 批量替换、打开所在文件夹（飞牛环境）
 
 ### 过滤与排序

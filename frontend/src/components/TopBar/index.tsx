@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
-  Bot,
   Check,
   Eraser,
   FilePlus2,
@@ -27,6 +26,7 @@ import {
   SquareX,
   Tags,
   Trash2,
+  X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { sessionApi, torrentApi } from '@/api/torrent'
@@ -55,6 +55,7 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { ListControls } from '@/components/ListHeader'
+import { StatusIndicator } from '@/components/StatusBar'
 import { DeferredDialog, LazyBatchLimitDialog, LazyBatchMoveDialog, LazyRemoveTorrentDialog } from '@/components/lazyDialogs'
 
 interface Props {
@@ -70,6 +71,7 @@ interface Props {
   onOpenMcp: () => void
   filteredIds: number[]
   isMobile?: boolean
+  allowTable?: boolean
   onOpenDrawer?: () => void
 }
 
@@ -99,7 +101,7 @@ function ToolBtn({ icon: Icon, title, onClick, danger, disabled, large }: {
             : 'text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10',
       )}
     >
-      <Icon className={large ? 'w-6 h-6' : 'w-5 h-5'} strokeWidth={1.75} />
+      <Icon className="w-5 h-5" strokeWidth={1.75} />
     </button>
   )
 }
@@ -258,7 +260,7 @@ const THEME_PRESETS: { id: string; from: string; to: string }[] = [
 ]
 
 // 玻璃悬浮顶栏：单行 —— Logo + 搜索 + 批量操作（选中时出现在同行）+ 排序/视图/刷新 + 添加 + 头像
-export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreate, onOpenLabels, onOpenPT, onOpenNotify, onOpenClean, onOpenAutoMove, onOpenSeedPolicy, onOpenMcp, filteredIds, isMobile, onOpenDrawer }) => {
+export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreate, onOpenLabels, onOpenPT, onOpenNotify, onOpenClean, onOpenAutoMove, onOpenSeedPolicy, onOpenMcp, filteredIds, isMobile, allowTable, onOpenDrawer }) => {
   const { t } = useTranslation()
   const notifyUnread = useAppStore((s) => s.notifyUnread)
   // 清理已完成种子的入口置灰条件，与移动端底部胶囊同口径
@@ -370,8 +372,13 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
   }
 
   return (
-    <header className="tm-dock glass-panel rounded-dock px-3 sm:px-4 py-1.5 sm:py-2 select-none">
-      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+    <header
+      className={cn(
+        'w-full min-w-0 select-none',
+        isMobile ? 'px-2 py-1' : 'tm-dock glass-panel rounded-dock px-3 sm:px-4 py-1.5 sm:py-2',
+      )}
+    >
+      <div className="flex items-center gap-1 sm:gap-2 min-w-0">
         {/* 移动端抽屉按钮 */}
         {isMobile && onOpenDrawer && (
           <button
@@ -384,12 +391,13 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           </button>
         )}
 
-        {/* Logo + 标题：移动端隐藏圆标与文字（抽屉/头像已承担品牌），宽度让给搜索 */}
+        {/* Logo + 标题：移动端隐藏圆标与文字（抽屉/头像已承担品牌），宽度让给搜索；
+            窄桌面只留小圆标，文字 lg 起显示，避免 768–1024 搜索被压没 */}
         <div className="hidden sm:flex items-center gap-2.5 shrink-0">
           <span className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--brand-grad-from)] to-[var(--brand-grad-to)] flex items-center justify-center shadow-[0_4px_14px_color-mix(in_srgb,var(--color-primary)_34%,transparent)]">
             <span className="text-brand-foreground font-semibold text-body tracking-tight">SA</span>
           </span>
-          <div className="leading-tight flex items-center gap-2">
+          <div className="hidden lg:flex leading-tight items-center gap-2">
             <span className="font-semibold text-subhead text-gray-800 dark:text-gray-100">
               <span className="text-primary">SeedArk</span>
               {id === 'fnos' && <span className="text-gray-400 dark:text-gray-500 font-medium text-body"> for fnOS</span>}
@@ -410,10 +418,12 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           className={cn(
             'min-w-0 flex items-center transition-[width,opacity,transform,scale] duration-[350ms] [transition-timing-function:var(--ease-spring)]',
             isMobile && hasSelection
-              ? 'w-0 opacity-0 scale-90 pointer-events-none'
-              : hasSelection
-                ? 'w-56 shrink-0'
-                : 'mx-auto w-full max-w-md',
+              ? 'w-0 opacity-0 scale-90 pointer-events-none shrink-0'
+              : isMobile
+                ? 'flex-1 min-w-0'
+                : hasSelection
+                  ? 'w-56 shrink-0'
+                  : 'mx-auto w-full max-w-md',
           )}
         >
           <div className="relative w-full">
@@ -486,29 +496,63 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
         {/* 右侧操作按「列表控制 → 运行与工具 → 主操作 → 全局」从左到右排布：
             排序/视图/刷新 | 限速/自动化 | 保种台/清理/⋯ | 添加任务 | 通知/头像。
             「创建种子」与宿主目录操作收进 ⋯ 溢出菜单，控制顶栏常驻图标数量 */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className={cn('flex items-center shrink-0', isMobile ? 'gap-0.5' : 'gap-1.5 sm:gap-2')}>
           {/* 排序 / 视图 / 刷新（桌面端并入顶栏，移动端在 ListHeader） */}
-          {!isMobile && <ListControls compact />}
+          {!isMobile && <ListControls compact allowTable={allowTable} />}
 
           {!isMobile && <span className="w-px h-5 bg-gray-200 dark:bg-white/10 mx-0.5 shrink-0" aria-hidden />}
 
-          {/* 限速：全局限速 + 备用限速快捷控制（桌面端） */}
-          {!isMobile && <SpeedLimitPopover />}
+          {/* 限速：全局限速 + 备用限速快捷控制（桌面 xl 起常驻，窄桌面收让位给搜索） */}
+          {!isMobile && (
+            <div className="hidden xl:flex">
+              <SpeedLimitPopover />
+            </div>
+          )}
 
-          {/* 自动化：自动文件管理 / 做种策略 / 分组限速 / MCP 服务（桌面端） */}
+          {/* 保种台：桌面端留在顶栏，移动端移到底部胶囊。
+              移动端顶栏右侧只留连接状态/通知/头像，避免挤掉搜索框。 */}
+          {!isMobile && <ToolBtn icon={Sprout} title={t('pt.title')} onClick={onOpenPT} />}
+
+          {/* 移动批量态：钉住选中计数与取消选择，工具条自身横向滚动，不撑宽整页 */}
+          {isMobile && hasSelection && (
+            <div className="flex items-center shrink-0">
+              <span className="h-6 px-2 rounded-full bg-primary/10 text-primary text-caption1 font-semibold tm-mono flex items-center">
+                {selectedIds.length}
+              </span>
+              <button
+                type="button"
+                onClick={clearSelection}
+                title={t('common.cancel')}
+                aria-label={t('common.cancel')}
+                className="h-11 w-11 shrink-0 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              >
+                <X className="w-5 h-5" strokeWidth={1.75} />
+              </button>
+            </div>
+          )}
+
+          {/* 移动端连接状态：轻量小圆点（与 StatusBar 同源），批量态让位给工具条 */}
+          {isMobile && !hasSelection && <StatusIndicator />}
+
+          {/* 溢出菜单：创建种子 / 自动化与限速规则 / 清理已完成 / 宿主目录操作 */}
           {!isMobile && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
                   className="tm-press h-9 w-9 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                  aria-label={t('session.automation')}
-                  title={t('session.automation')}
+                  aria-label={t('common.moreActions')}
+                  title={t('common.moreActions')}
                 >
-                  <Bot className="w-5 h-5" strokeWidth={1.75} />
+                  <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent className="glass-panel-strong w-56" align="end">
+                <DropdownMenuItem className="text-footnote gap-2" onSelect={onOpenCreate}>
+                  <FilePlus2 className="w-4 h-4 text-primary" />
+                  {t('createTorrent.title')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="my-0.5" />
                 <DropdownMenuItem className="text-footnote gap-2" onSelect={onOpenAutoMove}>
                   <FolderInput className="w-4 h-4 text-primary" />
                   {t('autoMove.title')}
@@ -528,37 +572,14 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
                   <Server className="w-4 h-4 text-primary" />
                   {t('session.mcp.title')}
                 </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-
-          {/* 保种台：桌面端留在顶栏，移动端移到底部胶囊。
-              移动端顶栏右侧只剩一个窄条，还要容纳批量操作与头像；同一颗入口两处都在，
-              既挤掉搜索框，又和胶囊里的「添加」撞图标（两者都曾用 Sprout）。 */}
-          {!isMobile && <ToolBtn icon={Sprout} title={t('pt.title')} onClick={onOpenPT} />}
-
-          {/* 清理已完成种子：移动端在底部胶囊，桌面端放右上角；条件置灰的按钮远离主操作 */}
-          {!isMobile && (
-            <ToolBtn icon={Eraser} title={t('batchClean.title')} disabled={!hasCompleted} onClick={onOpenClean} />
-          )}
-
-          {/* 溢出菜单：创建种子 + 宿主目录快捷操作（仅宿主支持文件管理器时显示） */}
-          {!isMobile && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="tm-press h-9 w-9 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                  aria-label={t('common.moreActions')}
-                  title={t('common.moreActions')}
+                <DropdownMenuSeparator className="my-0.5" />
+                <DropdownMenuItem
+                  className="text-footnote gap-2"
+                  disabled={!hasCompleted}
+                  onSelect={onOpenClean}
                 >
-                  <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="glass-panel-strong w-56" align="end">
-                <DropdownMenuItem className="text-footnote gap-2" onSelect={onOpenCreate}>
-                  <FilePlus2 className="w-4 h-4 text-primary" />
-                  {t('createTorrent.title')}
+                  <Eraser className="w-4 h-4 text-primary" />
+                  {t('batchClean.title')}
                 </DropdownMenuItem>
                 {can('fs.revealPath') && (
                   <>
@@ -567,7 +588,6 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
                       <FolderOpen className="w-4 h-4 text-primary" />
                       {t('action.openDownloadDir')}
                     </DropdownMenuItem>
-                    <DropdownMenuSeparator className="my-0.5" />
                     <DropdownMenuItem className="text-footnote gap-2" onSelect={() => void configDir()}>
                       <FolderCog className="w-4 h-4 text-primary" />
                       {t('action.configDir')}
@@ -595,7 +615,10 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
             onClick={onOpenNotify}
             title={t('notify.bellTitle')}
             aria-label={notifyUnread > 0 ? `${t('notify.bellTitle')} (${notifyUnread})` : t('notify.bellTitle')}
-            className="tm-press relative flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-gray-400"
+            className={cn(
+              'tm-press relative flex shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-gray-400',
+              isMobile ? 'h-11 w-11' : 'h-11 w-11 sm:h-9 sm:w-9',
+            )}
           >
             <Bell className="h-5 w-5" strokeWidth={1.75} />
             {notifyUnread > 0 && (
@@ -609,7 +632,10 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           <Popover open={avatarOpen} onOpenChange={setAvatarOpen}>
             <PopoverTrigger asChild>
               <button
-                className="h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-gradient-to-br from-[var(--brand-grad-to)] to-[var(--brand-grad-from)] text-brand-foreground text-body font-semibold flex items-center justify-center shadow-[0_4px_14px_color-mix(in_srgb,var(--color-primary)_34%,transparent)] hover:scale-105 transition-transform duration-[220ms] [transition-timing-function:var(--ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white/70 dark:focus-visible:ring-offset-gray-900"
+                className={cn(
+                  'rounded-full bg-gradient-to-br from-[var(--brand-grad-to)] to-[var(--brand-grad-from)] text-brand-foreground text-body font-semibold flex items-center justify-center shadow-[0_4px_14px_color-mix(in_srgb,var(--color-primary)_34%,transparent)] hover:scale-105 transition-transform duration-[220ms] [transition-timing-function:var(--ease-spring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white/70 dark:focus-visible:ring-offset-gray-900',
+                  isMobile ? 'h-11 w-11 shrink-0' : 'h-11 w-11 sm:h-10 sm:w-10',
+                )}
                 aria-label={t('topbar.quickSettings')}
               >
                 {language === 'zh' ? '中' : 'EN'}

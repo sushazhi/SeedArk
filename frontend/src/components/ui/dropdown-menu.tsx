@@ -40,14 +40,19 @@ const DropdownMenuSubTrigger = React.forwardRef<
 DropdownMenuSubTrigger.displayName =
   DropdownMenuPrimitive.SubTrigger.displayName
 
+type DropdownMenuVariantProps = {
+  variant?: 'solid' | 'float'
+}
+
 const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
->(({ className, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent> & DropdownMenuVariantProps
+>(({ className, variant = 'solid', ...props }, ref) => (
   <DropdownMenuPrimitive.SubContent
     ref={ref}
     className={cn(
-      "z-50 min-w-[8rem] overflow-hidden rounded-tile glass-panel-strong p-1 text-popover-foreground data-[state=open]:animate-tm-pop-in data-[state=closed]:animate-tm-pop-out origin-(--radix-dropdown-menu-content-transform-origin)",
+      "z-50 min-w-[8rem] overflow-hidden rounded-tile p-1 text-popover-foreground data-[state=open]:animate-tm-pop-in data-[state=closed]:animate-tm-pop-out origin-(--radix-dropdown-menu-content-transform-origin)",
+      variant === 'float' ? 'glass-panel-strong' : 'glass-panel-solid',
       className
     )}
     {...props}
@@ -58,14 +63,15 @@ DropdownMenuSubContent.displayName =
 
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & DropdownMenuVariantProps
+>(({ className, sideOffset = 4, variant = 'float', ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        "z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[8rem] overflow-y-auto overflow-x-hidden rounded-tile glass-panel-strong p-1 text-popover-foreground",
+        "z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[8rem] overflow-y-auto overflow-x-hidden rounded-tile p-1 text-popover-foreground",
+        variant === 'solid' ? 'glass-panel-solid' : 'glass-panel-strong',
         "data-[state=open]:animate-tm-pop-in data-[state=closed]:animate-tm-pop-out origin-(--radix-dropdown-menu-content-transform-origin)",
         className
       )}

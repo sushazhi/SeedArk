@@ -6,13 +6,7 @@ import { useAppStore } from '@/stores/appStore'
 import { confirm } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { ModalShell } from '@/components/ui/modal-shell'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -240,14 +234,15 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
       : a // 历史记录里可能有已下线的动作，原样展示
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-[680px] h-[82dvh] flex flex-col p-0">
-        <DialogHeader className="px-4 pt-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
-          <DialogTitle>{t('seedPolicy.title')}</DialogTitle>
-        </DialogHeader>
-        {/* flex-1 min-h-0：没有 min-h-0 时该 flex 项会被内容撑到超出固定高度，
-            overflow-y-auto 失效（自身不溢出），下方的编辑表单/新规则会落到可视区外 */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-4">
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title={t('seedPolicy.title')}
+      desktopClassName="h-[82dvh] max-w-[680px]"
+      mobileHeight="92dvh"
+      bodyClassName="space-y-4"
+      footer={<Button variant="outline" onClick={onClose}>{t('common.close')}</Button>}
+    >
           <p className="text-footnote text-gray-500 leading-relaxed">{t('seedPolicy.intro')}</p>
 
           {/* 安全保护：对所有规则生效的安全下限 */}
@@ -289,31 +284,33 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
             )}
             {rules.map((rule) => (
               <div key={rule.id} className="rounded-xl glass-section p-3">
-                <div className="flex items-center gap-2 mb-1">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
                   <Switch checked={rule.enabled} onCheckedChange={(v) => toggleRule(rule, v)} />
-                  <span className="font-medium text-body flex-1 truncate">{rule.name || t('seedPolicy.untitled')}</span>
+                  <span className="font-medium text-body min-w-[8rem] flex-1 truncate">{rule.name || t('seedPolicy.untitled')}</span>
                   <span className={`text-footnote shrink-0 ${isDelete(rule.action) ? 'text-red-500' : 'text-gray-500'}`}>{actionText(rule.action)}</span>
-                  <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setEditing({ ...rule })}>{t('common.edit')}</Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    className="h-8 text-footnote"
-                    onClick={() => {
-                      void confirm({ title: t('common.confirm'), danger: true }).then((ok) => {
-                        if (ok) void remove(rule.id)
-                      })
-                    }}
-                  >
-                    {t('common.delete')}
-                  </Button>
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                    <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setEditing({ ...rule })}>{t('common.edit')}</Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      className="h-8 text-footnote"
+                      onClick={() => {
+                        void confirm({ title: t('common.confirm'), danger: true }).then((ok) => {
+                          if (ok) void remove(rule.id)
+                        })
+                      }}
+                    >
+                      {t('common.delete')}
+                    </Button>
+                  </div>
                 </div>
                 <div className="text-footnote text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5">
                   {rule.minRatio > 0 && <span>{goalText('ratio', rule.minRatio)}</span>}
                   {rule.minSeedDays > 0 && <span>{goalText('days', rule.minSeedDays)}</span>}
                   {rule.minUploadGB > 0 && <span>{goalText('upload', rule.minUploadGB)}</span>}
-                  {rule.sites.length > 0 && <span>{t('seedPolicy.sites')}: {rule.sites.join(', ')}</span>}
-                  {rule.labels.length > 0 && <span>{t('seedPolicy.labels')}: {rule.labels.join(', ')}</span>}
-                  {rule.nameMatch && <span>{t('seedPolicy.nameMatch')}: {rule.nameMatch}</span>}
+                  {rule.sites.length > 0 && <span className="break-all">{t('seedPolicy.sites')}: {rule.sites.join(', ')}</span>}
+                  {rule.labels.length > 0 && <span className="break-all">{t('seedPolicy.labels')}: {rule.labels.join(', ')}</span>}
+                  {rule.nameMatch && <span className="break-all">{t('seedPolicy.nameMatch')}: {rule.nameMatch}</span>}
                 </div>
               </div>
             ))}
@@ -329,12 +326,12 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
             <div className="rounded-xl border border-primary/30 p-3 space-y-2">
               <div className="text-body font-medium">{editing.id ? t('seedPolicy.editRule') : t('seedPolicy.addRule')}</div>
               <div className="grid grid-cols-2 gap-2">
-                <Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder={t('seedPolicy.ruleName')} className="h-8 text-footnote" />
-                <Input value={editing.nameMatch} onChange={(e) => setEditing({ ...editing, nameMatch: e.target.value })} placeholder={t('seedPolicy.nameMatchPlaceholder')} className="h-8 text-footnote" />
+                <Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder={t('seedPolicy.ruleName')} className="h-8 min-w-0 text-footnote" />
+                <Input value={editing.nameMatch} onChange={(e) => setEditing({ ...editing, nameMatch: e.target.value })} placeholder={t('seedPolicy.nameMatchPlaceholder')} className="h-8 min-w-0 text-footnote" />
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <TagInput value={editing.sites} onChange={(v) => setEditing({ ...editing, sites: v })} suggestions={allSites} placeholder={t('seedPolicy.sites')} className="text-footnote" />
-                <TagInput value={editing.labels} onChange={(v) => setEditing({ ...editing, labels: v })} suggestions={allLabels} placeholder={t('seedPolicy.labels')} className="text-footnote" />
+                <TagInput value={editing.sites} onChange={(v) => setEditing({ ...editing, sites: v })} suggestions={allSites} placeholder={t('seedPolicy.sites')} className="min-w-0 text-footnote" />
+                <TagInput value={editing.labels} onChange={(v) => setEditing({ ...editing, labels: v })} suggestions={allLabels} placeholder={t('seedPolicy.labels')} className="min-w-0 text-footnote" />
               </div>
               <div className="text-footnote text-gray-400">{t('seedPolicy.sitesHint')}</div>
               {/* 站点要求只需在「保种台 → 站点规则」里配一次，这里开启继承即可，
@@ -350,17 +347,17 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
                 />
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <div>
+                <div className="min-w-0">
                   <div className="text-footnote text-gray-500 mb-1">{t('seedPolicy.minRatio')}</div>
-                  <NumInput value={editing.minRatio} min={0} step={0.1} className="h-8 text-footnote" onChange={(v) => setEditing({ ...editing, minRatio: v })} />
+                  <NumInput value={editing.minRatio} min={0} step={0.1} className="h-8 min-w-0 text-footnote" onChange={(v) => setEditing({ ...editing, minRatio: v })} />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="text-footnote text-gray-500 mb-1">{t('seedPolicy.minSeedDays')}</div>
-                  <NumInput value={editing.minSeedDays} min={0} step={1} className="h-8 text-footnote" onChange={(v) => setEditing({ ...editing, minSeedDays: v })} />
+                  <NumInput value={editing.minSeedDays} min={0} step={1} className="h-8 min-w-0 text-footnote" onChange={(v) => setEditing({ ...editing, minSeedDays: v })} />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="text-footnote text-gray-500 mb-1">{t('seedPolicy.minUploadGB')}</div>
-                  <NumInput value={editing.minUploadGB} min={0} step={1} className="h-8 text-footnote" onChange={(v) => setEditing({ ...editing, minUploadGB: v })} />
+                  <NumInput value={editing.minUploadGB} min={0} step={1} className="h-8 min-w-0 text-footnote" onChange={(v) => setEditing({ ...editing, minUploadGB: v })} />
                 </div>
               </div>
               <div className={row}>
@@ -409,14 +406,14 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
                   <span className="text-gray-400 shrink-0 tm-num">{new Date(l.time * 1000).toLocaleString(i18n.language)}</span>
                   {l.dryRun && <span className="text-amber-600 dark:text-amber-400 shrink-0">{t('seedPolicy.previewTag')}</span>}
                   <span className={isDelete(l.action) ? 'text-red-500 shrink-0' : 'shrink-0'}>{actionText(l.action)}</span>
-                  <span className="truncate flex-1" title={l.torrent}>{l.torrent}</span>
-                  <span className="text-gray-400 truncate max-w-[40%]" title={`${l.site} · ${l.rule}`}>{reasonText(l.reason ?? []) || l.site}</span>
+                  <span className="min-w-0 flex-1 truncate" title={l.torrent}>{l.torrent}</span>
+                  <span className="min-w-0 text-gray-400 truncate max-w-[40%]" title={`${l.site} · ${l.rule}`}>{reasonText(l.reason ?? []) || l.site}</span>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button className="flex-1 h-8 text-footnote" disabled={running} onClick={runNow}>
               {running ? t('common.loading') : t('seedPolicy.runNow')}
             </Button>
@@ -424,11 +421,6 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
               {t('seedPolicy.reset')}
             </Button>
           </div>
-        </div>
-        <DialogFooter className="px-4 pb-4">
-          <Button variant="outline" onClick={onClose}>{t('common.close')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ModalShell>
   )
 }

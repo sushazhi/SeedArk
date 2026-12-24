@@ -14,13 +14,7 @@ import { torrentApi } from '@/api/torrent'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { ModalShell } from '@/components/ui/modal-shell'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import {
@@ -178,13 +172,22 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
   const canBuild = !building && (mode === 'server' ? serverPath.trim() !== '' : sources.length > 0)
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-[520px]">
-        <DialogHeader>
-          <DialogTitle>{t('createTorrent.title')}</DialogTitle>
-        </DialogHeader>
-
-        <div className="space-y-4">
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title={t('createTorrent.title')}
+      mobileHeight="auto"
+      desktopClassName="max-w-[520px]"
+      bodyClassName="space-y-4"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button disabled={!canBuild} onClick={build}>
+            {building ? t('createTorrent.building') : t('createTorrent.create')}
+          </Button>
+        </>
+      }
+    >
           {/* 模式切换：本地文件（浏览器哈希）/ 服务器路径（后端多线程哈希） */}
           <div className="inline-flex rounded-md border border-input bg-muted/50 p-0.5 w-full">
             <button
@@ -193,7 +196,7 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
               className={cn(
                 'flex-1 px-2.5 py-1 text-footnote rounded transition-colors',
                 mode === 'local'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  ? 'bg-primary/12 text-primary font-medium shadow-sm'
                   : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200',
               )}
             >
@@ -205,7 +208,7 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
               className={cn(
                 'flex-1 px-2.5 py-1 text-footnote rounded transition-colors inline-flex items-center justify-center gap-1.5',
                 mode === 'server'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  ? 'bg-primary/12 text-primary font-medium shadow-sm'
                   : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200',
               )}
             >
@@ -271,7 +274,7 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-6 w-6 text-gray-400 hover:text-red-500"
+                    className="h-8 w-8 tm-hug shrink-0 text-gray-400 hover:text-red-500"
                     onClick={() => setSources((prev) => prev.filter((_, idx) => idx !== i))}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -335,15 +338,6 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
           </div>
 
           {building && <Progress value={progress} />}
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button disabled={!canBuild} onClick={build}>
-            {building ? t('createTorrent.building') : t('createTorrent.create')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ModalShell>
   )
 }

@@ -8,6 +8,7 @@ import {
   CheckCircle,
   ChevronDown,
   CloudDownload,
+  Filter,
   FolderOpen,
   Gauge,
   Globe,
@@ -79,7 +80,16 @@ const ERROR_TINT = { '--nav-tint': 'var(--color-red-500)' } as React.CSSProperti
 
 // displayWidth/maxWidth 由 App 按视口算：中等宽度（如 829px 半屏窗口）固定 300px
 // 会把表格压成窄条，这里允许显示宽临时收窄，但不改写用户保存的偏好值
-export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number }> = ({ displayWidth, maxWidth }) => {
+interface DesktopSidebarProps {
+  displayWidth?: number
+  maxWidth?: number
+  /** 窄轨模式（约 64px）：仅品牌标 + 状态图标 + 底部设置，不渲染拖拽手柄 */
+  rail?: boolean
+  onOpenSettings?: () => void
+  onOpenDrawer?: () => void
+}
+
+export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, maxWidth, rail: railMode = false, onOpenSettings, onOpenDrawer }) => {
   const { t } = useTranslation()
   const sem = useSemanticPath()
   const filters = useAppStore((s) => s.filters)
@@ -338,6 +348,87 @@ export const DesktopSidebar: React.FC<{ displayWidth?: number; maxWidth?: number
   }
 
   const setStatusFilter = (key: string) => setFilters({ status: key === 'all' ? ['all'] : [key] })
+
+  if (railMode) {
+    return (
+      <aside className="tm-side flex flex-col" style={{ width: 64 }}>
+        <div className="tm-dock glass-panel rounded-dock flex-1 min-h-0 flex flex-col items-center py-3 gap-2">
+          {/* 品牌圆标 */}
+          <div
+            className="w-8 h-8 shrink-0 rounded-full bg-gradient-to-br from-[var(--brand-grad-from)] to-[var(--brand-grad-to)] flex items-center justify-center shadow-[0_4px_14px_color-mix(in_srgb,var(--color-primary)_34%,transparent)]"
+            aria-hidden
+          >
+            <span className="text-brand-foreground font-semibold text-caption1 tracking-tight">SA</span>
+          </div>
+
+          {/* 状态图标轨 */}
+          <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {STATUS_ITEMS.filter((item) => item.key === 'all' || statusFilterVisible[item.key] !== false).map((item) => {
+              const Icon = item.icon
+              const isActive = activeStatus === item.key
+              const count = statusCounts.counts[item.key] ?? 0
+              const label = t(item.label)
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setStatusFilter(item.key)}
+                  title={`${label} (${count})`}
+                  aria-label={label}
+                  aria-pressed={isActive}
+                  className={cn(
+                    'relative h-11 w-11 shrink-0 rounded-full flex items-center justify-center transition-colors tm-nav-item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+                    isActive
+                      ? 'tm-nav-active text-primary'
+                      : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      'w-5 h-5 shrink-0',
+                      isActive
+                        ? 'text-primary'
+                        : item.key === 'error' && count > 0
+                          ? 'text-red-500'
+                          : 'text-gray-500 dark:text-gray-400',
+                    )}
+                  />
+                  {item.key === 'error' && count > 0 && (
+                    <span className="absolute top-2 right-2 h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          {onOpenDrawer && (
+            <button
+              type="button"
+              onClick={onOpenDrawer}
+              title={t('nav.filter')}
+              aria-label={t('nav.filter')}
+              className="h-11 w-11 shrink-0 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/60 dark:hover:bg-white/8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            >
+              <Filter className="w-5 h-5" strokeWidth={1.75} />
+            </button>
+          )}
+
+          {/* 底部设置 */}
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title={t('common.settings')}
+              aria-label={t('common.settings')}
+              className="mt-auto h-11 w-11 shrink-0 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/60 dark:hover:bg-white/8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            >
+              <Settings className="w-5 h-5" strokeWidth={1.75} />
+            </button>
+          )}
+        </div>
+      </aside>
+    )
+  }
 
   return (
     <aside
@@ -1224,8 +1315,8 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
 
   return (
     <Sheet open={visible} onOpenChange={onClose}>
-      <SheetContent className="h-[78dvh] sm:max-w-sm flex flex-col" onDismiss={onClose}>
-        <SheetHeader className="border-b border-white/60 dark:border-white/10 pb-2">
+      <SheetContent side="left" className="w-[min(84vw,320px)] max-w-none flex flex-col" onDismiss={onClose}>
+        <SheetHeader className="shrink-0 border-b border-white/60 dark:border-white/10 pt-4 pb-2 pr-12">
           <SheetTitle className="flex items-center gap-2">
             <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[var(--brand-grad-from)] to-[var(--brand-grad-to)] flex items-center justify-center">
               <span className="text-brand-foreground font-semibold text-footnote">SA</span>
@@ -1235,7 +1326,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
           </SheetTitle>
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto space-y-3 py-3">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-3 px-4 py-3">
           {/* LiveStats */}
           <div className="grid grid-cols-2 gap-2">
             <div className="glass-subcard rounded-tile px-3 py-2.5 text-center">
@@ -1283,7 +1374,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                       onClose()
                     }}
                     className={cn(
-                      'w-full flex items-center gap-2.5 px-2.5 py-1.5 min-h-8 rounded-xl text-body transition-all tm-nav-item',
+                      'w-full flex items-center gap-2.5 px-2.5 py-1.5 min-h-11 rounded-xl text-body transition-colors tm-nav-item',
                       isActive
                         ? 'tm-nav-active text-primary font-medium'
                         : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -1347,7 +1438,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                           onClose()
                         }}
                         className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
+                          'w-full flex items-center gap-2 px-2.5 py-1.5 min-h-10 rounded-lg text-body transition-colors tm-nav-item',
                           isActive ? 'tm-nav-active text-primary font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                         )}
                       >
@@ -1393,7 +1484,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                           onClose()
                         }}
                         className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
+                          'w-full flex items-center gap-2 px-2.5 py-1.5 min-h-10 rounded-lg text-body transition-colors tm-nav-item',
                           isActive ? 'tm-nav-active text-red-600 dark:text-red-400 font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                         )}
                         style={ERROR_TINT}
@@ -1426,7 +1517,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                     {...longPressProps((x, y) => openGroupMenu({ x, y }, torrents.map((tr) => tr.id), null))}
                     onClick={() => { setFilters({ servers: [] }); onClose() }}
                     className={cn(
-                      'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
+                      'w-full flex items-center gap-2 px-2.5 py-1.5 min-h-10 rounded-lg text-body transition-colors tm-nav-item',
                       filters.servers.length === 0
                         ? 'tm-nav-active text-primary font-medium'
                         : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -1451,7 +1542,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                           onClose()
                         }}
                         className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
+                          'w-full flex items-center gap-2 px-2.5 py-1.5 min-h-10 rounded-lg text-body transition-colors tm-nav-item',
                           isActive
                             ? 'tm-nav-active text-primary font-medium'
                             : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
@@ -1485,7 +1576,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                     {...longPressProps((x, y) => openGroupMenu({ x, y }, torrents.map((tr) => tr.id), null))}
                     onClick={() => { setFilters({ labels: [] }); onClose() }}
                     className={cn(
-                      'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-all tm-nav-item',
+                      'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-colors tm-nav-item',
                       filters.labels.length === 0 ? 'scale-105' : 'opacity-90 hover:opacity-100',
                     )}
                     data-active={filters.labels.length === 0 || undefined}
@@ -1514,7 +1605,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                         onClose()
                       }}
                       className={cn(
-                        'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-all tm-nav-item',
+                        'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-colors tm-nav-item',
                         filters.labels.includes('__none__') ? 'scale-105' : 'opacity-90 hover:opacity-100',
                       )}
                       data-active={filters.labels.includes('__none__') || undefined}
@@ -1543,7 +1634,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                           onClose()
                         }}
                         className={cn(
-                          'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-all tm-nav-item',
+                          'tm-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-body transition-colors tm-nav-item',
                           isActive ? 'scale-105' : 'opacity-90 hover:opacity-100',
                         )}
                         data-active={isActive || undefined}
@@ -1575,7 +1666,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                   {...longPressProps((x, y) => openGroupMenu({ x, y }, torrents.map((tr) => tr.id), null))}
                   onClick={() => { setFilters({ sites: [] }); onClose() }}
                   className={cn(
-                    'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
+                    'w-full flex items-center gap-2 px-2.5 py-1.5 min-h-10 rounded-lg text-body transition-colors tm-nav-item',
                     filters.sites.length === 0 ? 'tm-nav-active text-primary font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                   )}
                 >
@@ -1600,7 +1691,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                       )}
                       onClick={() => { setFilters({ sites: isActive ? [] : [name] }); onClose() }}
                       className={cn(
-                        'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
+                        'w-full flex items-center gap-2 px-2.5 py-1.5 min-h-10 rounded-lg text-body transition-colors tm-nav-item',
                         isActive ? 'tm-nav-active text-primary font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                       )}
                     >
@@ -1621,7 +1712,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                     )}
                     onClick={() => { setFilters({ sites: ['__other__'] }); onClose() }}
                     className={cn(
-                      'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
+                      'w-full flex items-center gap-2 px-2.5 py-1.5 min-h-10 rounded-lg text-body transition-colors tm-nav-item',
                       filters.sites.includes('__other__') ? 'tm-nav-active text-primary font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                     )}
                   >
@@ -1665,21 +1756,21 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
         )}
 
         {/* 底部：低频的系统级入口（打开下载目录、设置）收在抽屉里，胶囊只留高频操作 */}
-        <div className="border-t border-white/60 dark:border-white/10 pt-3 flex items-center gap-2">
+        <div className="shrink-0 px-4 pt-3 pb-1 border-t border-white/60 dark:border-white/10 flex items-center gap-2">
           {/* 「打开下载目录」需要宿主文件管理器能力，不支持时隐藏（与种子右键菜单保持一致） */}
           {can('fs.revealPath') && (
             <Button
               variant="outline"
               size="sm"
               disabled={!downloadDir}
-              className="flex-1 justify-center gap-2 bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10"
+              className="min-h-10 flex-1 justify-center gap-2 bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10"
               onClick={() => { onClose(); if (downloadDir) void revealPath(downloadDir) }}
             >
               <FolderOpen className="w-4 h-4" />
               {t('action.openDownloadDir')}
             </Button>
           )}
-          <Button variant="outline" size="sm" className="flex-1 justify-center gap-2 bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10" onClick={() => { onClose(); onOpenSettings() }}>
+          <Button variant="outline" size="sm" className="min-h-10 flex-1 justify-center gap-2 bg-white/50 dark:bg-white/5 border-white/60 dark:border-white/10" onClick={() => { onClose(); onOpenSettings() }}>
             <Settings className="w-4 h-4" />
             {t('common.settings')}
           </Button>

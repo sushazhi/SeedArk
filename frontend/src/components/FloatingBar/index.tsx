@@ -91,14 +91,14 @@ export function FloatingBar({ isMobile, onOpenAdd, onOpenCreate, onOpenClean, on
       className={cn(
         // 停靠边界取自实测：状态栏高度随字号设置变化，写死像素会让胶囊压上去；
         // 右缘避让横屏安全区 + shell 间距
-        'fixed z-40 right-[calc(var(--safe-right)+var(--shell-gap))] bottom-[calc(var(--pad-bottom)-var(--shell-gap)+8px)]',
+        'fixed z-40 right-[calc(var(--safe-right)+var(--shell-gap))] bottom-[calc(var(--pad-bottom)-var(--shell-gap)+12px)]',
         // 玻璃胶囊：float 档材质 + 完全圆角，内层按钮同为圆角构成同心关系。
         // row-reverse 让手柄留在最右，展开项向左生长，不遮住卡片中部
         'tm-dock glass-panel-strong flex flex-row-reverse items-center rounded-full p-1.5',
         expanded ? 'gap-1' : 'gap-0',
         'transition-[transform,translate,opacity] duration-[350ms] [transition-timing-function:var(--ease-spring)]',
         // fixed 元素不受 shell 的 overflow 裁切，位移量必须覆盖"自身高 + 到视口底的偏移"
-        hidden && 'translate-y-[calc(100%+var(--pad-bottom)+8px)] opacity-0',
+        hidden && 'translate-y-[calc(100%+var(--pad-bottom)+12px)] opacity-0',
       )}
     >
       {/* 展开手柄：+ 旋转 45° 读作 ×，同一控件承担开与合 */}

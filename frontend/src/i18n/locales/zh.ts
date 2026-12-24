@@ -8,6 +8,7 @@ export default {
     save: '保存',
     edit: '编辑',
     close: '关闭',
+    back: '返回',
     search: '搜索',
     refresh: '刷新',
     yes: '是',
@@ -454,6 +455,7 @@ export default {
   },
   session: {
     title: '设置',
+    settingsIndexTitle: '设置选项',
     connection: '连接配置',
     downloaderType: '下载器类型',
     typeHint: 'Transmission 走 RPC，qBittorrent 填 WebUI 地址（支持 5.2+ API Key）',

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, ChevronUp, ChevronsUpDown, File, Folder, FolderOpen, Pencil, Search } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, ChevronUp, ChevronsUpDown, File, Folder, FolderOpen, Pencil, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { torrentApi } from '@/api/torrent'
 import { useRevealPath } from '@/hooks/useRevealPath'
@@ -442,8 +442,14 @@ function PiecesView({ torrent }: { torrent: Torrent }) {
   )
 }
 
-// 种子详情（文件/Peers/Trackers）；移动端以底部 Sheet 呈现，桌面端为居中 Dialog
-export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { torrent: Torrent | null; onClose: () => void; onOpenChange?: (open: boolean) => void; isMobile?: boolean }) {
+// 种子详情（文件/Peers/Trackers）；移动端以底部 Sheet 呈现，桌面端为居中 Dialog，宽屏可为常驻右栏 pane
+export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, variant }: {
+  torrent: Torrent | null
+  onClose: () => void
+  onOpenChange?: (open: boolean) => void
+  isMobile?: boolean
+  variant?: 'sheet' | 'dialog' | 'pane'
+}) {
   const { t, i18n } = useTranslation()
   const { can } = usePlatform()
   const revealPath = useRevealPath()
@@ -819,6 +825,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
   ]
 
   const closeDetail = () => { onClose(); onOpenChange?.(false) }
+  const resolvedVariant = variant ?? (isMobile ? 'sheet' : 'dialog')
 
   const body = detail ? (
     <div className="space-y-3">
@@ -832,12 +839,12 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
       )}
       <InfoGrid items={infoItems} />
       <Tabs defaultValue="files">
-        <TabsList className="w-full justify-start h-auto flex-wrap bg-transparent border-b border-gray-200/40 dark:border-gray-700/30 rounded-none gap-1">
-          <TabsTrigger value="files">{t('detail.files')} ({detail.files?.length ?? 0})</TabsTrigger>
-          <TabsTrigger value="peers">{t('detail.peersWithCount', { count: detail.peers?.length ?? 0 })}</TabsTrigger>
-          <TabsTrigger value="trackers">{t('detail.trackers')} ({detail.trackerStats?.length ?? 0})</TabsTrigger>
-          <TabsTrigger value="pieces">{t('detail.pieces')}</TabsTrigger>
-          <TabsTrigger value="history">{t('detail.speedHistory')}</TabsTrigger>
+        <TabsList className="w-full justify-start h-auto flex-nowrap overflow-x-auto bg-transparent border-b border-gray-200/40 dark:border-gray-700/30 rounded-none gap-1">
+          <TabsTrigger value="files" className="shrink-0">{t('detail.files')} ({detail.files?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="peers" className="shrink-0">{t('detail.peersWithCount', { count: detail.peers?.length ?? 0 })}</TabsTrigger>
+          <TabsTrigger value="trackers" className="shrink-0">{t('detail.trackers')} ({detail.trackerStats?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="pieces" className="shrink-0">{t('detail.pieces')}</TabsTrigger>
+          <TabsTrigger value="history" className="shrink-0">{t('detail.speedHistory')}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="files" className="pt-2">
@@ -895,7 +902,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
           {loading && filteredTree.length === 0 ? (
             <div className="text-center text-gray-400 text-body py-8">{t('common.loading')}</div>
           ) : (
-            <div className="max-h-80 overflow-y-auto">
+            <div className="md:max-h-80 md:overflow-y-auto">
               {filteredTree.map((n) => (
                 <FileRow
                   key={n.key}
@@ -962,9 +969,67 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
     <div className="text-center text-gray-400 text-body py-8">{t('common.loading')}</div>
   )
 
+  const sharedModals = (
+    <>
+      {/* 文件/目录重命名 */}
+      <Dialog open={!!renameTarget} onOpenChange={(o) => { if (!o) setRenameTarget(null) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('detail.rename')}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="text-footnote text-gray-500 break-all bg-gray-100 dark:bg-gray-800 rounded-md px-2 py-1.5">
+              {renameTarget?.path}
+            </div>
+            <Input
+              value={renameTarget?.name ?? ''}
+              onChange={(e) => setRenameTarget((r) => (r ? { ...r, name: e.target.value } : r))}
+              placeholder={t('detail.rename')}
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setRenameTarget(null)}>{t('common.cancel')}</Button>
+              <Button disabled={!renameTarget?.name.trim()} onClick={submitRename}>{t('common.confirm')}</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <EditModals target={editTarget} onClose={() => setEditTarget(null)} />
+    </>
+  )
+
+  if (resolvedVariant === 'pane') {
+    // 非模态常驻右栏：外层定位与宽度由 App 容器负责，本组件只填满 h-full/w-full；
+    // 不渲染 Portal/Overlay，详情与左侧列表可同时交互。数据请求 hooks 与 body 完全复用。
+    return (
+      <>
+        <aside
+          className="tm-dock glass-panel rounded-dock flex h-full w-full flex-col overflow-hidden"
+          aria-label={torrent?.name}
+        >
+          <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-200/40 dark:border-gray-700/30 shrink-0">
+            <h2 className="flex-1 min-w-0 truncate text-body font-semibold text-gray-800 dark:text-gray-100" title={torrent?.name}>
+              {torrent?.name}
+            </h2>
+            <button
+              type="button"
+              onClick={closeDetail}
+              aria-label={t('common.close')}
+              title={t('common.close')}
+              className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="w-4 h-4" aria-hidden />
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">{body}</div>
+        </aside>
+        {sharedModals}
+      </>
+    )
+  }
+
   return (
     <>
-      {isMobile ? (
+      {resolvedVariant === 'sheet' ? (
         <Sheet open={!!torrent} onOpenChange={(o) => { if (!o) closeDetail() }}>
           <SheetContent onDismiss={closeDetail} className="max-w-none h-[88dvh] flex flex-col">
             <SheetHeader className="px-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
@@ -990,29 +1055,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile }: { to
           </DialogContent>
         </Dialog>
       )}
-      {/* 文件/目录重命名 */}
-      <Dialog open={!!renameTarget} onOpenChange={(o) => { if (!o) setRenameTarget(null) }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t('detail.rename')}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="text-footnote text-gray-500 break-all bg-gray-100 dark:bg-gray-800 rounded-md px-2 py-1.5">
-              {renameTarget?.path}
-            </div>
-            <Input
-              value={renameTarget?.name ?? ''}
-              onChange={(e) => setRenameTarget((r) => (r ? { ...r, name: e.target.value } : r))}
-              placeholder={t('detail.rename')}
-            />
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setRenameTarget(null)}>{t('common.cancel')}</Button>
-              <Button disabled={!renameTarget?.name.trim()} onClick={submitRename}>{t('common.confirm')}</Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-      <EditModals target={editTarget} onClose={() => setEditTarget(null)} />
+      {sharedModals}
     </>
   )
 }

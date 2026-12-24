@@ -4,12 +4,7 @@ import { client, request } from '@/api/client'
 import { APP_BASE } from '@/platform/appBase'
 import { toast } from '@/lib/toast'
 import { copyTextDetailed } from '@/utils/clipboard'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { ModalShell } from '@/components/ui/modal-shell'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
@@ -121,14 +116,14 @@ export function McpManager({ open, onClose }: { open: boolean; onClose: () => vo
   const clientConfig = JSON.stringify({ mcpServers: { seedark: serverConfig } })
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-[540px] h-[80dvh] flex flex-col p-0">
-        <DialogHeader className="px-4 pt-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
-          <DialogTitle>{t('session.mcp.title')}</DialogTitle>
-        </DialogHeader>
-        {/* flex-1 min-h-0：固定高度面板超高时由本区内部滚动，同自动文件管理/做种策略面板
-            （WebView 下靠外层 fixed 容器的页面级滚动会失效，内容超出后被裁住） */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-4">
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title={t('session.mcp.title')}
+      desktopClassName="h-[80dvh] max-w-[540px]"
+      mobileHeight="92dvh"
+      bodyClassName="space-y-4"
+    >
           <div className="space-y-1">
             <Row label={t('session.mcp.enabled')} hint={t('session.mcp.enabledHint')}>
               <Switch checked={enabled} onCheckedChange={(v) => void patch({ mcpEnabled: v }, () => setEnabled(v))} />
@@ -140,7 +135,7 @@ export function McpManager({ open, onClose }: { open: boolean; onClose: () => vo
               <Switch checked={allowDangerous} disabled={!enabled} onCheckedChange={(v) => void patch({ mcpAllowDangerous: v }, () => setAllowDangerous(v))} />
             </Row>
             <Row label={t('session.mcp.token')} hint={t('session.mcp.tokenHint')}>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex max-w-full items-center gap-2">
                 <Input
                   aria-label={t('session.mcp.token')}
                   value={draft}
@@ -154,7 +149,7 @@ export function McpManager({ open, onClose }: { open: boolean; onClose: () => vo
                   autoCapitalize="off"
                   spellCheck={false}
                   placeholder={t('session.mcp.tokenPlaceholder')}
-                  className="h-8 text-footnote w-44"
+                  className="h-8 text-footnote w-44 min-w-0 max-w-full"
                 />
                 <Button variant="outline" size="sm" className="h-8 shrink-0" onClick={regenerateToken}>
                   {t('session.mcp.regenerate')}
@@ -209,9 +204,7 @@ export function McpManager({ open, onClose }: { open: boolean; onClose: () => vo
               </>
             )}
           </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+    </ModalShell>
   )
 }
 

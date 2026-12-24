@@ -8,6 +8,7 @@ export default {
     save: 'Save',
     edit: 'Edit',
     close: 'Close',
+    back: 'Back',
     search: 'Search',
     refresh: 'Refresh',
     yes: 'Yes',
@@ -456,6 +457,7 @@ export default {
   },
   session: {
     title: 'Settings',
+    settingsIndexTitle: 'Settings sections',
     connection: 'Connection',
     downloaderType: 'Downloader type',
     typeHint: 'Transmission uses RPC; for qBittorrent enter the WebUI URL (5.2+ API Key supported)',

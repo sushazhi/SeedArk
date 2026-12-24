@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:demo": "vite build --mode demo",
+    "build:demo": "node scripts/build-demo.mjs",
+    "build:demo:only": "vite build --mode demo",
+    "screenshots": "node scripts/screenshots.mjs --build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },

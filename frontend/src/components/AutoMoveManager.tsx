@@ -6,13 +6,7 @@ import { useAppStore } from '@/stores/appStore'
 import { confirm } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { ModalShell } from '@/components/ui/modal-shell'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import TagInput from '@/components/TagInput'
@@ -101,13 +95,15 @@ export function AutoMoveManager({ open, onClose }: { open: boolean; onClose: () 
   const label = 'text-body text-gray-600 dark:text-gray-300'
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-[640px] h-[80dvh] flex flex-col p-0">
-        <DialogHeader className="px-4 pt-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
-          <DialogTitle>{t('autoMove.title')}</DialogTitle>
-        </DialogHeader>
-        {/* flex-1 min-h-0：同做种策略面板，防止内容撑破固定高度后滚动失效 */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title={t('autoMove.title')}
+      desktopClassName="h-[80dvh] max-w-[640px]"
+      mobileHeight="92dvh"
+      bodyClassName="space-y-3"
+      footer={<Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>}
+    >
           {/* 规则列表 */}
           <div className="space-y-2">
             {rules.length === 0 && (
@@ -115,30 +111,32 @@ export function AutoMoveManager({ open, onClose }: { open: boolean; onClose: () 
             )}
             {rules.map((rule) => (
               <div key={rule.id} className="rounded-xl glass-section p-3">
-                <div className="flex items-center gap-2 mb-1">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
                   <Switch checked={rule.enabled} onCheckedChange={(v) => {
                     void autoMoveApi.save({ ...rule, enabled: v }).then(load).catch(() => {})
                   }} />
-                  <span className="font-medium text-body flex-1 truncate">{rule.name || t('autoMove.untitled')}</span>
-                  <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setEditing({ ...rule })}>{t('common.edit')}</Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    className="h-8 text-footnote"
-                    onClick={() => {
-                      void confirm({ title: t('common.confirm'), danger: true }).then((ok) => {
-                        if (ok) void remove(rule.id)
-                      })
-                    }}
-                  >
-                    {t('common.delete')}
-                  </Button>
+                  <span className="font-medium text-body min-w-[8rem] flex-1 truncate">{rule.name || t('autoMove.untitled')}</span>
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                    <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setEditing({ ...rule })}>{t('common.edit')}</Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      className="h-8 text-footnote"
+                      onClick={() => {
+                        void confirm({ title: t('common.confirm'), danger: true }).then((ok) => {
+                          if (ok) void remove(rule.id)
+                        })
+                      }}
+                    >
+                      {t('common.delete')}
+                    </Button>
+                  </div>
                 </div>
                 <div className="text-footnote text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5">
-                  <span>→ {rule.targetDir}</span>
-                  {rule.nameMatch && <span>{t('autoMove.nameMatch')}: {rule.nameMatch}</span>}
-                  {rule.labels.length > 0 && <span>{t('autoMove.labels')}: {rule.labels.join(', ')}</span>}
-                  {rule.sites.length > 0 && <span>{t('autoMove.sites')}: {rule.sites.join(', ')}</span>}
+                  <span className="break-all">→ {rule.targetDir}</span>
+                  {rule.nameMatch && <span className="break-all">{t('autoMove.nameMatch')}: {rule.nameMatch}</span>}
+                  {rule.labels.length > 0 && <span className="break-all">{t('autoMove.labels')}: {rule.labels.join(', ')}</span>}
+                  {rule.sites.length > 0 && <span className="break-all">{t('autoMove.sites')}: {rule.sites.join(', ')}</span>}
                 </div>
               </div>
             ))}
@@ -151,8 +149,8 @@ export function AutoMoveManager({ open, onClose }: { open: boolean; onClose: () 
               <Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder={t('autoMove.ruleName')} className="h-8 text-footnote" />
               <Input value={editing.nameMatch} onChange={(e) => setEditing({ ...editing, nameMatch: e.target.value })} placeholder={t('autoMove.nameMatchPlaceholder')} className="h-8 text-footnote" />
               <div className="grid grid-cols-2 gap-2">
-                <TagInput value={editing.labels} onChange={(v) => setEditing({ ...editing, labels: v })} suggestions={allLabels} placeholder={t('autoMove.labels')} className="text-footnote" />
-                <TagInput value={editing.sites} onChange={(v) => setEditing({ ...editing, sites: v })} suggestions={allSites} placeholder={t('autoMove.sites')} className="text-footnote" />
+                <TagInput value={editing.labels} onChange={(v) => setEditing({ ...editing, labels: v })} suggestions={allLabels} placeholder={t('autoMove.labels')} className="min-w-0 text-footnote" />
+                <TagInput value={editing.sites} onChange={(v) => setEditing({ ...editing, sites: v })} suggestions={allSites} placeholder={t('autoMove.sites')} className="min-w-0 text-footnote" />
               </div>
               <Input value={editing.targetDir} onChange={(e) => setEditing({ ...editing, targetDir: e.target.value })} placeholder={t('autoMove.targetDir')} className="h-8 text-footnote" />
               <div className={row}>
@@ -176,11 +174,6 @@ export function AutoMoveManager({ open, onClose }: { open: boolean; onClose: () 
               {running ? t('common.loading') : t('autoMove.runNow')}
             </Button>
           </div>
-        </div>
-        <DialogFooter className="px-4 pb-4">
-          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ModalShell>
   )
 }

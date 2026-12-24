@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { ModalShell } from '@/components/ui/modal-shell'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { statusColor, statusLabelKey } from '@/utils/status'
@@ -92,18 +93,25 @@ export function ReplaceTrackerDialog({ open, onClose }: { open: boolean; onClose
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent
-        className="sm:max-w-md"
-        // 触屏浏览器把「输入框获得焦点」当成展开候选项的信号，datalist 里整库的 Tracker
-        // 地址会连同软键盘一起盖住刚进的弹窗；手指端改成不自动聚焦（进来即看到完整弹窗，
-        // 要打字再点搜索框），桌面端保留聚焦以便直接开搜
-        onOpenAutoFocus={isTouchUi ? (e) => e.preventDefault() : undefined}
-      >
-        <DialogHeader>
-          <DialogTitle>{t('replaceTracker.title')}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3">
+    // 触屏浏览器把「输入框获得焦点」当成展开候选项的信号，datalist 里整库的 Tracker
+    // 地址会连同软键盘一起盖住刚进的弹窗；手指端改成不自动聚焦（进来即看到完整弹窗，
+    // 要打字再点搜索框），桌面端保留聚焦以便直接开搜
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title={t('replaceTracker.title')}
+      mobileHeight="auto"
+      desktopClassName="max-w-md"
+      onOpenAutoFocus={isTouchUi ? (e) => e.preventDefault() : undefined}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button disabled={!canSubmit || loading} onClick={submit}>
+            {loading ? t('common.loading') : t('replaceTracker.replaceButton', { count: matched.length })}
+          </Button>
+        </>
+      }
+    >
           <p className="text-footnote text-gray-400">{t('replaceTracker.description')}</p>
 
           {/* 搜索 Tracker */}
@@ -164,15 +172,7 @@ export function ReplaceTrackerDialog({ open, onClose }: { open: boolean; onClose
           <datalist id="rt-tracker-list">
             {allTrackers.map((u) => <option key={u} value={u} />)}
           </datalist>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button disabled={!canSubmit || loading} onClick={submit}>
-            {loading ? t('common.loading') : t('replaceTracker.replaceButton', { count: matched.length })}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ModalShell>
   )
 }
 
@@ -209,15 +209,22 @@ export function BatchCleanDialog({ open, onClose }: { open: boolean; onClose: ()
     })
   }
 
-  const row = 'flex items-center justify-between gap-3'
+  const row = 'flex flex-wrap items-center justify-between gap-3'
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t('batchClean.title')}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3">
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title={t('batchClean.title')}
+      mobileHeight="auto"
+      desktopClassName="max-w-md"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="destructive" disabled={matched.length === 0} onClick={run}>{t('batchClean.run')}</Button>
+        </>
+      }
+    >
           <div className={row}>
             <span className="text-body">{t('batchClean.ratio')}</span>
             <Input
@@ -254,13 +261,7 @@ export function BatchCleanDialog({ open, onClose }: { open: boolean; onClose: ()
           <div className="text-body">
             {t('batchClean.matched')}: <b className="text-primary">{matched.length}</b>
           </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="destructive" disabled={matched.length === 0} onClick={run}>{t('batchClean.run')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ModalShell>
   )
 }
 
@@ -321,12 +322,19 @@ export function BatchLimitDialog({ open, ids, onClose }: { open: boolean; ids: n
   const label = 'text-body text-gray-600 dark:text-gray-300'
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{`${t('action.batchLimit')} (${ids.length})`}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3">
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title={`${t('action.batchLimit')} (${ids.length})`}
+      mobileHeight="auto"
+      desktopClassName="max-w-md"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button disabled={loading || ids.length === 0} onClick={submit}>{loading ? t('common.loading') : t('common.confirm')}</Button>
+        </>
+      }
+    >
           <div className={row}>
             <span className={label}>{t('limits.download')}</span>
             <div className="flex items-center gap-2">
@@ -395,13 +403,7 @@ export function BatchLimitDialog({ open, ids, onClose }: { open: boolean; ids: n
           </div>
           <div className="text-footnote text-gray-400">{t('batch.limitHint')}</div>
           <div className="text-footnote text-gray-400">{t('limits.tip')}</div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button disabled={loading || ids.length === 0} onClick={submit}>{loading ? t('common.loading') : t('common.confirm')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ModalShell>
   )
 }
 
@@ -456,12 +458,19 @@ export function BatchMoveDialog({ open, ids, onClose }: { open: boolean; ids: nu
   const label = 'text-body text-gray-600 dark:text-gray-300'
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t('action.changePath')} ({ids.length})</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3">
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title={`${t('action.changePath')} (${ids.length})`}
+      mobileHeight="auto"
+      desktopClassName="max-w-md"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button disabled={loading} onClick={submit}>{loading ? t('common.loading') : t('common.confirm')}</Button>
+        </>
+      }
+    >
           {currentDir && (
             <div className="text-footnote text-gray-500">
               {t('detail.downloadDir')}: <span className="tm-mono" title={currentDir}>{sem(currentDir)}</span>
@@ -488,13 +497,7 @@ export function BatchMoveDialog({ open, ids, onClose }: { open: boolean; ids: nu
           <div className="text-footnote text-gray-400">
             {moveData ? t('batch.moveAllHint') : t('batch.moveCompletedOnlyHint')}
           </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button disabled={loading} onClick={submit}>{loading ? t('common.loading') : t('common.confirm')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ModalShell>
   )
 }
 

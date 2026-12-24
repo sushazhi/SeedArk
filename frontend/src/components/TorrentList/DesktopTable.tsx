@@ -15,6 +15,7 @@ import { translateError } from '@/utils/errorText'
 import { hasActiveError } from '@/utils/status'
 import { hasSiteAlias, siteLabel } from '@/utils/siteAlias'
 import { availableColumns } from '@/utils/columns'
+import { fitColumns, type Tier } from '@/layout/breakpoints'
 import { toast } from '@/lib/toast'
 import { cn, cssVars } from '@/lib/utils'
 import { tagColor } from '@/utils/tagColor'
@@ -195,11 +196,20 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
   }
 }
 
+// 列像素预算：外层 px-3 左右各 12px、可选复选框列 32px，右侧预留列管理按钮与竖向滚动条余量。
+// 导出给 TorrentList 复用同一口径判断「列少到不值得渲染表格」的兜底条件。
+export function tableColumnBudget(outerWidth: number, showCheckboxes: boolean): number {
+  return Math.max(0, outerWidth - 24 - (showCheckboxes ? 32 : 0) - 44)
+}
+
 // 桌面虚拟滚动表格
-export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
+export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutTier, rowHeightPx, singleClickOpensDetail = false }: {
   torrents: Torrent[]
   onOpenDetail: (t: Torrent) => void
   onOpenBatchClean?: () => void
+  layoutTier?: Tier
+  rowHeightPx?: number
+  singleClickOpensDetail?: boolean
 }) {
   const { t } = useTranslation()
   const actions = useTorrentActions()
@@ -227,6 +237,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
   const [trackerOpen, setTrackerOpen] = useState(false)
   // 表头右键列选择菜单位置（null = 关闭）
   const [colMenuPos, setColMenuPos] = useState<{ x: number; y: number } | null>(null)
+  const outerRef = useRef<HTMLDivElement>(null)
   const parentRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
   const dragIdRef = useRef<number | null>(null)
@@ -238,7 +249,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
   const [dragOverId, setDragOverId] = useState<number | null>(null)
   const [draggingId, setDraggingId] = useState<number | null>(null)
   const lastClickRef = useRef<{ id: number; t: number }>({ id: -1, t: 0 })
-  const rowHeight = singleLine ? 40 : 56
+  const rowHeight = rowHeightPx ?? (singleLine ? 40 : 56)
   const canReorder = sortField === 'queuePosition'
 
   // 表头横向滚动与内容区同步（表头独立于虚拟滚动容器，需手动镜像 scrollLeft）
@@ -426,7 +437,27 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
   // appStore.defaultColumns 的 requires 声明）。这比「渲染空列」诚实——
   // 一列恒为 0 或恒为「-」，用户只会当成 bug
   const usableColumns = useMemo(() => availableColumns(columns, session), [columns, session])
-  const visibleColumns = useMemo(() => usableColumns.filter((c) => c.visible), [usableColumns])
+  // 可用容器宽度：绘制前同步测量一次，之后随右栏开合/窗口缩放实时更新
+  const [containerWidth, setContainerWidth] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = outerRef.current
+    if (!el) return
+    const update = () => setContainerWidth(el.getBoundingClientRect().width)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // 列预算让位：只筛用户已勾选列的子集用于渲染，绝不写回 setColumns 污染用户偏好。
+  // 首次绘制前 containerWidth 尚未就绪时给无穷预算，避免先闪一排残列。
+  const visibleColumns = useMemo(
+    () => fitColumns(
+      usableColumns,
+      layoutTier ?? 'lg',
+      containerWidth == null ? Number.POSITIVE_INFINITY : tableColumnBudget(containerWidth, showCheckboxes),
+    ),
+    [usableColumns, layoutTier, containerWidth, showCheckboxes],
+  )
 
   // 表头右键菜单：可用的列勾选显隐 + 重置布局。
   // 不可用的列不进菜单：一个点了也没反应的开关比不出现更让人困惑
@@ -450,14 +481,14 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
     overscan: 12,
   })
 
-  // 行高随「单行模式」变化：estimateSize 换了实现，但 virtualizer 已经缓存了旧尺寸，
+  // 行高随「单行模式 / 档位行高」变化：estimateSize 换了实现，但 virtualizer 已经缓存了旧尺寸，
   // 不重测会出现行高错位 / 滚动位置跳动
-  const singleLineRef = useRef(singleLine)
+  const rowHeightRef = useRef(rowHeight)
   useEffect(() => {
-    if (singleLineRef.current === singleLine) return
-    singleLineRef.current = singleLine
+    if (rowHeightRef.current === rowHeight) return
+    rowHeightRef.current = rowHeight
     virtualizer.measure()
-  }, [singleLine, virtualizer])
+  }, [rowHeight, virtualizer])
 
   const scrollTargetIds = useAppStore((s) => s.scrollTargetIds)
   const consumeScrollTarget = useAppStore((s) => s.consumeScrollTarget)
@@ -512,10 +543,11 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
     // 虚拟化后 DOM 里只有一屏行，读屏会把「已渲染行数」当成总行数，
     // 故显式给出总行数（含表头占 1 行）与总列数
     <div
+      ref={outerRef}
       role="grid"
       aria-rowcount={sortedTorrents.length + 1}
       aria-colcount={visibleColumns.length + (showCheckboxes ? 1 : 0)}
-      className="flex flex-col h-full"
+      className="flex flex-col h-full px-3"
       style={{ paddingTop: 'var(--pad-top)' }}
     >
       {/* 表头（右端常驻列入口，故外层相对定位、表头自身留出它的宽度） */}
@@ -528,7 +560,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
           e.preventDefault()
           setColMenuPos({ x: e.clientX, y: e.clientY })
         }}
-        className="tm-dock glass-panel tm-glass-label flex items-center pl-3 pr-10 h-9 text-footnote font-semibold tracking-wide text-gray-500 dark:text-gray-400 overflow-hidden"
+        className="tm-table-header tm-glass-label flex items-center pl-3 pr-10 h-9 text-footnote font-semibold tracking-wide text-gray-500 dark:text-gray-400 overflow-hidden"
       >
         {showCheckboxes && <div role="columnheader" className="w-8 shrink-0" />}
         {visibleColumns.map((col) => {
@@ -600,7 +632,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
           aria-expanded={!!colMenuPos}
           aria-label={t('columns.manage')}
           title={t('columns.manage')}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center h-8 w-8 rounded-md text-gray-500 dark:text-gray-400 bg-white/70 dark:bg-white/10 backdrop-blur transition-colors hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center h-8 w-8 rounded-md text-gray-500 dark:text-gray-400 bg-white/85 dark:bg-white/10 transition-colors hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <Columns3 className="w-4 h-4" />
         </button>
@@ -626,7 +658,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
                 className="absolute top-0 left-0 w-full"
                 style={{ height: vi.size, transform: `translateY(${vi.start}px)` }}
               >
-                <TorrentMenuDropdown items={() => buildTorrentMenu(menuCtx, torrent)} onClick={handleMenuClick(torrent)} trigger="contextMenu" align="start">
+                <TorrentMenuDropdown items={() => buildTorrentMenu(menuCtx, torrent)} onClick={handleMenuClick(torrent)} trigger="contextMenu" align="start" anchorClassName="h-full">
                   <div
                     role="row"
                     aria-rowindex={vi.index + 2}
@@ -676,7 +708,11 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
                       setDraggingId(null)
                       void handleDrop(torrent)
                     }}
-                    onClick={(e) => handleSelect(torrent, e)}
+                    onClick={(e) => {
+                      handleSelect(torrent, e)
+                      // 常驻详情右栏模式：单击在保留选中逻辑的同时填充右栏（双击重复调用同 id 幂等）
+                      if (singleClickOpensDetail && !e.shiftKey && !e.ctrlKey && !e.metaKey) onOpenDetail(torrent)
+                    }}
                     className={cn(
                       'tm-nav-item tm-row-focusable flex items-center px-3 h-full border-b border-gray-200/45 dark:border-white/[0.06] text-body cursor-default select-none',
                       selectedIds.includes(torrent.id) && 'tm-row-selected',
@@ -713,8 +749,8 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean }: {
       {/* 横向滚动条：显式落在列表与底栏之间（原生条贴盒底边且被渐隐 mask 吞掉大半，难以察觉） */}
       <HorizontalScrollbar
         hostRef={parentRef}
-        syncKey={`${resizing?.key ?? ''}:${resizing?.width ?? 0}:${columns
-          .map((c) => (c.visible ? `${c.key}:${c.width ?? 100}` : ''))
+        syncKey={`${resizing?.key ?? ''}:${resizing?.width ?? 0}:${visibleColumns
+          .map((c) => `${c.key}:${colWidth(c)}`)
           .join(',')}`}
       />
 
@@ -868,7 +904,7 @@ function HorizontalScrollbar({ hostRef, syncKey }: {
     // 轨道平时近乎透明避免底部出现明显横带；热区保持整行 10px 高便于点按
     // --pad-bottom 含 --shell-gap 余量，玻璃上沿 = pad-bottom - gap；
     // 再减去容器内视觉条的居中偏移 3px，使条底正好贴住底栏玻璃上沿
-    <div className="shrink-0 flex items-center px-3" style={{ height: 10, marginBottom: 'calc(var(--pad-bottom) - var(--shell-gap) - 3px)' }}>
+    <div className="shrink-0 flex items-center" style={{ height: 10, marginBottom: 'calc(var(--pad-bottom) - var(--shell-gap) - 3px)' }}>
       <div className="relative w-full h-full cursor-pointer touch-none group/hbar" onPointerDown={onTrackPointerDown}>
         <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1 rounded-full bg-gray-300/25 dark:bg-white/[0.05] group-hover/hbar:bg-gray-300/45 dark:group-hover/hbar:bg-white/[0.1] transition-colors" />
         <div

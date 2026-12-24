@@ -255,7 +255,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
                   <div className="flex-1 min-w-0">
                     {/* 第一层：标题（移动端最多两行换行）+ 标签 + 选择 */}
                     <div className="flex items-center gap-2">
-                      <span className="text-body font-semibold md:font-medium min-w-0 wrap-anywhere line-clamp-2 text-gray-800 dark:text-gray-100" title={torrent.name}>
+                      <span className="text-card-title font-semibold md:font-medium min-w-0 wrap-anywhere line-clamp-2 text-gray-800 dark:text-gray-100" title={torrent.name}>
                         {hasActiveError(torrent) && (
                         // 「!」此前只是个 span：触屏上没有 hover，读不到原因；读屏也看不见。
                         // 现在是个可点的小按钮，点开在卡片内就地展开原因（不跳详情、不自动消失）。

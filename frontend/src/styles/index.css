@@ -116,23 +116,25 @@
   --font-mono: 'SF Mono', SFMono-Regular, 'Cascadia Mono', ui-monospace, 'JetBrains Mono', 'Roboto Mono',
     Consolas, Menlo, Monaco, 'DejaVu Sans Mono', monospace;
 
-  /* Apple HIG 语义化字号刻度（rem 基准，随"字体大小"设置全局缩放） */
-  --text-caption2: 0.6875rem; /* 11px：玻璃上 10px 次要文字对比度不足，整体上抬一档 */
-  --text-caption2--line-height: 0.875rem;
-  --text-caption1: 0.75rem; /* 12px */
-  --text-caption1--line-height: 1rem;
-  --text-footnote: 0.8125rem; /* 13px */
-  --text-footnote--line-height: 1.125rem;
-  --text-body: 0.875rem; /* 14px */
-  --text-body--line-height: 1.25rem;
-  --text-subhead: 0.9375rem; /* 15px */
-  --text-subhead--line-height: 1.25rem;
-  --text-title2: 1.0625rem; /* 17px */
-  --text-title2--line-height: 1.375rem;
-  --text-title1: 1.25rem; /* 20px */
-  --text-title1--line-height: 1.5625rem;
-  --text-large-title: 2.125rem; /* 34px：仅移动端一级页大标题（M12） */
-  --text-large-title--line-height: 2.5625rem; /* 41px */
+  /* Apple HIG 语义化字号刻度（px 基准乘 --font-scale，与 html 根字号解耦） */
+  --text-caption2: calc(11px * var(--font-scale)); /* 11px：玻璃上 10px 次要文字对比度不足，整体上抬一档 */
+  --text-caption2--line-height: calc(14px * var(--font-scale));
+  --text-caption1: calc(12px * var(--font-scale)); /* 12px */
+  --text-caption1--line-height: calc(16px * var(--font-scale));
+  --text-footnote: calc(13px * var(--font-scale)); /* 13px */
+  --text-footnote--line-height: calc(18px * var(--font-scale));
+  --text-body: calc(14px * var(--font-scale)); /* 14px */
+  --text-body--line-height: calc(20px * var(--font-scale));
+  --text-subhead: calc(15px * var(--font-scale)); /* 15px */
+  --text-subhead--line-height: calc(20px * var(--font-scale));
+  --text-title2: calc(17px * var(--font-scale)); /* 17px */
+  --text-title2--line-height: calc(22px * var(--font-scale));
+  --text-title1: calc(20px * var(--font-scale)); /* 20px */
+  --text-title1--line-height: calc(28px * var(--font-scale));
+  --text-large-title: calc(34px * var(--font-scale)); /* 34px：仅移动端一级页大标题（M12） */
+  --text-large-title--line-height: calc(41px * var(--font-scale)); /* 41px */
+  --text-card-title: calc(14px * var(--font-scale));
+  --text-card-title--line-height: calc(20px * var(--font-scale));
   --tracking-large-title: -0.4px; /* 仅 Large Title 收紧字距，中文正文不额外加字距 */
 
   /* 同心圆角：外层 22（dock/面板）→ 内层 16（卡片）→ 控件 10/12
@@ -183,6 +185,9 @@
      `both` 会把终帧的 translate 永久钉住，内联值就再也拖不动了 */
   --animate-tm-sheet-in: tm-sheet-in 0.34s var(--ease-spring);
   --animate-tm-sheet-out: tm-sheet-out 0.23s var(--ease-standard);
+  /* 左侧抽屉：不带 fill-mode，避免动画结束后 transform 被钉住 */
+  --animate-tm-drawer-left-in: tm-drawer-left-in 0.28s var(--ease-standard);
+  --animate-tm-drawer-left-out: tm-drawer-left-out 0.23s var(--ease-standard);
 }
 
 @keyframes tm-fade-in {
@@ -261,9 +266,31 @@
     translate: 0 100%;
   }
 }
+@keyframes tm-drawer-left-in {
+  from {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes tm-drawer-left-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+}
 
 /* ===== 材质层（非 Tailwind 命名空间，手写 CSS 消费）===== */
 :root {
+  /* 全局字号缩放系数：由 App 按 fontSize/14 写入，根字号保持浏览器默认 16px */
+  --font-scale: 1;
   /* 视口安全区（index.html 已开启 viewport-fit=cover）。
      inset-top 用 min() 封顶：部分内嵌 WebView 会虚报（把自家工具栏高度算进来，
      一报 80–100px，顶栏被整体推走留出大空白）。真实设备最大也就灵动岛 59px，
@@ -280,11 +307,8 @@
   /* 渐隐终点 = 避让边界 + 28px 过渡带 */
   --fade-top: calc(var(--pad-top) + 28px);
   --fade-bottom: calc(var(--pad-bottom) + 28px);
-  /* 侧栏面板顶边落在 gap + 安全区处，与全出血主列原点不同，避让量需换算 */
   --chrome-inset-top: calc(var(--shell-gap) + var(--safe-top));
   --chrome-inset-bottom: calc(var(--shell-gap) + var(--safe-bottom));
-  --side-pad-top: calc(var(--pad-top) - var(--chrome-inset-top));
-  --side-pad-bottom: calc(var(--pad-bottom) - var(--chrome-inset-bottom));
 
   /* 玻璃材质梯度：rest（无内容穿透时近乎清澈）→ active（有内容滚动时折射增强）。
      模糊/饱和挂 --glass-boost 联动：浓度滑杆调低填充的同时拉高折射，
@@ -374,11 +398,11 @@ html {
   text-size-adjust: 100%;
 }
 
-/* iOS HIG：移动端正文抬到 17/22；桌面保持 14/20 的高密度信息排版。
+/* 移动端卡片标题定为 15/21：略高于 13px 元信息保持层次，但不让三行卡片显得臃肿；
    通过 data-mobile 而不是 pointer 媒体查询，桌面窄窗口与设备模拟都能命中同一套口径 */
 html[data-mobile='true'] {
-  --text-body: 1.0625rem; /* 17px */
-  --text-body--line-height: 1.375rem; /* 22px */
+  --text-card-title: calc(15px * var(--font-scale));
+  --text-card-title--line-height: calc(21px * var(--font-scale));
 }
 
 body {
@@ -542,11 +566,11 @@ input[type='range']:disabled::-moz-range-thumb {
   z-index: 10;
 }
 
-/* 侧栏：落在 chrome 内缩区内，面板顶边与顶栏齐平，内容同样穿过玻璃 */
+/* 侧栏：位于顶栏与底栏之间，不再压入顶栏/底栏玻璃下方 */
 .tm-side {
   position: absolute;
-  top: var(--chrome-inset-top);
-  bottom: var(--chrome-inset-bottom);
+  top: var(--pad-top);
+  bottom: var(--pad-bottom);
   left: calc(var(--shell-gap) + var(--safe-left));
   z-index: 20;
 }
@@ -602,12 +626,12 @@ input[type='range']:disabled::-moz-range-thumb {
 .tm-scroll--notch::-webkit-scrollbar:horizontal {
   display: none;
 }
-/* 侧栏滚动区坐标原点不同（面板已内缩），换算到自身高度 */
+/* 侧栏不再与顶/底栏重叠，滚动区只需保留小边距与轻渐隐 */
 .tm-scroll--side {
-  --m-top: var(--side-pad-top);
-  --m-bottom: var(--side-pad-bottom);
-  --fade-top: calc(var(--m-top) + 28px);
-  --fade-bottom: calc(var(--m-bottom) + 28px);
+  --m-top: 12px;
+  --m-bottom: 12px;
+  --fade-top: 32px;
+  --fade-bottom: 32px;
 }
 
 /* ===================== 壁纸层（玻璃的折射源） ===================== */
@@ -992,6 +1016,35 @@ html[data-a11y-glass='reduce'].dark .glass-section {
   box-shadow: var(--glass-shadow-float-dark), var(--glass-ring-dark);
 }
 
+/* 主列表列头：安静半实底，不再叠加第二层毛玻璃模糊 */
+.tm-table-header {
+  background: color-mix(in srgb, var(--color-card) 80%, var(--color-background));
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
+  border-radius: var(--radius-md);
+  backdrop-filter: none !important;
+}
+.dark .tm-table-header {
+  background: color-mix(in srgb, var(--color-card) 85%, var(--color-background));
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+html[data-a11y-glass='reduce'] .tm-table-header {
+  background: var(--color-gray-100);
+  border-bottom-color: var(--color-gray-300);
+  backdrop-filter: none !important;
+}
+html[data-a11y-glass='reduce'].dark .tm-table-header {
+  background: #26262b;
+  border-bottom-color: #48484a;
+}
+
+/* 模态遮罩：统一 10px 模糊，降低透明度时完全关闭 */
+.tm-modal-overlay {
+  backdrop-filter: blur(10px);
+}
+html[data-a11y-glass='reduce'] .tm-modal-overlay {
+  backdrop-filter: none !important;
+}
+
 .dark .glass-card {
   background: linear-gradient(180deg, rgba(46, 46, 54, calc(0.74 * var(--glass-user-opacity))) 0%, rgba(28, 28, 36, calc(0.52 * var(--glass-user-opacity))) 100%);
   border-color: var(--glass-border-dark);
@@ -1254,18 +1307,35 @@ html[data-touch-ui='true'] .tm-touch-menu {
     position: absolute;
     inset: -6px;
   }
-  /* 菜单行 py-1.5 只有约 28px，触屏需要放大命中区。
-     种子菜单有 17 项，44pt 会顶满整个手机屏、看着格外松散，
-     取 40px 与弹窗按钮同档：仍远高于单行文字，但一屏能多放两三行 */
-  [role='menuitem'],
-  [role='menuitemradio'],
-  [role='menuitemcheckbox'],
-  .tm-ctx button {
-    min-height: 40px;
+  /* 菜单/弹窗按钮最小 40px 兜底放进 components 层：显式写了 min-h-11（44px）的主操作
+     仍由 utilities 层胜出，不能被兜底规则压回 40px；开关与标签胶囊除外 */
+  @layer components {
+    [role='menuitem'],
+    [role='menuitemradio'],
+    [role='menuitemcheckbox'],
+    .tm-ctx button {
+      min-height: 40px;
+    }
+    .tm-dialog button:not([role='switch']):not(.tm-chip),
+    .tm-sheet button:not([role='switch']):not(.tm-chip) {
+      min-height: 40px;
+    }
   }
-  /* 弹窗/抽屉工具条里大量 h-8（32px）按钮同样偏小；开关除外，否则会被拉成高条 */
-  .tm-dialog button:not([role='switch']),
-  .tm-sheet button:not([role='switch']) {
+}
+
+/* 移动模拟/触屏 WebView 未命中 hover:none 或 pointer:coarse 时的兜底 */
+html[data-touch-ui='true'] input:not([type='checkbox']):not([type='radio']):not([type='range']),
+html[data-touch-ui='true'] textarea,
+html[data-touch-ui='true'] select {
+  font-size: max(16px, 1em);
+}
+@layer components {
+  html[data-touch-ui='true'] [role='menuitem'],
+  html[data-touch-ui='true'] [role='menuitemradio'],
+  html[data-touch-ui='true'] [role='menuitemcheckbox'],
+  html[data-touch-ui='true'] .tm-ctx button:not(.tm-chip):not([role='switch']),
+  html[data-touch-ui='true'] .tm-dialog button:not(.tm-chip):not([role='switch']),
+  html[data-touch-ui='true'] .tm-sheet button:not(.tm-chip):not([role='switch']) {
     min-height: 40px;
   }
 }
@@ -1273,14 +1343,17 @@ html[data-touch-ui='true'] .tm-touch-menu {
 /* 横屏手机等矮视口：40px 行高会让 17 项的种子菜单整体超出屏幕。
    容器虽有 max-h-[80dvh] 可滚，但单行仍占掉近 1/8 屏，一屏只放得下三五行；
    这里退回到 32px——仍高于单行文字本身，命中精度损失远小于可读项数的收益 */
-@media (hover: none), (pointer: coarse) {
-  @media (max-height: 500px) {
+@media (max-height: 500px) {
+  @layer components {
     [role='menuitem'],
     [role='menuitemradio'],
     [role='menuitemcheckbox'],
-    .tm-ctx button,
-    .tm-dialog button:not([role='switch']),
-    .tm-sheet button:not([role='switch']) {
+    html[data-touch-ui='true'] [role='menuitem'],
+    html[data-touch-ui='true'] [role='menuitemradio'],
+    html[data-touch-ui='true'] [role='menuitemcheckbox'],
+    .tm-ctx button:not(.tm-chip):not([role='switch']),
+    .tm-dialog button:not([role='switch']):not(.tm-chip),
+    .tm-sheet button:not([role='switch']):not(.tm-chip) {
       min-height: 32px;
     }
   }

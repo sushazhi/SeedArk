@@ -56,7 +56,7 @@ const SORT_OPTIONS = [
 const SORT_LABEL: Record<string, string> = Object.fromEntries(SORT_OPTIONS.map((o) => [o.key, o.label]))
 
 // 排序 / 视图切换 / 刷新 控制组（桌面端并入 TopBar，移动端留在 ListHeader）
-export function ListControls({ compact, isMobile }: { compact?: boolean; isMobile?: boolean }) {
+export function ListControls({ compact, isMobile, allowTable = true }: { compact?: boolean; isMobile?: boolean; allowTable?: boolean }) {
   const { t } = useTranslation()
   const { isCoarse } = useResponsive()
   const sortField = useAppStore((s) => s.sortField)
@@ -144,8 +144,8 @@ export function ListControls({ compact, isMobile }: { compact?: boolean; isMobil
         </PopoverContent>
       </Popover>
 
-      {/* 视图切换（桌面端常驻） */}
-      {!isMobile && (
+      {/* 视图切换（仅当前布局允许表格且非粗指针桌面端显示） */}
+      {!isMobile && !isCoarse && allowTable && (
         <button
           onClick={() => setViewMode(viewMode === 'grid' ? 'table' : 'grid')}
           className={cn(
@@ -201,14 +201,21 @@ export function ListHeader({ count, isMobile }: { count: number; isMobile?: bool
   }
 
   return (
-    <div className="tm-dock glass-panel rounded-dock min-h-11 px-4 py-1.5 flex items-center gap-3">
+    <div
+      className={cn(
+        'flex items-center gap-3 min-w-0 w-full',
+        isMobile
+          ? 'px-3 py-1 border-t border-white/45 dark:border-white/10'
+          : 'tm-dock glass-panel rounded-dock min-h-11 px-4 py-1.5',
+      )}
+    >
       {/* 标题 + 计数：点击展开状态分组下拉，快速切换分类（移动端标题收到 title1 20px） */}
       <Popover open={statusOpen} onOpenChange={setStatusOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
             aria-label={t('nav.filter')}
-            className="flex items-center min-w-0 min-h-11 -my-1 -ml-1 pl-1 pr-1.5 rounded-lg transition-colors hover:bg-white/60 dark:hover:bg-white/10 active:bg-white/80 dark:active:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            className="flex items-center min-w-0 min-h-11 -ml-1 pl-1 pr-1.5 rounded-lg transition-colors hover:bg-white/60 dark:hover:bg-white/10 active:bg-white/80 dark:active:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             {/* 文字基线对齐由内层负责：按钮自身 44pt 高，直接 baseline 会把文字锚到顶部而偏上 */}
             <span className="flex items-baseline gap-1.5 min-w-0">
@@ -264,7 +271,7 @@ export function ListHeader({ count, isMobile }: { count: number; isMobile?: bool
       </Popover>
 
       <div className="ml-auto flex items-center gap-1.5 shrink-0">
-        <ListControls isMobile />
+        <ListControls isMobile={isMobile} />
       </div>
     </div>
   )

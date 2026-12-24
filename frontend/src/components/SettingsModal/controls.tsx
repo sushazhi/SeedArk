@@ -212,10 +212,9 @@ export function ScrollArea({ children, className, id, role, labelledBy, tabIndex
 }
 
 // 左侧导航：桌面端把「节」提升为常驻入口，同一时刻只渲染选中那节的表单。
-// 移动端不用它——窄屏放不下双列，仍走单列长滚动 + 折叠分节。
-// 断点用 md（768）而不是 sm（640）：显示与否必须与 useResponsive 的 isMobile
-// 完全同口径，否则 640–767px 之间会出现"导航已出现、右侧却按移动端长滚动渲染"
-// 的两不像布局。
+// 移动端不用它——窄屏由 SettingsModal 改用底部 Sheet 的「分组索引 → 单节子页」。
+// PaneNav 现在只在非抽屉（桌面/窄轨）分支挂载，因此不再用 md 类自行隐藏，
+// 避免出现 720–767px 之间左栏消失、单节表单失去导航的两不像布局。
 export interface PaneNavItem {
   id: string
   label: string
@@ -237,7 +236,7 @@ export function PaneNav({ items, active, onSelect, label, panelId }: {
       role="tablist"
       aria-orientation="vertical"
       aria-label={label}
-      className="hidden md:flex flex-col shrink-0 w-[168px] lg:w-[188px] gap-0.5 pr-1 overflow-y-auto overscroll-contain border-r border-gray-200/60 dark:border-gray-700/40"
+      className="flex flex-col shrink-0 w-[168px] lg:w-[188px] gap-0.5 pr-1 overflow-y-auto overscroll-contain border-r border-gray-200/60 dark:border-gray-700/40"
     >
       {items.map((it, i) => {
         const on = it.id === active

@@ -15,6 +15,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -26,6 +32,8 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppStore } from '@/stores/appStore'
+import { useResponsive } from '@/hooks/useResponsive'
+import { cn } from '@/lib/utils'
 import type { DownloaderCaps, ServerInfo } from '@/types'
 import { ClearDirHistory, DIR_HISTORY_KEY } from '@/components/DirHistory'
 import { formatBytes } from '@/utils/format'
@@ -60,13 +68,16 @@ function SwitchRow({ label, checked, onCheckedChange, disabled }: {
 }
 
 // 添加种子（支持批量：多文件 / 多磁力链接；拖拽内容自动填入）
-export function AddTorrent({ open, onClose, initialFiles, initialText }: {
+export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile: isMobileProp }: {
   open: boolean
   onClose: () => void
   initialFiles?: File[]
   initialText?: string
+  isMobile?: boolean
 }) {
   const { t } = useTranslation()
+  const { isMobile: viewportMobile } = useResponsive()
+  const isMobile = isMobileProp ?? viewportMobile
   const { can, pickFiles, pickFolder } = usePlatform()
   const session = useAppStore((s) => s.session)
   // 多服务器：可选目标服务器、当前连接索引，以及目标服务器的能力
@@ -465,18 +476,22 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
 
   const urlCount = urlText.split('\n').filter((x) => x.trim()).length
 
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      {/* 高度封顶 + 内部滚动：radix 的滚动锁（RemoveScroll）只放行弹窗内容 shard
-          内部的滚动，DialogContent 外层那个 overflow-y-auto 容器收不到滚轮/触摸手势
-          （事件被 preventDefault）。此前把超高内容交给外层容器滚，选中种子后卡片
-          既滑不动、底部的「添加」按钮也就永远点不到。 */}
-      <DialogContent className="flex max-h-[calc(100dvh-3rem)] flex-col gap-4 sm:max-w-[480px]">
-        <DialogHeader className="shrink-0">
-          <DialogTitle>{t('addTorrent.title')}</DialogTitle>
-        </DialogHeader>
+  const header = isMobile ? (
+    <SheetHeader className="shrink-0 px-4 pt-0 pb-2 pr-12 text-left">
+      <SheetTitle className="pr-8">{t('addTorrent.title')}</SheetTitle>
+    </SheetHeader>
+  ) : (
+    <DialogHeader className="shrink-0">
+      <DialogTitle>{t('addTorrent.title')}</DialogTitle>
+    </DialogHeader>
+  )
 
-        <div className="-mr-1 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
+  // 表单字段与状态共用一份：滚动区 flex-1 min-h-0 内部滚动（radix 滚动锁只放行弹窗内滚动）
+  const formBody = (
+    <div className={cn(
+      'min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain',
+      isMobile ? 'px-4 py-1' : '-mr-1 pr-1',
+    )}>
           {serverOptions.length > 1 && targetServer != null && (
             <div className="space-y-1.5">
               <span className={FIELD_LABEL_CLS}>{t('addTorrent.targetServer')}</span>
@@ -610,7 +625,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
                     const allSelected = wantedCount === p.files.length
                     const isOpen = expanded[pi] ?? false
                     return (
-                      <div key={pi} className="rounded-xl border border-gray-200 dark:border-gray-700 p-2.5 space-y-2">
+                      <div key={pi} className="glass-section rounded-tile p-2.5 space-y-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <button
                             type="button"
@@ -704,7 +719,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
           )}
 
           {/* 选项按 VueTorrent 的组织顺序分为四组：保存位置 → 属性 → 布局/条件 → 开关与限制 */}
-          <div className="space-y-3 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+          <div className="glass-section space-y-3 rounded-tile p-3">
             {/* 1. 保存位置 */}
             <div className="space-y-1.5">
               <span className={FIELD_LABEL_CLS}>{t('addTorrent.downloadDirLabel')}</span>
@@ -991,10 +1006,41 @@ export function AddTorrent({ open, onClose, initialFiles, initialText }: {
           </div>
         </div>
 
-        {/* 提交按钮常驻弹窗底部：种子里的文件清单再长也挤不掉它 */}
-        <Button className="w-full shrink-0" disabled={submitting} onClick={submit}>
-          {submitting ? t('addTorrent.submitting') : t('common.add')}
-        </Button>
+  )
+
+  // 提交按钮常驻弹窗底部：种子里的文件清单再长也挤不掉它
+  const footer = (
+    <div className={cn('shrink-0', isMobile && 'border-t border-gray-200/40 px-4 pt-2.5 dark:border-gray-700/30')}>
+      <Button className="w-full" disabled={submitting} onClick={submit}>
+        {submitting ? t('addTorrent.submitting') : t('common.add')}
+      </Button>
+    </div>
+  )
+
+  if (isMobile) {
+    // SheetContent 自带把手、右上角关闭按钮与底部安全区 padding（pb 不被覆盖，故只清 px/pt）
+    return (
+      <Sheet open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+        <SheetContent
+          onDismiss={onClose}
+          className="flex h-[92dvh] max-w-none flex-col gap-0 overflow-hidden px-0 pt-0"
+        >
+          {header}
+          {formBody}
+          {footer}
+        </SheetContent>
+      </Sheet>
+    )
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+      {/* 高度封顶 + 内部滚动：radix 的滚动锁（RemoveScroll）只放行弹窗内容 shard
+          内部的滚动，DialogContent 外层那个 overflow-y-auto 容器收不到滚轮/触摸手势 */}
+      <DialogContent className="flex max-h-[calc(100dvh-3rem)] flex-col gap-4 sm:max-w-[480px]">
+        {header}
+        {formBody}
+        {footer}
       </DialogContent>
     </Dialog>
   )
