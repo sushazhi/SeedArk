@@ -78,29 +78,29 @@ jobs:
       OPTIMIZED_WS_URL: ${{ inputs.optimized_ws_url || '' }}
     steps:
       - name: Checkout baseline
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.base_ref || 'master' }}
           path: baseline
           fetch-depth: 1
 
       - name: Checkout optimized version
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
           path: optimized
           fetch-depth: 1
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: optimized/backend/go.mod
           cache-dependency-path: optimized/backend/go.sum
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
 
@@ -279,7 +279,7 @@ jobs:
 
       - name: Upload comparison report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: seedark-performance-comparison-${{ github.run_id }}
           path: performance.txt

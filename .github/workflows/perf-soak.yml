@@ -48,29 +48,29 @@ jobs:
       PERF_SEED_COUNT: 5000
     steps:
       - name: Checkout baseline
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.BASE_REF }}
           path: baseline
           fetch-depth: 1
 
       - name: Checkout optimized
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.HEAD_REF }}
           path: optimized
           fetch-depth: 1
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: optimized/backend/go.mod
           cache-dependency-path: optimized/backend/go.sum
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
 
@@ -120,7 +120,7 @@ jobs:
 
       - name: Upload soak report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: seedark-performance-soak
           path: performance-soak.txt

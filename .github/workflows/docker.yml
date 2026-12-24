@@ -97,7 +97,7 @@ jobs:
         uses: actions/checkout@v7
 
       # 原生架构构建，默认无需 QEMU。回退为 x86 模拟时取消下一行注释：
-      # - uses: docker/setup-qemu-action@v3
+      # - uses: docker/setup-qemu-action@v4
 
       - name: 准备 Buildx
         uses: docker/setup-buildx-action@v4
