@@ -1,5 +1,3 @@
-import type { ColumnConfig } from '@/types'
-
 /**
  * 五档布局系统：档位以「内容区可用宽度」为基准，而不是视口宽度。
  * 纯逻辑，不碰 DOM —— 测量在 hooks/useLayoutRegion.ts，消费在 layout/layoutStore.ts。
@@ -20,8 +18,6 @@ export const HYSTERESIS_NARROW = 12
 export const RAIL_W = 64
 export const SIDEBAR_RANGE: [number, number] = [200, 400]
 export const CHECKBOX_GUTTER = 32
-export const NAME_MIN_W = 180
-export const DEFAULT_COL_W = 100
 
 /** 详情右栏：宽度按档位取；挂载条件见 computeLayout 里的像素闸门 */
 export const PANE_W = { lg: 440, xl: 520 } as const
@@ -38,21 +34,6 @@ export const ROW_HEIGHT: Record<Tier, { single: number; double: number }> = {
   lg: { single: 48, double: 68 },
   xl: { single: 44, double: 62 },
 }
-
-/**
- * 从"必留"到"最先让位"的列序。它同时承担两件事：
- * 前 N 项构成各档的列上限，让位顺序也按它来（与用户自己排的显示顺序无关，行为才可预测）。
- */
-export const COLUMN_PRIORITY: string[] = [
-  'name', 'progress', 'status', 'size', 'download', 'ratio', 'label',
-  'upload', 'eta', 'secondsSeeding', 'priority', 'tracker',
-  'peers', 'error', 'limits', 'fileCount', 'downloadDir', 'server',
-  'uploaded', 'downloaded', 'added', 'doneDate', 'queuePosition', 'hashString',
-]
-/** 各档允许的列数上限（超出预算只会让位更靠后的列） */
-export const TIER_COLUMN_CEILING: Record<Tier, number> = { xs: 3, sm: 7, md: 11, lg: 12, xl: COLUMN_PRIORITY.length }
-/** 永远不让位的列：没有它们这一行就读不出"在下什么、下到哪" */
-const PROTECTED = new Set(COLUMN_PRIORITY.slice(0, 3))
 
 export function tierRank(t: Tier): number {
   return ORDER.indexOf(t)
@@ -93,7 +74,6 @@ export interface LayoutDecision {
   allowTable: boolean
   rowHeight: number
   gridCols: number
-  columnCeiling: number
   tapOpensDetail: boolean
   populatePaneOnClick: boolean
   swipeEnabled: boolean
@@ -189,7 +169,6 @@ export function resolveLayout(
     allowTable: tierRank(tier) >= tierRank('sm'),
     rowHeight: ctx.singleLine ? ROW_HEIGHT[tier].single : ROW_HEIGHT[tier].double,
     gridCols: GRID_COLS[tier],
-    columnCeiling: TIER_COLUMN_CEILING[tier],
     // 右栏常驻时单击就该把种子填进栏里；窄档没有栏，点按直接开详情
     tapOpensDetail: !ctx.paneMounted && (narrow || ctx.coarse),
     populatePaneOnClick: ctx.paneMounted,
@@ -198,38 +177,6 @@ export function resolveLayout(
     scale: TIER_SCALE[tier],
   }
 }
-
-/**
- * 有效列 = 用户勾选 ∩ 档位上限，再按像素预算从最次要的列开始让位。
- * 只读不改：用户的 columns 偏好永不被本函数写回，所以扫过任何宽度都不会污染存储。
- */
-export function fitColumns(cols: ColumnConfig[], tier: Tier, budget: number): ColumnConfig[] {
-  const ceiling = TIER_COLUMN_CEILING[tier]
-  const known = (key: string) => COLUMN_PRIORITY.indexOf(key)
-  // 优先级表之外的列（后续新增的）不参与档位封顶，否则会被静默挡掉；
-  // 只在预算不足需要让位时排在已知列之后
-  const rankOf = (key: string, at: number) => {
-    const k = known(key)
-    return k < 0 ? COLUMN_PRIORITY.length + at : k
-  }
-  const widthOf = (c: ColumnConfig) => (c.key === 'name' ? Math.max(c.width ?? 320, NAME_MIN_W) : c.width ?? DEFAULT_COL_W)
-
-  const allowed = cols.filter((c) => c.visible && (known(c.key) < 0 || known(c.key) <= ceiling))
-  const order = allowed.map((c, i) => ({ c, w: widthOf(c), r: rankOf(c.key, i) }))
-  const byImportance = [...order].sort((a, b) => a.r - b.r)
-
-  let total = byImportance.reduce((s, x) => s + x.w, 0)
-  const dropped = new Set<string>()
-  for (let i = byImportance.length - 1; i > 0 && total > budget; i--) {
-    if (PROTECTED.has(byImportance[i].c.key)) continue
-    total -= byImportance[i].w
-    dropped.add(byImportance[i].c.key)
-  }
-  return allowed.filter((c) => !dropped.has(c.key))
-}
-
-/** 列少到这个数就没意义了，回落网格视图 */
-export const MIN_TABLE_COLUMNS = 3
 
 export function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v))

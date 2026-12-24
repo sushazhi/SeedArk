@@ -44,7 +44,6 @@ function same(a: LayoutDecision, b: LayoutDecision): boolean {
     a.allowTable === b.allowTable &&
     a.rowHeight === b.rowHeight &&
     a.gridCols === b.gridCols &&
-    a.columnCeiling === b.columnCeiling &&
     a.tapOpensDetail === b.tapOpensDetail &&
     a.populatePaneOnClick === b.populatePaneOnClick &&
     a.swipeEnabled === b.swipeEnabled &&

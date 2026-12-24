@@ -199,6 +199,8 @@ export default {
   },
   filter: {
     sortBy: 'Sort By',
+    sortAsc: 'Ascending',
+    sortDesc: 'Descending',
     clear: 'Clear all filters',
     sort: {
       name: 'Name',
@@ -760,7 +762,7 @@ export default {
     reannounced: 'Reannounced',
     reannouncedAll: 'Reannounced All',
     queueMoved: 'Queue updated',
-    queueSortRequired: 'Sort by the queue position column first to reorder by dragging',
+    queueSortRequired: 'Sort by the queue position column ascending first to reorder by dragging',
     refreshed: 'Refreshed',
     loadFailed: 'Load failed',
     clearErrors: 'Clear {{count}} errors',

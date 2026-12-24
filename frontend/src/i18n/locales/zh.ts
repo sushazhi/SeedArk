@@ -199,6 +199,8 @@ export default {
   },
   filter: {
     sortBy: '排序',
+    sortAsc: '升序',
+    sortDesc: '降序',
     clear: '清除全部筛选',
     sort: {
       name: '名称',
@@ -759,7 +761,7 @@ export default {
     reannounced: '已重新汇报',
     reannouncedAll: '已重新汇报全部',
     queueMoved: '队列已调整',
-    queueSortRequired: '请先按「队列位置」列排序，拖拽才能调整队列顺序',
+    queueSortRequired: '请先按「队列位置」列升序排列，拖拽才能调整队列顺序',
     refreshed: '已刷新',
     loadFailed: '加载失败',
     clearErrors: '清除 {{count}} 条错误',

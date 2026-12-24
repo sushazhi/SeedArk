@@ -463,7 +463,6 @@ export default function App() {
             torrents={filtered}
             isMobile={isCompactLayout}
             allowTable={layout.allowTable}
-            layoutTier={layout.tier}
             rowHeightPx={layout.rowHeight}
             singleClickOpensDetail={paneOpen}
             onOpenDetail={setDetailTorrent}

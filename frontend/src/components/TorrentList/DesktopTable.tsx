@@ -15,7 +15,6 @@ import { translateError } from '@/utils/errorText'
 import { hasActiveError } from '@/utils/status'
 import { hasSiteAlias, siteLabel } from '@/utils/siteAlias'
 import { availableColumns } from '@/utils/columns'
-import { fitColumns, type Tier } from '@/layout/breakpoints'
 import { toast } from '@/lib/toast'
 import { cn, cssVars } from '@/lib/utils'
 import { tagColor } from '@/utils/tagColor'
@@ -196,18 +195,11 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
   }
 }
 
-// 列像素预算：外层 px-3 左右各 12px、可选复选框列 32px，右侧预留列管理按钮与竖向滚动条余量。
-// 导出给 TorrentList 复用同一口径判断「列少到不值得渲染表格」的兜底条件。
-export function tableColumnBudget(outerWidth: number, showCheckboxes: boolean): number {
-  return Math.max(0, outerWidth - 24 - (showCheckboxes ? 32 : 0) - 44)
-}
-
 // 桌面虚拟滚动表格
-export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutTier, rowHeightPx, singleClickOpensDetail = false }: {
+export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeightPx, singleClickOpensDetail = false }: {
   torrents: Torrent[]
   onOpenDetail: (t: Torrent) => void
   onOpenBatchClean?: () => void
-  layoutTier?: Tier
   rowHeightPx?: number
   singleClickOpensDetail?: boolean
 }) {
@@ -237,7 +229,8 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
   const [trackerOpen, setTrackerOpen] = useState(false)
   // 表头右键列选择菜单位置（null = 关闭）
   const [colMenuPos, setColMenuPos] = useState<{ x: number; y: number } | null>(null)
-  const outerRef = useRef<HTMLDivElement>(null)
+  // 刚勾选的列在提交后滚入可视区（ref 而非 state，避免多触发一次渲染）
+  const pendingRevealColRef = useRef<string | null>(null)
   const parentRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
   const dragIdRef = useRef<number | null>(null)
@@ -250,7 +243,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
   const [draggingId, setDraggingId] = useState<number | null>(null)
   const lastClickRef = useRef<{ id: number; t: number }>({ id: -1, t: 0 })
   const rowHeight = rowHeightPx ?? (singleLine ? 40 : 56)
-  const canReorder = sortField === 'queuePosition'
+  const canReorder = sortField === 'queuePosition' && sortOrder === 'asc'
 
   // 表头横向滚动与内容区同步（表头独立于虚拟滚动容器，需手动镜像 scrollLeft）
   const syncHeaderScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -307,7 +300,10 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
     const d = colDragRef.current
     if (!d) return
     if (!d.active) {
-      if (Math.abs(e.clientX - d.startX) < 5 && Math.abs(e.clientY - d.startY) < 5) return
+      // 只有明显的横向位移（>8px 且横向大于纵向）才启动列换位；点表头排序时的轻微手抖不应误拖列
+      const dx = Math.abs(e.clientX - d.startX)
+      const dy = Math.abs(e.clientY - d.startY)
+      if (dx < 8 || dx <= dy) return
       d.active = true
       setDragCol(d.key)
       document.body.style.cursor = 'grabbing'
@@ -416,7 +412,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
     const srcId = dragIdRef.current
     dragIdRef.current = null
     if (srcId == null || srcId === dst.id) return
-    if (sortField !== 'queuePosition') return
+    if (sortField !== 'queuePosition' || sortOrder !== 'asc') return
     const src = sortedTorrents.find((x) => x.id === srcId)
     if (!src) return
     const steps = src.queuePosition - dst.queuePosition
@@ -437,27 +433,25 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
   // appStore.defaultColumns 的 requires 声明）。这比「渲染空列」诚实——
   // 一列恒为 0 或恒为「-」，用户只会当成 bug
   const usableColumns = useMemo(() => availableColumns(columns, session), [columns, session])
-  // 可用容器宽度：绘制前同步测量一次，之后随右栏开合/窗口缩放实时更新
-  const [containerWidth, setContainerWidth] = useState<number | null>(null)
+  // 用户显式勾选的列必须全部渲染：不再按档位或宽度预算静默丢列（否则菜单里
+  // 勾着却不显示），总宽超出可视区时交给底部横向滚动条。
+  const visibleColumns = useMemo(() => usableColumns.filter((c) => c.visible), [usableColumns])
   useLayoutEffect(() => {
-    const el = outerRef.current
-    if (!el) return
-    const update = () => setContainerWidth(el.getBoundingClientRect().width)
-    update()
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  // 列预算让位：只筛用户已勾选列的子集用于渲染，绝不写回 setColumns 污染用户偏好。
-  // 首次绘制前 containerWidth 尚未就绪时给无穷预算，避免先闪一排残列。
-  const visibleColumns = useMemo(
-    () => fitColumns(
-      usableColumns,
-      layoutTier ?? 'lg',
-      containerWidth == null ? Number.POSITIVE_INFINITY : tableColumnBudget(containerWidth, showCheckboxes),
-    ),
-    [usableColumns, layoutTier, containerWidth, showCheckboxes],
-  )
+    const key = pendingRevealColRef.current
+    if (!key) return
+    pendingRevealColRef.current = null
+    const host = parentRef.current
+    const header = headerRef.current
+    const cell = header?.querySelector<HTMLElement>(`[data-col-key="${CSS.escape(key)}"]`)
+    if (!host || !header || !cell) return
+    const hRect = header.getBoundingClientRect()
+    const cRect = cell.getBoundingClientRect()
+    const rightEdge = hRect.right - 44 // 右端列管理按钮占位
+    if (cRect.left >= hRect.left && cRect.right <= rightEdge) return
+    const delta = cRect.left < hRect.left ? cRect.left - hRect.left : cRect.right - rightEdge
+    host.scrollLeft = Math.max(0, host.scrollLeft + delta)
+    header.scrollLeft = host.scrollLeft
+  }, [visibleColumns])
 
   // 表头右键菜单：可用的列勾选显隐 + 重置布局。
   // 不可用的列不进菜单：一个点了也没反应的开关比不出现更让人困惑
@@ -470,8 +464,13 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
     [usableColumns, t],
   )
   const handleColumnMenuPick = (key: string) => {
-    if (key === 'reset-columns') resetColumns()
-    else toggleColumn(key)
+    if (key === 'reset-columns') {
+      resetColumns()
+      return
+    }
+    const target = columns.find((c) => c.key === key)
+    if (target && !target.visible) pendingRevealColRef.current = key
+    toggleColumn(key)
   }
 
   const virtualizer = useVirtualizer({
@@ -529,6 +528,11 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
     width: colWidth(col),
     flex: `0 0 ${colWidth(col)}px`,
   })
+  // 显式给内容行一个确定的盒宽：列宽总和 + 复选框列 + 24px 左右内边距 + 44px 右端按钮余量。
+  // 不能只靠 flex 尾部空白撑开滚动区——Blink 不计入 flex 溢出末尾的弹性占位宽度，
+  // 会导致最后一列最多滚到贴右边缘、被悬浮的列管理按钮压住。
+  const colsTotalWidth = visibleColumns.reduce((sum, c) => sum + colWidth(c), 0) + (showCheckboxes ? 32 : 0)
+  const scrollRowWidth = colsTotalWidth + 68
 
   // 可排序列的排序图标。图标槽位常驻（未排序时渲染等宽占位），
   // 否则切换排序字段时表头文字会因为多/少一个箭头而左右跳动
@@ -543,7 +547,6 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
     // 虚拟化后 DOM 里只有一屏行，读屏会把「已渲染行数」当成总行数，
     // 故显式给出总行数（含表头占 1 行）与总列数
     <div
-      ref={outerRef}
       role="grid"
       aria-rowcount={sortedTorrents.length + 1}
       aria-colcount={visibleColumns.length + (showCheckboxes ? 1 : 0)}
@@ -560,65 +563,67 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
           e.preventDefault()
           setColMenuPos({ x: e.clientX, y: e.clientY })
         }}
-        className="tm-table-header tm-glass-label flex items-center pl-3 pr-10 h-9 text-footnote font-semibold tracking-wide text-gray-500 dark:text-gray-400 overflow-hidden"
+        className="tm-table-header tm-glass-label h-9 text-footnote font-semibold tracking-wide text-gray-500 dark:text-gray-400 overflow-hidden"
       >
-        {showCheckboxes && <div role="columnheader" className="w-8 shrink-0" />}
-        {visibleColumns.map((col) => {
-          const isSortable = true
-          return (
-            <div
-              key={col.key}
-              data-col-cell
-              data-col-key={col.key}
-              role="columnheader"
-              tabIndex={0}
-              // 排序状态必须暴露给读屏：图标只对看得见的人有效（aria-sort 只允许出现在 columnheader 上）
-              aria-sort={sortField === col.key ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
-              onMouseDown={(e) => startColDrag(e, col)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  handleSort(col.key)
-                }
-              }}
-              className={cn(
-                // 表头对齐方式必须跟随该列的数据对齐：数字列若表头居中而单元格右对齐，
-                // 两者没有共同基线，纵向扫视时标签与数值对不上。末尾留出与单元格
-                // 等宽的排序图标位（w-3 + gap-0.5），否则加了箭头后文字会整体偏移
-                'px-2 relative flex items-center gap-0.5 select-none transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                NUMERIC_COLS.has(col.key) ? 'justify-end text-right' : 'justify-start text-left',
-                overCol === col.key ? 'bg-primary/10' : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.04]',
-                dragCol === col.key && 'opacity-40',
-              )}
-              style={{ ...headerStyle(col), cursor: 'grab' }}
-              // 队列位置列：拖拽排序只在这一列排序时可用，把原因写在表头上，
-              // 免得用户拖不动时四处找开关
-              title={col.key === 'queuePosition' && !canReorder ? t('toast.queueSortRequired') : undefined}
-              onClick={() => handleSort(col.key)}
-            >
-              <span className="truncate">{t(col.label)}</span>
-              {isSortable && sortIcon(col.key)}
-              {/* 列宽手柄：常驻 2px 分隔线（hover/拖拽时加粗成品牌色），
-                  热区 12px 且跨列边界 5px，方便从两侧抓住 */}
-              <span
-                data-col-resize
-                className="group/resize absolute -right-[5px] top-0 bottom-0 z-10 w-3 flex items-center justify-center cursor-col-resize"
-                onMouseDown={(e) => startColResize(e, col)}
-                onClick={(e) => e.stopPropagation()}
+        <div role="presentation" className="flex items-center h-full px-3" style={{ width: scrollRowWidth, minWidth: '100%' }}>
+          {showCheckboxes && <div role="columnheader" className="w-8 shrink-0" />}
+          {visibleColumns.map((col) => {
+            const isSortable = true
+            return (
+              <div
+                key={col.key}
+                data-col-cell
+                data-col-key={col.key}
+                role="columnheader"
+                tabIndex={0}
+                // 排序状态必须暴露给读屏：图标只对看得见的人有效（aria-sort 只允许出现在 columnheader 上）
+                aria-sort={sortField === col.key ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                onMouseDown={(e) => startColDrag(e, col)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    handleSort(col.key)
+                  }
+                }}
+                className={cn(
+                  // 表头对齐方式必须跟随该列的数据对齐：数字列若表头居中而单元格右对齐，
+                  // 两者没有共同基线，纵向扫视时标签与数值对不上。末尾留出与单元格
+                  // 等宽的排序图标位（w-3 + gap-0.5），否则加了箭头后文字会整体偏移
+                  'px-2 relative flex items-center gap-0.5 select-none transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                  NUMERIC_COLS.has(col.key) ? 'justify-end text-right' : 'justify-start text-left',
+                  overCol === col.key ? 'bg-primary/10' : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.04]',
+                  dragCol === col.key && 'opacity-40',
+                )}
+                style={{ ...headerStyle(col), cursor: 'pointer' }}
+                // 队列位置列：拖拽排序只在这一列排序时可用，把原因写在表头上，
+                // 免得用户拖不动时四处找开关
+                title={col.key === 'queuePosition' && !canReorder ? t('toast.queueSortRequired') : undefined}
+                onClick={() => handleSort(col.key)}
               >
+                <span className="truncate">{t(col.label)}</span>
+                {isSortable && sortIcon(col.key)}
+                {/* 列宽手柄：常驻 2px 分隔线（hover/拖拽时加粗成品牌色），
+                    热区 12px 且跨列边界 5px，方便从两侧抓住 */}
                 <span
-                  className={cn(
-                    'rounded-full transition-all duration-150',
-                    resizing?.key === col.key
-                      ? 'w-[3px] h-[85%] bg-primary'
-                      : 'w-[2px] h-[65%] bg-gray-300/85 dark:bg-white/[0.14] group-hover/resize:w-[3px] group-hover/resize:h-[85%] group-hover/resize:bg-primary',
-                  )}
-                />
-              </span>
-            </div>
-          )
-        })}
-        <div className="flex-1 min-w-0" />
+                  data-col-resize
+                  className="group/resize absolute -right-[5px] top-0 bottom-0 z-10 w-3 flex items-center justify-center cursor-col-resize"
+                  onMouseDown={(e) => startColResize(e, col)}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span
+                    className={cn(
+                      'rounded-full transition-all duration-150',
+                      resizing?.key === col.key
+                        ? 'w-[3px] h-[85%] bg-primary'
+                        : 'w-[2px] h-[65%] bg-gray-300/85 dark:bg-white/[0.14] group-hover/resize:w-[3px] group-hover/resize:h-[85%] group-hover/resize:bg-primary',
+                    )}
+                  />
+                </span>
+              </div>
+            )
+          })}
+          <div className="flex-1" />
+        </div>
       </div>
         {/* 列管理入口：此前只有「右键表头」一条路，触屏与触控板用户基本发现不了，
             空列表时更是连表头都没有。常驻在表头右端，菜单与右键共用一份 */}
@@ -721,6 +726,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
                       draggingId === torrent.id && 'opacity-40',
                       dragOverId === torrent.id && 'shadow-[inset_0_2px_0_var(--color-primary)]',
                     )}
+                    style={{ width: scrollRowWidth, minWidth: '100%' }}
                     onDoubleClick={() => onOpenDetail(torrent)}
                   >
                     {showCheckboxes && (
@@ -737,7 +743,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, layoutT
                         <Cell torrent={torrent} col={col} />
                       </div>
                     ))}
-                    <div className="flex-1 min-w-0" />
+                    <div className="flex-1" />
                   </div>
                 </TorrentMenuDropdown>
               </div>

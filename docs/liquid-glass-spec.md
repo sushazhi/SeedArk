@@ -204,10 +204,17 @@ iOS 27 beta 的方向保留「玻璃更透、用户可控」的无障碍降级�
 | 2 | 桌面顶栏/底栏与侧栏玻璃重叠；表格表头直角贴边且叠毛玻璃；行高被无高度包装层压塌 | 侧栏落在顶底栏之间；表头改 `.tm-table-header` 非玻璃并与列表留白对齐；右键锚点透传 `h-full`，行高恢复满槽 |
 | 3 | 移动顶栏两条独立玻璃 + 底部桌面状态栏 + FAB 四套 chrome；汉堡打开底部 Sheet 且滚动区溢出压底 | 顶栏与分类标题合并进外层唯一玻璃面板；抽屉档移除底部状态栏；`MobileDrawer` 改 `side="left"` 左侧抽屉并补 `min-h-0 px-4` |
 | 4 | 移动设置把所有节塞进长滚动 Dialog；添加任务仍是居中弹窗 | 设置改 Sheet 分组索引 → 单节子页；添加任务抽屉档改大 Sheet + 固定底部提交栏 |
-| 5 | 五档布局代码闲置，中等宽度侧栏挤压表格、粗指针视图切换失效 | App 接入 `useLayoutRegion`：drawer / rail / full 与详情 sheet / dialog / pane 同源；表格按 `fitColumns` 像素预算让列且不回写用户偏好 |
+| 5 | 五档布局代码闲置，中等宽度侧栏挤压表格、粗指针视图切换失效 | App 接入 `useLayoutRegion`：drawer / rail / full 与详情 sheet / dialog / pane 同源；表格完整渲染用户勾选列，超宽走横向滚动 |
 | 6 | `SelectContent` 默认 float 模糊且 Viewport 固定触发器高度导致选项可视区异常；服务器标签实色大蓝块 | `SelectContent` 默认 `glass-panel-solid`、移除 Viewport 固定高度；子菜单默认 solid；服务器选中标签统一品牌渗入；补充 left drawer 动画与无障碍遮罩降级 |
 
 ### 13.1 第二轮补充（管理面板 Sheet 化与截图自动化）
 
 - 保种台、通知中心、分组限速、自动文件管理、做种策略、MCP、创建种子及批量换 Tracker/清理/限速/移动共 11 个面板接入 `ModalShell`；短确认框与合同确认保持 Dialog。
 - `build:demo` 默认在本地自动更新三张标准截图（`scripts/build-demo.mjs` + `scripts/screenshots.mjs`）；纯打包入口保留为 `build:demo:only`，Pages CI 使用纯打包入口。
+
+### 13.2 排序语义与表头手势修正
+
+- 排序只作用于所选 `sortField` 全局比较，不再隐式前置 `statusRank` 分组（仅点击「状态」列时按 `statusRank` 排）。修复跨状态块大小/速度乱序、队列位置被分组打乱的问题。
+- 排序键对齐单元格展示：Tracker 按 `siteLabel` 别名；ETA ≤0（显示 `∞`）、无完成时间、未限速在升序时排末尾（Infinity，比较用 `<`/`>` 避免 NaN）。
+- 「队列位置」仅在升序时允许行拖拽调序。列头换位需横向位移 >8px 且横向大于纵向，表头光标改为 `pointer`，避免点按排序时手抖误拖列。
+- 排序菜单统一使用 `ArrowUpNarrowWide` / `ArrowDownWideNarrow` 明确方向，并在 `title`/`aria-label` 中附带升序/降序文案。

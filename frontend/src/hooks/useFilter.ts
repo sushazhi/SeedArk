@@ -2,81 +2,15 @@ import { useMemo } from 'react'
 import type { FilterOptions, Torrent } from '@/types'
 import { matchesParsedSearch, normalizeSearch, parseSearchQuery } from '@/utils/searchQuery'
 import { hasActiveError } from '@/utils/status'
+import { sortTorrents } from '@/utils/torrentSort'
 
-const torrentCollator = new Intl.Collator(undefined, { numeric: true })
+export { statusRank, sortValue } from '@/utils/torrentSort'
 
 // 搜索归一化与语法解析在 utils/searchQuery 里：
 // 「一个输入框、四种语法」（包含词 / 排除词 / 短语 / 正则）的解析与既有宽松匹配
 // 都收敛在一个纯函数模块里，列表、保种台与将来的日志页共用同一套语义。
 // 这里只做 re-export，保持既有 import 路径（PTDialog 等）不变。
 export { normalizeSearch }
-
-// 状态优先级（多级排序的第一级：下载中 > 做种中 > 暂停等）
-const STATUS_RANK: Record<number, number> = {
-  4: 0, // 下载中
-  3: 1, // 等待下载
-  6: 2, // 做种中
-  5: 3, // 等待做种
-  1: 4, // 校验中
-  2: 5, // 等待校验
-  0: 6, // 暂停
-}
-
-// 状态优先排序权重（错误状态排最后）
-export function statusRank(t: Torrent): number {
-  if (hasActiveError(t)) return 7
-  return STATUS_RANK[t.status] ?? 8
-}
-
-// 二级排序字段取值（多级排序的第二级）
-export function sortValue(t: Torrent, field: string): number {
-  switch (field) {
-    case 'name':
-      return 0
-    case 'size':
-      return t.totalSize
-    case 'progress':
-      return t.percentDone
-    case 'status':
-      return statusRank(t)
-    case 'download':
-      return t.rateDownload
-    case 'upload':
-      return t.rateUpload
-    case 'ratio':
-      return t.uploadRatio
-    case 'secondsSeeding':
-      return t.secondsSeeding
-    case 'eta':
-      return t.eta
-    case 'peers':
-      return t.peersSendingToUs + t.peersGettingFromUs
-    case 'uploaded':
-      return t.uploadedEver
-    case 'downloaded':
-      return t.downloadedEver
-    case 'added':
-      return t.addedDate
-    case 'doneDate':
-      return t.doneDate
-    case 'tracker':
-      return 0
-    case 'label':
-      return 0
-    case 'queuePosition':
-      return t.queuePosition
-    case 'error':
-      return t.error
-    case 'priority':
-      return t.bandwidthPriority ?? 0
-    case 'limits':
-      return t.downloadLimited ? t.downloadLimit : -1
-    case 'fileCount':
-      return t.fileCount
-    default:
-      return 0
-  }
-}
 
 // 搜索规范化：小写并去掉空格/标点，保留字母、数字与中日韩文字
 // （实现与导出均迁至 utils/searchQuery，见文件头）
@@ -112,7 +46,7 @@ export function matchesStatus(t: Torrent, s: string): boolean {
   }
 }
 
-// 过滤 + 排序（多级排序：先按状态优先级，再按 sortField 二级排序）
+// 过滤 + 排序（按所选 sortField 全局升降序；仅状态列自身按状态优先级排）
 export function useFilter(
   torrents: Torrent[],
   filters: FilterOptions,
@@ -156,32 +90,6 @@ export function useFilter(
       list = list.filter((t) => matchesParsedSearch([t.name, t.hashString], parsedSearch))
     }
 
-    const stringSort = ['name', 'tracker', 'label', 'downloadDir', 'hashString', 'server'].includes(sortField)
-    const sortKey = (t: Torrent): string | number => {
-      if (!stringSort) return sortValue(t, sortField)
-      switch (sortField) {
-        case 'name': return t.name
-        case 'tracker': return t.trackerStats?.find((x) => !x.isBackup)?.host ?? t.trackerStats?.[0]?.host ?? ''
-        case 'label': return t.labels?.[0] || ''
-        case 'downloadDir': return t.downloadDir
-        case 'server': return t.serverName || ''
-        default: return t.hashString
-      }
-    }
-    const direction = sortOrder === 'asc' ? 1 : -1
-    const sorted = list.map((torrent) => ({
-      torrent,
-      rank: statusRank(torrent),
-      key: sortKey(torrent),
-    }))
-    sorted.sort((a, b) => {
-      const rankDiff = a.rank - b.rank
-      if (rankDiff !== 0) return rankDiff * direction
-      const keyDiff = stringSort
-        ? torrentCollator.compare(a.key as string, b.key as string)
-        : (a.key as number) - (b.key as number)
-      return keyDiff * direction
-    })
-    return sorted.map((item) => item.torrent)
+    return sortTorrents(list, sortField, sortOrder)
   }, [torrents, filters, torrentSites, sortField, sortOrder])
 }

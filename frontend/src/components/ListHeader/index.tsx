@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowDownUp, ArrowUpDown, LayoutGrid, LayoutList, RefreshCw } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, LayoutGrid, LayoutList, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { torrentApi } from '@/api/torrent'
 import { useAppStore } from '@/stores/appStore'
@@ -68,7 +68,7 @@ export function ListControls({ compact, isMobile, allowTable = true }: { compact
   const setTorrents = useAppStore((s) => s.setTorrents)
   const [sortOpen, setSortOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
-  const sortHint = `${t('filter.sortBy')}: ${t(SORT_LABEL[sortField] ?? `columns.${sortField}`)}`
+  const sortHint = `${t('filter.sortBy')}: ${t(SORT_LABEL[sortField] ?? `columns.${sortField}`)} · ${t(sortOrder === 'asc' ? 'filter.sortAsc' : 'filter.sortDesc')}`
 
   const changeSort = (field: string) => {
     const nextAsc = sortField === field ? (sortOrder === 'asc' ? 'desc' : 'asc') : 'asc'
@@ -112,11 +112,7 @@ export function ListControls({ compact, isMobile, allowTable = true }: { compact
             title={sortHint}
             aria-label={sortHint}
           >
-            {sortField === 'name' ? (
-              <ArrowUpDown className={iconSize} />
-            ) : (
-              <ArrowDownUp className={cn(iconSize, sortOrder === 'asc' ? 'rotate-0' : 'rotate-180')} />
-            )}
+            {sortOrder === 'asc' ? <ArrowUpNarrowWide className={iconSize} /> : <ArrowDownWideNarrow className={iconSize} />}
           </button>
         </PopoverTrigger>
         <PopoverContent className="glass-panel-strong p-1 w-40" align="end">
@@ -136,7 +132,7 @@ export function ListControls({ compact, isMobile, allowTable = true }: { compact
                   )}
                 >
                   <span>{t(opt.label)}</span>
-                  {isActive && <ArrowDownUp className={cn('w-3 h-3', sortOrder === 'asc' ? 'rotate-0' : 'rotate-180')} />}
+                  {isActive && (sortOrder === 'asc' ? <ArrowUpNarrowWide className="w-3 h-3" /> : <ArrowDownWideNarrow className="w-3 h-3" />)}
                 </button>
               )
             })}
