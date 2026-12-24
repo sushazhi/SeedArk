@@ -8,9 +8,9 @@ on:
         required: true
         default: master
       head_ref:
-        description: Optimized Git ref
-        required: true
-        default: refactor/full-project-hardening
+        description: Optimized Git ref (defaults to current commit SHA)
+        required: false
+        default: ""
       count:
         description: Go benchmark repetitions
         required: true
@@ -65,8 +65,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      BASE_REF: ${{ inputs.base_ref || 'master' }}
-      HEAD_REF: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
+      BASE_REF: ${{ inputs.base_ref || github.event.before || 'master' }}
+      HEAD_REF: ${{ inputs.head_ref || github.sha }}
       BENCH_COUNT: ${{ inputs.count || '5' }}
       BENCH_TIME: ${{ inputs.benchtime || '2s' }}
       LOAD_DURATION: ${{ inputs.load_duration || '60s' }}
@@ -80,14 +80,14 @@ jobs:
       - name: Checkout baseline
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.base_ref || 'master' }}
+          ref: ${{ inputs.base_ref || github.event.before || 'master' }}
           path: baseline
           fetch-depth: 1
 
       - name: Checkout optimized version
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.head_ref || 'refactor/full-project-hardening' }}
+          ref: ${{ inputs.head_ref || github.sha }}
           path: optimized
           fetch-depth: 1
 
@@ -244,7 +244,7 @@ jobs:
           ./optimized/seedark-perf -mode ws -url "$OPTIMIZED_WS_URL" -concurrency "$LOAD_CONCURRENCY" -duration "$LOAD_DURATION" "${args[@]}" | tee -a performance.txt
 
       - name: Validate report
-        if: always()
+        if: success()
         shell: bash
         run: |
           set -euo pipefail
@@ -283,5 +283,5 @@ jobs:
         with:
           name: seedark-performance-comparison-${{ github.run_id }}
           path: performance.txt
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
