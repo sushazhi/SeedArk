@@ -31,11 +31,16 @@ const flagIcons4x3Only = {
 //
 // 必须走 closeBundle + 直接读文件：public/ 下的文件由 Vite 原样拷贝，
 // 不经过 generateBundle 的 asset 流程，插件拿不到它的内容。
+let resolvedOutDir = path.resolve(__dirname, 'dist')
 const swVersion = {
   name: 'sw-cache-version',
   enforce: 'post' as const,
+  configResolved(config) {
+    // 支持 --outDir：sw.js 必须写进本次实际输出目录，不能写死 dist
+    resolvedOutDir = path.resolve(config.root, config.build.outDir)
+  },
   closeBundle() {
-    const outDir = path.resolve(__dirname, 'dist')
+    const outDir = resolvedOutDir
     const swPath = path.join(outDir, 'sw.js')
     if (!fs.existsSync(swPath)) return
 

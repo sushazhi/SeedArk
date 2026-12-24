@@ -21,9 +21,13 @@ interface Props {
 // 状态码 → 图标/颜色/文案统一取自 utils/status，这里不再维护副本
 
 // 轻量连接状态指示（移动端顶栏复用）：绿=已连接 / 黄=连接中 / 灰=已断开
+// 点击展开会话流量 / 累计统计 Popover，仅在弹层打开期间拉取 stats（15s 刷新）与磁盘余量
 export function StatusIndicator({ className }: { className?: string }) {
   const { t } = useTranslation()
   const wsStatus = useAppStore((s) => s.wsStatus)
+  const [open, setOpen] = useState(false)
+  const [stats, setStats] = useState<SessionStats | null>(null)
+  const disk = useDiskSpaces(open)
   const statusText = wsStatus === 'connected'
     ? t('common.connected')
     : wsStatus === 'connecting'
@@ -35,16 +39,76 @@ export function StatusIndicator({ className }: { className?: string }) {
       ? 'bg-yellow-400 animate-pulse'
       : 'bg-gray-400'
 
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    const load = () => {
+      sessionApi
+        .stats()
+        .then((s) => { if (!cancelled) setStats(s) })
+        .catch(() => {})
+    }
+    load()
+    const id = setInterval(load, 15000)
+    return () => { cancelled = true; clearInterval(id) }
+  }, [open])
+
   return (
-    <span
-      role="status"
-      aria-live="polite"
-      title={statusText}
-      aria-label={statusText}
-      className={cn('inline-flex h-6 w-7 shrink-0 items-center justify-center', className)}
-    >
-      <span className={cn('h-2 w-2 rounded-full', dotClass)} aria-hidden />
-    </span>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title={statusText}
+          aria-label={statusText}
+          className={cn(
+            'tm-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-white/60 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+            className,
+          )}
+        >
+          <span className={cn('h-2 w-2 rounded-full', dotClass)} aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="glass-panel-strong w-60 p-3 space-y-2 text-footnote" align="end">
+        <div className="flex items-center gap-2 font-medium text-gray-700 dark:text-gray-200">
+          <span className={cn('h-2 w-2 rounded-full shrink-0', dotClass)} aria-hidden />
+          <span>{statusText}</span>
+        </div>
+        {stats && (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-gray-500 dark:text-gray-400">{t('status.sessionTraffic')}</span>
+              <span className="tm-mono flex items-center gap-2 shrink-0">
+                <span className="text-green-600 dark:text-green-400">↓{formatBytes(stats.current.downloadedBytes)}</span>
+                <span className="text-blue-600 dark:text-blue-400">↑{formatBytes(stats.current.uploadedBytes)}</span>
+              </span>
+            </div>
+            <div className="border-t border-white/60 dark:border-white/10 pt-2 space-y-1.5">
+              <div className="flex justify-between gap-2">
+                <span className="text-gray-500 dark:text-gray-400">{t('session.downloaded')}</span>
+                <span className="tm-mono text-green-600 dark:text-green-400">{formatBytes(stats.cumulative.downloadedBytes)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-gray-500 dark:text-gray-400">{t('session.uploaded')}</span>
+                <span className="tm-mono text-blue-600 dark:text-blue-400">{formatBytes(stats.cumulative.uploadedBytes)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-gray-500 dark:text-gray-400">{t('session.sessionCount')}</span>
+                <span className="tm-mono">{stats.cumulative.sessionCount}</span>
+              </div>
+            </div>
+          </>
+        )}
+        {disk.single && (
+          <div className="flex justify-between gap-2 border-t border-white/60 dark:border-white/10 pt-2">
+            <span className="text-gray-500 dark:text-gray-400">{t('statusBar.freeSpace')}</span>
+            <span className="tm-mono">
+              {formatBytes(disk.single.freeSpace)}
+              {disk.single.totalSize > 0 && ` / ${formatBytes(disk.single.totalSize)}`}
+            </span>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
   )
 }
 

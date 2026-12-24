@@ -68,6 +68,8 @@ export interface LayoutDecision {
   sidebarForm: SidebarForm
   sidebarSlot: number
   paneSlot: number
+  /** 当前宽度与输入能力是否允许挂载右侧详情栏（不依赖右栏当前是否已打开） */
+  canOpenPane: boolean
   /** 内容区可用宽度：所有让位判断的预算基准 */
   free: number
   detailVariant: DetailVariant
@@ -117,11 +119,14 @@ export function computeLayout(input: LayoutInput): LayoutResult {
   const base = chromeW - sidebarSlot
   // 顶栏/状态栏这类横跨整幅的 dock 拿得到 chromeW，让它们按 chromeW 取内容集，
   // 才不会被"侧栏占掉的宽度"误降级
-  const paneW = !input.allowPane || !input.detailOpen || base - PANE_W.lg < PANE_MIN_LIST
+  // 右栏可用槽位与「当前是否已打开详情」解耦：否则没开右栏时单击不开、必须先双击的自锁。
+  // 粗指针触屏不使用常驻右栏，点按统一走底部 Sheet，避免大屏触控弹出窄栏模态逻辑。
+  const paneCapableW = !input.allowPane || input.coarse || base - PANE_W.lg < PANE_MIN_LIST
     ? 0
     : base - PANE_W.xl >= PANE_MIN_LIST
       ? PANE_W.xl
       : PANE_W.lg
+  const paneW = input.detailOpen ? paneCapableW : 0
 
   const free = Math.max(0, base - paneW)
   const tier = tierFor(free, input.prevTier)
@@ -137,6 +142,7 @@ export function computeLayout(input: LayoutInput): LayoutResult {
       sidebarForm,
       sidebarSlot,
       paneSlot: paneW,
+      canOpenPane: paneCapableW > 0,
       free,
     }),
   }
@@ -153,6 +159,7 @@ export function resolveLayout(
     sidebarForm: SidebarForm
     sidebarSlot: number
     paneSlot: number
+    canOpenPane: boolean
     free: number
   },
 ): LayoutDecision {
@@ -163,6 +170,7 @@ export function resolveLayout(
     sidebarForm: ctx.sidebarForm,
     sidebarSlot: ctx.sidebarSlot,
     paneSlot: ctx.paneSlot,
+    canOpenPane: ctx.canOpenPane,
     free: ctx.free,
     // 详情容器按设备形态而非内容列宽档决定：1280px 桌面扣掉侧栏仍是桌面 Dialog，不退成底部 Sheet。
     detailVariant: ctx.paneMounted ? 'pane' : (ctx.sidebarForm === 'drawer' || ctx.coarse) ? 'sheet' : 'dialog',
@@ -171,7 +179,7 @@ export function resolveLayout(
     gridCols: GRID_COLS[tier],
     // 右栏常驻时单击就该把种子填进栏里；窄档没有栏，点按直接开详情
     tapOpensDetail: !ctx.paneMounted && (narrow || ctx.coarse),
-    populatePaneOnClick: ctx.paneMounted,
+    populatePaneOnClick: ctx.canOpenPane,
     swipeEnabled: narrow && ctx.coarse,
     floatingBar: narrow,
     scale: TIER_SCALE[tier],

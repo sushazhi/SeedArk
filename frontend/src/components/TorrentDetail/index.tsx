@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, ChevronUp, ChevronsUpDown, File, Folder, FolderOpen, Pencil, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { torrentApi } from '@/api/torrent'
@@ -69,15 +69,19 @@ function countryName(code: string, lang: string): string {
 }
 
 // ========== 详情信息网格（替代 antd Descriptions） ==========
-function InfoGrid({ items }: { items: { key: string; label: string; children: React.ReactNode }[] }) {
+function InfoGrid({ items, twoCols = true }: { items: { key: string; label: string; children: React.ReactNode }[]; twoCols?: boolean }) {
   return (
     // 两栏之间此前只有 24px 间距，左栏的数值（如「9.9%」）与右栏标签（「优先级」）
     // 在视觉上连成一句，读起来容易串行。右栏改用左内边距 + 竖分隔线划出栏边界。
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 glass-subcard rounded-tile p-3">
+    // 栏数按详情内容容器实测宽度（twoCols）而非视口 sm 断点决定，窄右栏也能保持单列。
+    <div className={cn('grid gap-x-6 gap-y-1.5 glass-subcard rounded-tile p-3', twoCols ? 'grid-cols-2' : 'grid-cols-1')}>
       {items.map((item) => (
         <div
           key={item.key}
-          className="flex justify-between gap-3 min-w-0 sm:[&:nth-child(even)]:border-l sm:[&:nth-child(even)]:border-gray-200/60 sm:[&:nth-child(even)]:pl-6 dark:sm:[&:nth-child(even)]:border-white/10"
+          className={cn(
+            'flex justify-between gap-3 min-w-0',
+            twoCols && '[&:nth-child(even)]:border-l [&:nth-child(even)]:border-gray-200/60 [&:nth-child(even)]:pl-6 dark:[&:nth-child(even)]:border-white/10',
+          )}
         >
           <span className="text-gray-500 dark:text-gray-400 text-footnote shrink-0 pt-0.5">{item.label}</span>
           <span className="text-body text-right break-all min-w-0">{item.children}</span>
@@ -460,6 +464,28 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
   const [detail, setDetail] = useState<Torrent | null>(null)
   const [loading, setLoading] = useState(false)
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null)
+  // 详情页签受控：sheet/dialog/pane 形态切换时不重置回 files；切换种子也保留当前页签便于横向对比
+  const [activeTab, setActiveTab] = useState('files')
+  // 内容容器实测宽度：pane（440/520px）与宽视口 sheet 的断点不同，按容器宽度决定 InfoGrid 栏数与文件表头
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [bodyWidth, setBodyWidth] = useState<number | null>(null)
+  const resolvedVariant = variant ?? (isMobile ? 'sheet' : 'dialog')
+
+  useLayoutEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const update = (w: number) => {
+      const next = Math.round(w)
+      setBodyWidth((prev) => (prev === next ? prev : next))
+    }
+    update(el.clientWidth)
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) update(entry.contentRect.width)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [resolvedVariant])
 
   // 文件选择状态（本地可编辑）
   const [wanted, setWanted] = useState<boolean[]>([])
@@ -825,20 +851,23 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
   ]
 
   const closeDetail = () => { onClose(); onOpenChange?.(false) }
-  const resolvedVariant = variant ?? (isMobile ? 'sheet' : 'dialog')
+  // 测量就绪前按容器形态取保守默认宽度（右栏 420、弹窗/Sheet 600）
+  const wideContent = (bodyWidth ?? (resolvedVariant === 'pane' ? 420 : 600)) >= 560
 
-  const body = detail ? (
-    <div className="space-y-3">
-      {can('fs.revealPath') && detail.downloadDir && (
-        <div className="flex justify-end">
-          <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => void revealPath(detail.downloadDir)}>
-            <FolderOpen className="w-3.5 h-3.5" />
-            {t('action.openDir')}
-          </Button>
-        </div>
-      )}
-      <InfoGrid items={infoItems} />
-      <Tabs defaultValue="files">
+  const body = (
+    <div ref={bodyRef}>
+      {detail ? (
+        <div className="space-y-3">
+          {can('fs.revealPath') && detail.downloadDir && (
+            <div className="flex justify-end">
+              <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => void revealPath(detail.downloadDir)}>
+                <FolderOpen className="w-3.5 h-3.5" />
+                {t('action.openDir')}
+              </Button>
+            </div>
+          )}
+          <InfoGrid items={infoItems} twoCols={wideContent} />
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="w-full justify-start h-auto flex-nowrap overflow-x-auto bg-transparent border-b border-gray-200/40 dark:border-gray-700/30 rounded-none gap-1">
           <TabsTrigger value="files" className="shrink-0">{t('detail.files')} ({detail.files?.length ?? 0})</TabsTrigger>
           <TabsTrigger value="peers" className="shrink-0">{t('detail.peersWithCount', { count: detail.peers?.length ?? 0 })}</TabsTrigger>
@@ -885,24 +914,28 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
             <Button size="sm" className="h-8 text-footnote" disabled={loading} onClick={saveFiles}>{t('common.save')}</Button>
           </div>
 
-          {/* 文件表头：手机端行会折行，列对不上，只在桌面显示 */}
-          <div className="hidden md:flex items-center gap-2 px-2 py-1.5 text-footnote text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700 font-medium">
-            <span className="flex-1">{t('detail.fileName')}</span>
-            <span className="w-16 text-right">{t('detail.fileSize')}</span>
-            <span className="w-20">{t('detail.fileProgress')}</span>
+          {/* 文件表头：窄容器（含 <560px 的右栏/Sheet）里 FileRow 会 flex-wrap 折行，表头按容器宽度隐藏 */}
+          {wideContent && (
+          <div className="flex items-center gap-2 px-2 py-1.5 text-footnote text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700 font-medium">
+            <span className="flex-1 min-w-0 truncate">{t('detail.fileName')}</span>
+            <span className="w-16 shrink-0 text-right">{t('detail.fileSize')}</span>
+            <span className="w-20 shrink-0">{t('detail.fileProgress')}</span>
             {/* 该列与行内复选框同为 16px 宽，「选择」两个字放不下会被压成竖排两行；
                 改用勾选图标 + 读屏文本，列宽不再被文字撑破 */}
             <span className="w-4 shrink-0 flex justify-center" title={t('detail.fileSelection')}>
               <Check className="w-3 h-3" aria-hidden />
               <span className="sr-only">{t('detail.fileSelection')}</span>
             </span>
-            <span className="w-24">{t('detail.filePriority')}</span>
+            <span className="w-24 shrink-0">{t('detail.filePriority')}</span>
           </div>
+          )}
 
           {loading && filteredTree.length === 0 ? (
             <div className="text-center text-gray-400 text-body py-8">{t('common.loading')}</div>
           ) : (
-            <div className="md:max-h-80 md:overflow-y-auto">
+            // 文件树始终在有界内滚动区里滚动（不按视口 md 开关）：手机 Sheet、宽屏右栏与弹窗一致，
+            // 上方 TabsList 与搜索/批量优先级/保存工具条不会被几百个文件顶出视口
+            <div className="max-h-[min(24rem,50dvh)] overflow-y-auto overscroll-contain">
               {filteredTree.map((n) => (
                 <FileRow
                   key={n.key}
@@ -963,10 +996,12 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
         <TabsContent value="history" className="pt-2">
           <SpeedHistory torrentId={detail.id} />
         </TabsContent>
-      </Tabs>
+          </Tabs>
+        </div>
+      ) : (
+        <div className="text-center text-gray-400 text-body py-8">{t('common.loading')}</div>
+      )}
     </div>
-  ) : (
-    <div className="text-center text-gray-400 text-body py-8">{t('common.loading')}</div>
   )
 
   const sharedModals = (

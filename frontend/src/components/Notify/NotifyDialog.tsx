@@ -2,6 +2,8 @@ import { Bell, ScrollText, Settings2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ModalShell } from '@/components/ui/modal-shell'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useLayoutStore } from '@/layout/layoutStore'
+import { cn } from '@/lib/utils'
 import { useAppStore } from '@/stores/appStore'
 import { LogsTab } from './LogsTab'
 import { NotificationsTab } from './NotificationsTab'
@@ -16,6 +18,7 @@ const TABS = [
 export function NotifyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
   const unread = useAppStore((s) => s.notifyUnread)
+  const isDrawerLayout = useLayoutStore((s) => s.decision.sidebarForm === 'drawer')
 
   return (
     <ModalShell
@@ -37,15 +40,25 @@ export function NotifyDialog({ open, onClose }: { open: boolean; onClose: () => 
       }
       subtitle={t('notify.subtitle')}
     >
-      <Tabs defaultValue="notifications" className="flex min-h-0 flex-1 flex-col px-3 pt-2 pb-1 sm:px-4 sm:pb-3">
-        <TabsList className="glass-subcard grid h-auto w-full shrink-0 grid-cols-3 gap-1 rounded-tile p-1 sm:flex sm:w-auto sm:justify-start">
+      <Tabs
+        defaultValue="notifications"
+        className={cn('flex min-h-0 flex-1 flex-col pt-2 pb-1', isDrawerLayout ? 'px-3' : 'px-4 sm:pb-3')}
+      >
+        <TabsList
+          className={isDrawerLayout
+            ? 'glass-subcard grid h-auto w-full shrink-0 grid-cols-3 gap-1 rounded-tile p-1'
+            : 'glass-subcard flex h-auto w-auto shrink-0 flex-wrap items-center gap-1 rounded-tile p-1'}
+        >
           {TABS.map(({ id, icon: Icon }) => (
             <TabsTrigger
               key={id}
               value={id}
-              className="min-h-11 min-w-0 shrink-0 gap-1.5 px-2 text-footnote data-[state=active]:bg-background sm:px-4"
+              className={cn(
+                'min-h-11 min-w-0 shrink-0 gap-1.5 text-footnote data-[state=active]:bg-background',
+                isDrawerLayout ? 'px-2' : 'px-4',
+              )}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4 shrink-0" />
               {t(`notify.tab.${id}`)}
               {id === 'notifications' && unread > 0 && (
                 <span className="rounded-full bg-primary/12 px-1.5 text-caption2 font-semibold leading-[18px] text-primary">

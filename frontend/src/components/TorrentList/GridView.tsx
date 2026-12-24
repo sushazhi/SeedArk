@@ -46,11 +46,12 @@ function renderBreakableName(name: string) {
 }
 
 // 图一风格卡片列表（桌面/移动共用）
-export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }: {
+export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, singleClickOpensDetail = false }: {
   torrents: Torrent[]
   onOpenDetail: (t: Torrent) => void
   isMobile?: boolean
   onOpenBatchClean?: () => void
+  singleClickOpensDetail?: boolean
 }) {
   const { t } = useTranslation()
   const { isCoarse } = useResponsive()
@@ -149,6 +150,14 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean }:
     if (e.ctrlKey || e.metaKey) {
       toggleSelect(torrent.id)
       setSelectAnchor(torrent.id)
+      return
+    }
+    // 常驻详情右栏模式（宽屏细指针）：普通单击幂等选中该卡并填充右栏，不再「再点取消」。
+    // Shift/Ctrl/Cmd 已在上面多选分支返回；⋮ 菜单、复选框等内部按钮均已 stopPropagation。
+    if (singleClickOpensDetail && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      setSelection([torrent.id])
+      setSelectAnchor(torrent.id)
+      onOpenDetail(torrent)
       return
     }
     // 触屏没有右键也没有悬停：点按即打开详情，选择交给常显的 checkbox 与 ⋮

@@ -69,13 +69,24 @@ function isFile(p) {
   try { return fs.statSync(p).isFile() } catch { return false }
 }
 
+function isExecutableFile(p) {
+  if (!isFile(p)) return false
+  if (process.platform === 'win32') return true
+  try {
+    fs.accessSync(p, fs.constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function executableOnPath(names) {
   const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean)
   for (const dir of dirs) {
     for (const name of names) {
       const full = path.join(dir, name)
-      if (isFile(full)) return full
-      if (process.platform === 'win32' && isFile(`${full}.exe`)) return `${full}.exe`
+      if (isExecutableFile(full)) return full
+      if (process.platform === 'win32' && isExecutableFile(`${full}.exe`)) return `${full}.exe`
     }
   }
   return null
@@ -84,7 +95,7 @@ function executableOnPath(names) {
 export function findBrowserExecutable() {
   const envCandidates = [process.env.CHROME_PATH, process.env.CHROME_BIN, process.env.PUPPETEER_EXECUTABLE_PATH]
   for (const p of envCandidates) {
-    if (p && isFile(p)) return p
+    if (p && isExecutableFile(p)) return p
   }
 
   const candidates = []
@@ -112,7 +123,7 @@ export function findBrowserExecutable() {
     }
     candidates.push('/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
   }
-  for (const p of candidates) if (isFile(p)) return p
+  for (const p of candidates) if (isExecutableFile(p)) return p
 
   if (process.platform !== 'win32') {
     return executableOnPath(['google-chrome', 'chromium', 'chromium-browser', 'msedge'])
@@ -178,25 +189,61 @@ function launchBrowser(executable, userDataDir) {
     '--window-size=1600,1000',
     'about:blank',
   ]
-  const child = spawn(executable, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+  const isWin = process.platform === 'win32'
+  const child = spawn(executable, args, {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: !isWin,
+  })
   let logTail = ''
   const collect = chunk => { logTail = (logTail + chunk.toString()).slice(-6000) }
   child.stdout?.on('data', collect)
   child.stderr?.on('data', collect)
 
   let exited = false
+  let error = null
   child.once('exit', () => { exited = true })
+  child.once('error', (e) => {
+    error = e
+    exited = true
+    logTail = (logTail + `\n[spawn error] ${e?.stack || e}`).slice(-6000)
+  })
+
+  const waitForExit = ms => new Promise((resolve) => {
+    if (exited) { resolve(); return }
+    const timer = setTimeout(() => {
+      child.off('exit', onExit)
+      resolve()
+    }, ms)
+    const onExit = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    child.once('exit', onExit)
+  })
 
   return {
     child,
     logTail: () => logTail,
     isExited: () => exited,
+    failure: () => error,
     async stop() {
-      if (!exited && child.pid) {
-        if (process.platform === 'win32') {
-          spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
-        } else {
+      if (!child.pid) return
+      if (isWin) {
+        if (!exited) {
+          try {
+            spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', timeout: 10000 })
+          } catch {}
+          await waitForExit(2000)
+        }
+      } else {
+        if (!exited) {
+          try { process.kill(-child.pid, 'SIGTERM') } catch {}
+          await waitForExit(1500)
+        }
+        if (!exited) {
+          try { process.kill(-child.pid, 'SIGKILL') } catch {}
           try { child.kill('SIGKILL') } catch {}
+          await waitForExit(1000)
         }
       }
     },
@@ -207,6 +254,10 @@ async function readDebugPort(userDataDir, browser) {
   const portFile = path.join(userDataDir, 'DevToolsActivePort')
   const deadline = Date.now() + 20000
   while (Date.now() < deadline) {
+    const startupError = browser.failure?.()
+    if (startupError) {
+      throw new Error(`浏览器启动失败：${startupError.message || startupError}\n${browser.logTail()}`)
+    }
     if (browser.isExited()) throw new Error(`浏览器启动后提前退出：\n${browser.logTail()}`)
     try {
       const text = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/)
@@ -233,11 +284,15 @@ class CdpClient {
       const entry = this.pending.get(msg.id)
       if (!entry) return
       this.pending.delete(msg.id)
+      clearTimeout(entry.timer)
       if (msg.error) entry.reject(new Error(`${msg.error.code}: ${msg.error.message}`))
       else entry.resolve(msg.result ?? {})
     })
     this.ws.addEventListener('close', () => {
-      for (const { reject } of this.pending.values()) reject(new Error('CDP WebSocket 已关闭'))
+      for (const { reject, timer } of this.pending.values()) {
+        clearTimeout(timer)
+        reject(new Error('CDP WebSocket 已关闭'))
+      }
       this.pending.clear()
     })
   }
@@ -251,11 +306,22 @@ class CdpClient {
     })
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, timeoutMs) {
     const id = this.nextId++
+    const timeout = timeoutMs ?? (method === 'Page.captureScreenshot' ? 45000 : 30000)
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
-      this.ws.send(JSON.stringify({ id, method, params }))
+      const timer = setTimeout(() => {
+        if (!this.pending.delete(id)) return
+        reject(new Error('CDP 超时: ' + method))
+      }, timeout)
+      this.pending.set(id, { resolve, reject, timer })
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }))
+      } catch (e) {
+        clearTimeout(timer)
+        this.pending.delete(id)
+        reject(e)
+      }
     })
   }
 
@@ -349,6 +415,7 @@ async function captureOne({ cdpPort, baseUrl, spec, outDir }) {
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
       source: buildBootstrapSource(spec),
     })
+    await cdp.send('Page.setBypassServiceWorker', { bypass: true }).catch(() => {})
     await cdp.send('Page.navigate', { url: `${baseUrl}/` })
 
     const readyExpr = `(() => {
@@ -374,8 +441,10 @@ async function captureOne({ cdpPort, baseUrl, spec, outDir }) {
       throw new Error(`${spec.file} 等待应用数据渲染超时；现场：${JSON.stringify(diag?.result?.value || null)}`)
     }
 
-    await cdp.send('Runtime.evaluate', {
-      expression: `(async () => {
+    let settleRes
+    try {
+      settleRes = await cdp.send('Runtime.evaluate', {
+        expression: `(async () => {
         const style = document.createElement('style');
         style.textContent = ${JSON.stringify(LOCK_STYLE)};
         document.head.appendChild(style);
@@ -391,9 +460,17 @@ async function captureOne({ cdpPort, baseUrl, spec, outDir }) {
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
         return true;
       })()`,
-      awaitPromise: true,
-      returnByValue: true,
-    })
+        awaitPromise: true,
+        returnByValue: true,
+      })
+    } catch (e) {
+      throw new Error(`${spec.file} 页面样式锁定/字体等待执行失败：${e?.message || e}`)
+    }
+    if (settleRes?.exceptionDetails) {
+      const detail = settleRes.exceptionDetails
+      const desc = detail.exception?.description || detail.exception?.value || detail.text || JSON.stringify(detail)
+      throw new Error(`${spec.file} 页面样式锁定/字体等待抛出异常：${desc}`)
+    }
     await sleep(200)
 
     const checkExpr = `(() => {
@@ -432,7 +509,11 @@ async function captureOne({ cdpPort, baseUrl, spec, outDir }) {
     const tmpPath = `${outPath}.tmp-${process.pid}`
     fs.mkdirSync(outDir, { recursive: true })
     fs.writeFileSync(tmpPath, buf)
-    fs.renameSync(tmpPath, outPath)
+    try {
+      fs.renameSync(tmpPath, outPath)
+    } finally {
+      try { fs.rmSync(tmpPath, { force: true }) } catch {}
+    }
     const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16)
     console.log(`[screenshots] ${spec.file} -> ${outPath} (${buf.length} bytes, sha256:${hash})`)
     console.log(`[screenshots]   layout: ${JSON.stringify(info)}`)
@@ -458,11 +539,21 @@ export async function updateDemoScreenshots({
     err.code = 'NO_BROWSER'
     throw err
   }
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable)) {
+    throw new Error(`浏览器路径 ${executable} 是 .cmd/.bat 脚本，直接 spawn 会触发 Windows EINVAL；请将 CHROME_PATH 指向 chrome.exe 或 msedge.exe`)
+  }
 
   const server = externalUrl ? null : await startStaticServer(distDir)
   const baseUrl = externalUrl || server.url
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seedark-shots-'))
-  const browser = launchBrowser(executable, userDataDir)
+  let userDataDir
+  let browser
+  try {
+    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seedark-shots-'))
+    browser = launchBrowser(executable, userDataDir)
+  } catch (e) {
+    if (server) await server.close()
+    throw e
+  }
 
   try {
     const port = await readDebugPort(userDataDir, browser)
@@ -472,10 +563,16 @@ export async function updateDemoScreenshots({
     }
     return { results, outDir, browser: executable }
   } finally {
-    await browser.stop()
+    if (browser) await browser.stop()
     if (server) await server.close()
-    await new Promise(r => setTimeout(r, 250))
-    try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch {}
+    if (userDataDir) {
+      await sleep(process.platform === 'win32' ? 300 : 400)
+      try {
+        fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 })
+      } catch (e) {
+        console.warn(`[screenshots] 警告：临时目录清理失败，残留路径 ${userDataDir}：${e?.message || e}`)
+      }
+    }
   }
 }
 

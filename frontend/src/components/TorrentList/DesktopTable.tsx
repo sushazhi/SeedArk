@@ -714,9 +714,15 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
                       void handleDrop(torrent)
                     }}
                     onClick={(e) => {
+                      // 常驻详情右栏模式：普通单击始终选中该行并填充右栏（幂等，不触发「再点取消选中」）；
+                      // Shift/Ctrl/Cmd 仍走原多选逻辑且不填充右栏。复选框 cell 自身已 stopPropagation。
+                      if (singleClickOpensDetail && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+                        setSelection([torrent.id])
+                        setSelectAnchor(torrent.id)
+                        onOpenDetail(torrent)
+                        return
+                      }
                       handleSelect(torrent, e)
-                      // 常驻详情右栏模式：单击在保留选中逻辑的同时填充右栏（双击重复调用同 id 幂等）
-                      if (singleClickOpensDetail && !e.shiftKey && !e.ctrlKey && !e.metaKey) onOpenDetail(torrent)
                     }}
                     className={cn(
                       'tm-nav-item tm-row-focusable flex items-center px-3 h-full border-b border-gray-200/45 dark:border-white/[0.06] text-body cursor-default select-none',

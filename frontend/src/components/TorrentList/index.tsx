@@ -39,5 +39,13 @@ export function TorrentList({
       />
     )
   }
-  return <GridView torrents={torrents} onOpenDetail={onOpenDetail} isMobile={isMobile} onOpenBatchClean={onOpenBatchClean} />
+  return (
+    <GridView
+      torrents={torrents}
+      onOpenDetail={onOpenDetail}
+      isMobile={isMobile}
+      onOpenBatchClean={onOpenBatchClean}
+      singleClickOpensDetail={singleClickOpensDetail}
+    />
+  )
 }

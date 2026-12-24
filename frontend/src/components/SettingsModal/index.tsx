@@ -300,10 +300,12 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
   const [pane, setPane] = useState('connection')
   // 移动端当前处于「分组索引」还是「单节子页」：false 索引，true 子页
   const [mobileSectionOpen, setMobileSectionOpen] = useState(false)
-  // 每次打开设置弹窗，移动端都先回到分组索引，避免上次关在某节进来找不到其它节
-  useEffect(() => {
-    if (open) setMobileSectionOpen(false)
-  }, [open])
+  // 关闭那一刻同步归零子页状态：若留到下次 open 的被动 effect 里重置，
+  // 重开首帧会先挂载上次的子页（并发请求）再跳回索引
+  const closeSettings = useCallback(() => {
+    setMobileSectionOpen(false)
+    onClose()
+  }, [onClose])
   const storeSession = useAppStore((s) => s.session)
   const setSession = useAppStore((s) => s.setSession)
   const setTorrentSites = useAppStore((s) => s.setTorrentSites)
@@ -1533,21 +1535,27 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
       {serversLoaded && target && (
         <div className="space-y-1 min-w-0">
           <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5">
-            <div className="flex flex-nowrap items-center gap-1.5 shrink-0" role="tablist" aria-orientation="horizontal" aria-label={t('session.targetTitle')}>
+            <div
+              className="flex flex-nowrap items-center gap-1.5 shrink-0"
+              role={isMobile ? 'group' : 'tablist'}
+              aria-orientation={isMobile ? undefined : 'horizontal'}
+              aria-label={t('session.targetTitle')}
+            >
               {targets.map((x, i) => (
                 <button
                   key={x.key}
                   ref={(el) => { targetTabRefs.current[i] = el }}
                   id={`session-target-tab-${x.key}`}
                   type="button"
-                  role="tab"
-                  aria-selected={x.key === target.key}
-                  aria-controls={isMobile && !mobileSectionOpen ? undefined : 'settings-pane'}
-                  tabIndex={x.key === target.key ? 0 : -1}
+                  role={isMobile ? undefined : 'tab'}
+                  aria-selected={isMobile ? undefined : x.key === target.key}
+                  aria-pressed={isMobile ? x.key === target.key : undefined}
+                  aria-controls={isMobile ? undefined : 'settings-pane'}
+                  tabIndex={isMobile ? undefined : x.key === target.key ? 0 : -1}
                   title={x.index != null ? t('session.targetDoubleClickHint') : undefined}
                   onClick={() => setTargetKey(x.key)}
                   onDoubleClick={() => void switchTargetServer(x)}
-                  onKeyDown={(e) => {
+                  onKeyDown={isMobile ? undefined : (e) => {
                     const next = rovingTargetIndex(e.key, i, targets.length, 'horizontal')
                     if (next == null) return
                     e.preventDefault()
@@ -1631,7 +1639,6 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
       <div
         className="flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain px-3 py-3"
         id="settings-pane"
-        role="tabpanel"
         aria-label={current?.label}
         tabIndex={-1}
       >
@@ -1647,16 +1654,16 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
   return (
     <>
       {isMobile ? (
-        <Sheet open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+        <Sheet open={open} onOpenChange={(o) => { if (!o) closeSettings() }}>
           <SheetContent
-            onDismiss={onClose}
+            onDismiss={closeSettings}
             className="flex h-[94dvh] max-w-none flex-col gap-0 overflow-hidden px-0 pt-0"
           >
             {mobileSectionOpen ? mobileSubpage : mobileIndex}
           </SheetContent>
         </Sheet>
       ) : (
-        <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+        <Dialog open={open} onOpenChange={(o) => { if (!o) closeSettings() }}>
           <DialogContent className="h-[78dvh] w-[min(94vw,960px)] max-w-none flex flex-col p-0 gap-0">
             <DialogHeader className="px-4 pt-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
               <DialogTitle className="pr-10">{t('session.title')}</DialogTitle>
@@ -1674,7 +1681,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
                 className="flex-1 min-w-0 pr-1 space-y-3"
                 id="settings-pane"
                 role="tabpanel"
-                labelledBy={`settings-tab-${current?.id ?? ''}`}
+                labelledBy={`settings-tab-${current?.id ?? ''}${target ? ` session-target-tab-${target.key}` : ''}`}
                 tabIndex={-1}
               >
                 {schemaDriven && (

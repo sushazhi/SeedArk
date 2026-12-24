@@ -250,7 +250,7 @@ export function ListHeader({ count, isMobile }: { count: number; isMobile?: bool
                   <span className="flex-1 text-left truncate">{t(item.label)}</span>
                   <span
                     className={cn(
-                      'min-w-5 h-5 px-1.5 rounded-full text-caption2 tm-mono flex items-center justify-center',
+                      'min-w-5 min-h-5 h-auto py-0.5 px-1.5 rounded-full text-caption2 leading-none tm-mono flex items-center justify-center',
                       isActive
                         ? 'bg-primary/15 text-primary'
                         : 'bg-white/70 dark:bg-white/10 text-gray-500 dark:text-gray-400',

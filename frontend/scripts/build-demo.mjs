@@ -43,8 +43,16 @@ async function main() {
 
   console.log(`[build:demo] 使用浏览器自动更新截图：${executable}`)
   try {
+    let distDir = path.join(FRONTEND_DIR, 'dist')
+    for (let i = 0; i < viteArgs.length; i++) {
+      const arg = viteArgs[i]
+      if (arg === '--outDir' && viteArgs[i + 1]) distDir = path.resolve(FRONTEND_DIR, viteArgs[i + 1])
+      else if (arg.startsWith('--outDir=') && arg.slice('--outDir='.length)) {
+        distDir = path.resolve(FRONTEND_DIR, arg.slice('--outDir='.length))
+      }
+    }
     await updateDemoScreenshots({
-      distDir: path.join(FRONTEND_DIR, 'dist'),
+      distDir,
       outDir: DEFAULT_SCREENSHOT_DIR,
       chromePath: executable,
     })

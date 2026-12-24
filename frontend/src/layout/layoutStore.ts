@@ -29,6 +29,7 @@ const UNMEASURED: LayoutDecision = resolveLayout('xs', {
   sidebarForm: 'drawer',
   sidebarSlot: 0,
   paneSlot: 0,
+  canOpenPane: false,
   free: 0,
 })
 
@@ -39,6 +40,7 @@ function same(a: LayoutDecision, b: LayoutDecision): boolean {
     a.sidebarForm === b.sidebarForm &&
     a.sidebarSlot === b.sidebarSlot &&
     a.paneSlot === b.paneSlot &&
+    a.canOpenPane === b.canOpenPane &&
     a.free === b.free &&
     a.detailVariant === b.detailVariant &&
     a.allowTable === b.allowTable &&

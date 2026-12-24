@@ -151,15 +151,19 @@ export default function App() {
   })
   const isCompactLayout = layout.sidebarForm === 'drawer'
 
+  // 只在 full 侧栏档强制收起抽屉：rail 与 drawer 之间切换保留用户的抽屉开关意图，但不会泄漏到 full 再弹回。
   useEffect(() => {
-    if (!isCompactLayout) setDrawerOpen(false)
-  }, [isCompactLayout])
+    if (layout.sidebarForm === 'full') setDrawerOpen(false)
+  }, [layout.sidebarForm])
+
+  // 窄轨放不下表格（allowTable=false）时列表强制为卡片，交互也应按窄触屏卡（点按开详情、菜单/勾选常显）。
+  const cardOnlyLayout = isCompactLayout || !layout.allowTable
 
   // data-touch-ui 表达触屏交互增强；data-mobile 只表达抽屉档移动布局。
   useLayoutEffect(() => {
-    document.documentElement.dataset.touchUi = isCompactLayout || isCoarse ? 'true' : 'false'
+    document.documentElement.dataset.touchUi = cardOnlyLayout || isCoarse ? 'true' : 'false'
     document.documentElement.dataset.mobile = isCompactLayout ? 'true' : 'false'
-  }, [isCompactLayout, isCoarse])
+  }, [cardOnlyLayout, isCoarse, isCompactLayout])
 
   // fnOS App 等内嵌 WebView 虚报 inset-top 时归零，顶栏不被推离屏幕顶
   useSafeAreaGuard()
@@ -430,6 +434,15 @@ export default function App() {
     : '0px'
   const detailVariant = paneOpen ? 'pane' : layout.detailVariant === 'sheet' ? 'sheet' : 'dialog'
 
+  // 已打开的常驻右栏因窗口缩小失去挂载条件时直接收起，而不是原地变成模态 Dialog/Sheet 突然盖住列表。
+  const prevDetailVariantRef = useRef(detailVariant)
+  useLayoutEffect(() => {
+    if (prevDetailVariantRef.current === 'pane' && detailVariant !== 'pane' && detailTorrent !== null) {
+      setDetailTorrent(null)
+    }
+    prevDetailVariantRef.current = detailVariant
+  }, [detailVariant, detailTorrent])
+
   return (
     <>
       <div ref={shellRef} className="tm-shell h-full w-full text-gray-800 dark:text-gray-100" style={{ height: '100dvh' }}>
@@ -461,10 +474,10 @@ export default function App() {
         ) : (
           <TorrentList
             torrents={filtered}
-            isMobile={isCompactLayout}
+            isMobile={cardOnlyLayout}
             allowTable={layout.allowTable}
             rowHeightPx={layout.rowHeight}
-            singleClickOpensDetail={paneOpen}
+            singleClickOpensDetail={layout.canOpenPane}
             onOpenDetail={setDetailTorrent}
             onOpenBatchClean={() => setCleanOpen(true)}
           />
@@ -560,7 +573,7 @@ export default function App() {
         <LazyBatchCleanDialog open={cleanOpen} onClose={() => setCleanOpen(false)} />
       </DeferredDialog>
       <div
-        className={paneOpen ? 'fixed z-20 flex flex-col' : 'contents'}
+        className={paneOpen ? 'absolute z-20 flex flex-col' : 'contents'}
         style={paneOpen ? {
           top: 'var(--pad-top)',
           bottom: 'var(--pad-bottom)',

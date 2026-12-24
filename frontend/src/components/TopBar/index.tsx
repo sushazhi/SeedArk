@@ -137,14 +137,11 @@ function LimitInput({ value, disabled, onCommit, ariaLabel }: {
   )
 }
 
-// 限速快捷弹层：全局限速 + 备用限速（与「设置 → 带宽」读写同一组会话字段）
-function SpeedLimitPopover() {
+// 限速字段写回：SpeedLimitPopover 与顶栏 ⋯ 溢出菜单共用同一 API/toast/store 逻辑
+function useSessionPatch() {
   const { t } = useTranslation()
-  const session = useAppStore((s) => s.session)
   const setSession = useAppStore((s) => s.setSession)
-  const [open, setOpen] = useState(false)
-
-  const patch = async (p: Record<string, unknown>) => {
+  return async (p: Record<string, unknown>) => {
     try {
       await sessionApi.update(p)
       const cur = useAppStore.getState().session
@@ -154,6 +151,14 @@ function SpeedLimitPopover() {
       // 拦截器已提示
     }
   }
+}
+
+// 限速快捷弹层：全局限速 + 备用限速（与「设置 → 带宽」读写同一组会话字段）
+function SpeedLimitPopover() {
+  const { t } = useTranslation()
+  const session = useAppStore((s) => s.session)
+  const [open, setOpen] = useState(false)
+  const patch = useSessionPatch()
 
   const anyOn = !!session && (session.speedLimitDownOn || session.speedLimitUpOn || session.altSpeedEnabled)
   const title = t('topbar.speedLimit')
@@ -274,6 +279,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
   const clearSelection = useAppStore((s) => s.clearSelection)
   const setSelection = useAppStore((s) => s.setSelection)
   const session = useAppStore((s) => s.session)
+  const patchSession = useSessionPatch()
   const theme = useAppStore((s) => s.theme)
   const themePreset = useAppStore((s) => s.themePreset)
   const setTheme = useAppStore((s) => s.setTheme)
@@ -482,10 +488,6 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
               <ToolBtn icon={ShieldCheck} large={isMobile} title={t('action.verify')} disabled={busy} onClick={() => runLoop((id) => torrentApi.verify(id), 'toast.verifyStarted')} />
               <ToolBtn icon={Repeat} large={isMobile} title={t('action.reannounce')} disabled={busy} onClick={() => runLoop((id) => torrentApi.reannounce(id), 'toast.reannounced')} />
 
-              <span className="h-5 px-2 ml-1 rounded-full bg-primary/10 text-primary text-caption1 font-semibold flex items-center whitespace-nowrap">
-                {selectedIds.length}
-              </span>
-
               <span className="w-px h-5 bg-gray-200 dark:bg-white/10 mx-1.5 shrink-0" />
 
               <ToolBtn icon={RotateCcw} large={isMobile} title={t('filter.clear')} disabled={!hasActiveFilters} onClick={clearAll} />
@@ -502,9 +504,9 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
 
           {!isMobile && <span className="w-px h-5 bg-gray-200 dark:bg-white/10 mx-0.5 shrink-0" aria-hidden />}
 
-          {/* 限速：全局限速 + 备用限速快捷控制（桌面 xl 起常驻，窄桌面收让位给搜索） */}
+          {/* 限速：全局限速 + 备用限速快捷控制（所有非抽屉档常驻，极窄宽度另有 ⋯ 菜单兜底） */}
           {!isMobile && (
-            <div className="hidden xl:flex">
+            <div className="shrink-0">
               <SpeedLimitPopover />
             </div>
           )}
@@ -516,7 +518,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           {/* 移动批量态：钉住选中计数与取消选择，工具条自身横向滚动，不撑宽整页 */}
           {isMobile && hasSelection && (
             <div className="flex items-center shrink-0">
-              <span className="h-6 px-2 rounded-full bg-primary/10 text-primary text-caption1 font-semibold tm-mono flex items-center">
+              <span className="min-h-6 h-auto py-0.5 px-2 rounded-full bg-primary/10 text-primary text-caption1 leading-none font-semibold tm-mono flex items-center">
                 {selectedIds.length}
               </span>
               <button
@@ -548,6 +550,25 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent className="glass-panel-strong w-56" align="end">
+                {session && (
+                  <>
+                    <DropdownMenuItem
+                      className="text-footnote gap-2 justify-between"
+                      onSelect={(e) => e.preventDefault()}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Gauge className="w-4 h-4 text-primary" />
+                        {t('session.altSpeed')}
+                      </span>
+                      <Switch
+                        aria-label={t('topbar.altSpeedOn')}
+                        checked={!!session.altSpeedEnabled}
+                        onCheckedChange={(v) => void patchSession({ altSpeedEnabled: v })}
+                      />
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator className="my-0.5" />
+                  </>
+                )}
                 <DropdownMenuItem className="text-footnote gap-2" onSelect={onOpenCreate}>
                   <FilePlus2 className="w-4 h-4 text-primary" />
                   {t('createTorrent.title')}
@@ -609,24 +630,26 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
             </Button>
           )}
 
-          {/* 通知与日志：铃铛入口带未读角标，桌面与移动端都常驻顶栏 */}
-          <button
-            type="button"
-            onClick={onOpenNotify}
-            title={t('notify.bellTitle')}
-            aria-label={notifyUnread > 0 ? `${t('notify.bellTitle')} (${notifyUnread})` : t('notify.bellTitle')}
-            className={cn(
-              'tm-press relative flex shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-gray-400',
-              isMobile ? 'h-11 w-11' : 'h-11 w-11 sm:h-9 sm:w-9',
-            )}
-          >
-            <Bell className="h-5 w-5" strokeWidth={1.75} />
-            {notifyUnread > 0 && (
-              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-caption2 font-semibold leading-none text-white shadow-sm sm:right-0 sm:top-0">
-                {notifyUnread > 99 ? '99+' : notifyUnread}
-              </span>
-            )}
-          </button>
+          {/* 通知与日志：铃铛入口带未读角标；移动批量态隐藏为滚动工具条让出 44px */}
+          {!(isMobile && hasSelection) && (
+            <button
+              type="button"
+              onClick={onOpenNotify}
+              title={t('notify.bellTitle')}
+              aria-label={notifyUnread > 0 ? `${t('notify.bellTitle')} (${notifyUnread})` : t('notify.bellTitle')}
+              className={cn(
+                'tm-press relative flex shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-gray-400',
+                isMobile ? 'h-11 w-11' : 'h-11 w-11 sm:h-9 sm:w-9',
+              )}
+            >
+              <Bell className="h-5 w-5" strokeWidth={1.75} />
+              {notifyUnread > 0 && (
+                <span className="absolute right-1 top-1 flex min-h-4 h-auto min-w-4 px-1 items-center justify-center rounded-full bg-red-500 text-caption2 font-semibold leading-none text-white shadow-sm sm:right-0 sm:top-0">
+                  {notifyUnread > 99 ? '99+' : notifyUnread}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* 头像菜单：统计 / 主题 / 语言 / 设置 */}
           <Popover open={avatarOpen} onOpenChange={setAvatarOpen}>

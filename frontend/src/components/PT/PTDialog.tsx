@@ -49,6 +49,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useLayoutStore } from '@/layout/layoutStore'
 import { SpaceTab } from './SpaceTab'
 import { SiteDataTab } from './SiteDataTab'
 import { confirm } from '@/lib/confirm'
@@ -1875,6 +1876,7 @@ function SitesTab() {
 
 export function PTDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
+  const isDrawerLayout = useLayoutStore((s) => s.decision.sidebarForm === 'drawer')
 
   // 页签是非受控的：ModalShell 关闭即卸载（没开 forceMount），页签子树天然每次
   // 打开都重挂，固定落在概览。不在外层存 state，就不会出现「先渲染上一次的页签、
@@ -1894,18 +1896,27 @@ export function PTDialog({ open, onClose }: { open: boolean; onClose: () => void
       }
       subtitle={t('pt.subtitle')}
     >
-      <Tabs defaultValue="overview" className="flex min-h-0 flex-1 flex-col px-3 pt-1 pb-1 sm:px-4 sm:pt-2 sm:pb-3">
+      <Tabs
+        defaultValue="overview"
+        className={cn(
+          'flex min-h-0 flex-1 flex-col pt-1 pb-1',
+          isDrawerLayout ? 'px-3' : 'px-4 sm:px-6 sm:pt-2 sm:pb-3',
+        )}
+      >
         {/* shrink-0 必须留着：页签条是这一列 flex 里的第一项，默认 flex-shrink:1，
             而下面那格内容（min-h-0 flex-1，可滚）的基准高度是它的全部内容，
             列里一旦放不下，被压缩的就是页签条自己——网格行会被压扁、触控高度跌破 44px，
             激活项的圆角与 focus ring 也会被裁。让它不参与压缩，高度缺口交给下面那格吸收。 */}
-        <TabsList className="glass-subcard grid h-auto w-full shrink-0 grid-cols-3 gap-1 rounded-tile p-1 sm:flex sm:flex-wrap sm:justify-start">
+        <TabsList
+          className={isDrawerLayout
+            ? 'glass-subcard grid h-auto w-full shrink-0 grid-cols-3 gap-1 rounded-tile p-1'
+            : 'glass-subcard flex h-auto w-full shrink-0 flex-wrap items-center justify-start gap-1 rounded-tile p-1'}
+        >
           {TABS.map(({ id, icon: Icon }) => (
-            // 9 个页签在窄屏固定成 3×3 网格：既不横向裁掉末尾页签，也不因宽度不同
-            // 挤出第四行；每个页签保持 44px 触控高度。图标只在桌面显示，窄屏把宽度
-            // 让给中英文标签，避免英文长标签在 3 列里溢出。
+            // 抽屉档固定 3×3 网格：既不横向裁掉末尾页签，也不因宽度不同挤出第四行；
+            // 每个页签保持 44px 触控高度。图标只在非抽屉档显示，抽屉档把宽度让给标签。
             <TabsTrigger key={id} value={id} className="min-h-11 min-w-0 shrink-0 gap-1.5 px-1.5 text-caption1 data-[state=active]:bg-background">
-              <Icon className="hidden h-3.5 w-3.5 sm:block" />
+              <Icon className={isDrawerLayout ? 'hidden h-3.5 w-3.5' : 'h-3.5 w-3.5'} />
               {t(`pt.tab.${id}`)}
             </TabsTrigger>
           ))}

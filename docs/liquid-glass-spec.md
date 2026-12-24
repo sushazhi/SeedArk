@@ -48,13 +48,16 @@ iOS 27 beta 的方向保留「玻璃更透、用户可控」的无障碍降级�
 - 数字一律 `.tm-mono`（等宽数字）。
 - **字号与几何解耦**：`html` 根字号保持 16px，禁止给 `html.style.fontSize` 赋值；「字体大小」设置只写
   `--font-scale`（默认 14px 对应 1），各 `--text-*` 以 px 基准乘 `--font-scale`，行高同步乘。按钮高宽、
-  44px 触控目标与 32px 最小命中区不会被字体设置意外缩放。
+  44px 触控目标与 32px 最小命中区不会被字体设置意外缩放。`caption2` 使用 `max(11px, calc(...))` 下限，
+  即使用户把字体调到 12px 也不会跌破 11px 可读下限。
 
 ## 4. 颜色与语义
 
 - 主色 `#007aff`、破坏性 `#ff3b30`（暗色 `#ff453a`）、成功 `#34c759`、
   警告 `#ff9500`；中性灰用令牌 `--color-gray-50..950`。
 - 状态色写 `tagColor()/statusDotColor()` 之类既有工具，不要临时拼 `${hex}1c` 透明度。
+- `outline` 按钮统一走 `tm-btn-outline` 语义令牌（`border-input bg-background/75 hover:bg-accent hover:text-accent-foreground`），
+  暗色 hover 文字用提亮的 `accent-foreground`；禁止硬编码 `border-white/*` 或 `hover:text-primary`（白玻璃白上白、暗色 hover 对比度不足）。Reduce / 增强对比下有专门边框规则。
 - 阴影只用令牌：`--glass-shadow-light/float/dark/float-dark` + `--glass-ring-*`。
 - 选中态 = 品牌色渗入玻璃 + 内高光翻转（`.glass-card[data-selected]`），不是描边框。
 
@@ -64,6 +67,8 @@ iOS 27 beta 的方向保留「玻璃更透、用户可控」的无障碍降级�
 - 触屏无 hover：`(hover:none),(pointer:coarse)` 下选择框/菜单按钮必须常显
   （`.tm-reveal-hover` / `.tm-touch-menu` 已处理，新控件照抄该模式）。
 - 交互元素需有 `:focus-visible` 可见环；菜单项至少要有背景高亮。
+- **40px/32px `min-height` 兜底只针对文本/菜单按钮**：精确排除方形宽度类 `[class~='w-6']`…`w-9`（注意用 `class~=` 整词匹配，不能用 `[class*='w-']` 误伤 `w-full`）、小徽标 `h-5/h-6`、`switch` 与 `.tm-chip`。方形关闭钮视觉固定 36×36 正圆并配 `tm-hug` 外扩热区。
+- 横屏矮视口 `max-height: 500px` 的 32px 回退必须与 40px 规则保持**完全相同的选择器前缀与排除项**（后写胜出），避免同层内特异性倒挂导致横屏回退失效。
 
 ## 6. 动效
 
@@ -109,7 +114,8 @@ iOS 27 beta 的方向保留「玻璃更透、用户可控」的无障碍降级�
 
 多标签中心、规则管理器与中长表单统一使用 `components/ui/modal-shell.tsx`：
 
-- **断点同源**：外壳直接订阅全局 `layoutStore` 的 `sidebarForm === 'drawer'`，与 App 抽屉档一致；从顶栏打开或从移动设置子页内嵌打开都走同一形态。
+- **断点同源**：外壳直接订阅全局 `layoutStore` 的 `sidebarForm === 'drawer'`，与 App 抽屉档一致；从顶栏打开或从移动设置子页内嵌打开都走同一形态。内部页签/子布局也必须按该档位（或实测容器宽度）切换，禁止再用视口 `sm:`/`md:` 造成 640–744px 网格变折行、440px 右栏套桌面表头。
+- **同一棵 Radix 树**：`ModalShell` 直接使用 `DialogPrimitive.Root/Content/Title`（`data-modal-mode='sheet'|'dialog'`），只切类名、样式与把手显隐，Header/Body/Footer 槽位固定，跨断点切换时 Content 与内部 `Tabs`、草稿、滚动状态不卸载重挂。
 - **抽屉档 → 底部 Sheet**：自带下滑关闭、把手与右上关闭钮；`mobileHeight` 固定 `'92dvh'` 用于保种台、通知、规则管理；`'auto'`（`maxHeight: 92dvh`）用于建种与批量移动/限速/清理/换 Tracker 等中短表单，按内容收缩不留大段空白。
 - **非抽屉档 → 桌面 Dialog**：通过 `desktopClassName` 传入不带断点前缀的 `max-w-[...]`、`h-[...]`，经 `cn` 覆盖基础宽度。
 - **滚动与页签**：普通表单用默认 `bodyScroll={true}`（单一滚动区），底部操作放进 `footer` 固定不随表单滚走；带 `Tabs` 的自分栏面板传 `bodyScroll={false}`，保持 `<Tabs className="flex min-h-0 flex-1 flex-col">` 内部自滚。
@@ -218,3 +224,11 @@ iOS 27 beta 的方向保留「玻璃更透、用户可控」的无障碍降级�
 - 排序键对齐单元格展示：Tracker 按 `siteLabel` 别名；ETA ≤0（显示 `∞`）、无完成时间、未限速在升序时排末尾（Infinity，比较用 `<`/`>` 避免 NaN）。
 - 「队列位置」仅在升序时允许行拖拽调序。列头换位需横向位移 >8px 且横向大于纵向，表头光标改为 `pointer`，避免点按排序时手抖误拖列。
 - 排序菜单统一使用 `ArrowUpNarrowWide` / `ArrowDownWideNarrow` 明确方向，并在 `title`/`aria-label` 中附带升序/降序文案。
+
+### 13.3 第三轮审计修复（`7c31052` 回归收口）
+
+- 列完整渲染与预算砍列矛盾已收口为勾选即渲染 + 横向滚动；非抽屉档全局限速弹层恢复常驻，`⋯` 菜单另加备用限速开关兜底（768–1279px 不再丢失手动 `altSpeedEnabled`）。
+- 详情右栏增加与 `detailOpen` 解耦的 `canOpenPane`（粗指针不使用右栏），表格与网格单击均可填充右栏并保持选中；窗口缩小使右栏不再满足条件时直接收起详情，不原地弹出模态框；详情文件树统一 `max-h-[min(24rem,50dvh)]` 内滚保证保存工具常驻，InfoGrid/文件表头按实测容器宽度 ≥560px 切换。
+- 移动设置关闭子页时同步清零 `mobileSectionOpen`（重开零旧子页闪帧）；移动服务器切换条改 `role="group"` + `aria-pressed`；顶栏连接状态点升级为按需拉取的统计 Popover（找回会话与累计流量）。
+- `ModalShell` 同棵 Radix 树防重挂；`TabsList` 改 `min-h-9 h-auto` 且默认不强制 `overflow-x-auto`；触屏 40px/32px 选择器精确排除方形宽类；`outline` 对比度与 Reduce 描边修复；`caption2` 加 11px 下限；twMerge 注册 `glass-material` 互斥组；遮罩保留 `saturate(.8)`。
+- 截图脚本支持透传 `--outDir`（`vite.config` 的 `swVersion` 同步按实际 `build.outDir` 写入）；补 CDP 命令超时、spawn error 兜底、Service Worker bypass、进程树等待退出与临时文件清理。

@@ -117,8 +117,8 @@
     Consolas, Menlo, Monaco, 'DejaVu Sans Mono', monospace;
 
   /* Apple HIG 语义化字号刻度（px 基准乘 --font-scale，与 html 根字号解耦） */
-  --text-caption2: calc(11px * var(--font-scale)); /* 11px：玻璃上 10px 次要文字对比度不足，整体上抬一档 */
-  --text-caption2--line-height: calc(14px * var(--font-scale));
+  --text-caption2: max(11px, calc(11px * var(--font-scale))); /* 11px 下限：字体缩小设置下不低于可读阈值 */
+  --text-caption2--line-height: max(14px, calc(14px * var(--font-scale)));
   --text-caption1: calc(12px * var(--font-scale)); /* 12px */
   --text-caption1--line-height: calc(16px * var(--font-scale));
   --text-footnote: calc(13px * var(--font-scale)); /* 13px */
@@ -1016,33 +1016,46 @@ html[data-a11y-glass='reduce'].dark .glass-section {
   box-shadow: var(--glass-shadow-float-dark), var(--glass-ring-dark);
 }
 
-/* 主列表列头：安静半实底，不再叠加第二层毛玻璃模糊 */
-.tm-table-header {
-  background: color-mix(in srgb, var(--color-card) 80%, var(--color-background));
-  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
-  border-radius: var(--radius-md);
-  backdrop-filter: none !important;
-}
-.dark .tm-table-header {
-  background: color-mix(in srgb, var(--color-card) 85%, var(--color-background));
-  border-bottom-color: rgba(255, 255, 255, 0.09);
-}
-html[data-a11y-glass='reduce'] .tm-table-header {
-  background: var(--color-gray-100);
-  border-bottom-color: var(--color-gray-300);
-  backdrop-filter: none !important;
-}
-html[data-a11y-glass='reduce'].dark .tm-table-header {
-  background: #26262b;
-  border-bottom-color: #48484a;
-}
+@layer components {
+  /* outline 按钮基础色放进 components 层：保留半透明感，同时让调用方工具类可覆盖 */
+  .tm-btn-outline {
+    border-color: var(--color-input);
+    background-color: color-mix(in srgb, var(--color-background) 75%, transparent);
+    color: var(--color-foreground);
+  }
+  .tm-btn-outline:hover {
+    background-color: var(--color-accent);
+    color: var(--color-accent-foreground);
+  }
 
-/* 模态遮罩：统一 10px 模糊，降低透明度时完全关闭 */
-.tm-modal-overlay {
-  backdrop-filter: blur(10px);
-}
-html[data-a11y-glass='reduce'] .tm-modal-overlay {
-  backdrop-filter: none !important;
+  /* 主列表列头：安静半实底，不再叠加第二层毛玻璃模糊（放 components 层方便工具类覆盖） */
+  .tm-table-header {
+    background: color-mix(in srgb, var(--color-card) 80%, var(--color-background));
+    border-bottom: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
+    border-radius: var(--radius-md);
+    backdrop-filter: none !important;
+  }
+  .dark .tm-table-header {
+    background: color-mix(in srgb, var(--color-card) 85%, var(--color-background));
+    border-bottom-color: rgba(255, 255, 255, 0.09);
+  }
+  html[data-a11y-glass='reduce'] .tm-table-header {
+    background: var(--color-gray-100);
+    border-bottom-color: var(--color-gray-300);
+    backdrop-filter: none !important;
+  }
+  html[data-a11y-glass='reduce'].dark .tm-table-header {
+    background: #26262b;
+    border-bottom-color: #48484a;
+  }
+
+  /* 模态遮罩：统一 10px 模糊 + saturate(0.8)；components 层让 backdrop-* 工具类正常合成覆盖 */
+  .tm-modal-overlay {
+    backdrop-filter: blur(10px) saturate(0.8);
+  }
+  html[data-a11y-glass='reduce'] .tm-modal-overlay {
+    backdrop-filter: none !important;
+  }
 }
 
 .dark .glass-card {
@@ -1308,7 +1321,7 @@ html[data-touch-ui='true'] .tm-touch-menu {
     inset: -6px;
   }
   /* 菜单/弹窗按钮最小 40px 兜底放进 components 层：显式写了 min-h-11（44px）的主操作
-     仍由 utilities 层胜出，不能被兜底规则压回 40px；开关与标签胶囊除外 */
+     仍由 utilities 层胜出，不能被兜底规则压回 40px；开关、标签胶囊与自带宽高的图标/色板钮除外 */
   @layer components {
     [role='menuitem'],
     [role='menuitemradio'],
@@ -1316,8 +1329,8 @@ html[data-touch-ui='true'] .tm-touch-menu {
     .tm-ctx button {
       min-height: 40px;
     }
-    .tm-dialog button:not([role='switch']):not(.tm-chip),
-    .tm-sheet button:not([role='switch']):not(.tm-chip) {
+    .tm-dialog button:not([role='switch']):not(.tm-chip):not([class~='w-6']):not([class~='w-7']):not([class~='w-8']):not([class~='w-9']):not([class~='h-5']):not([class~='h-6']),
+    .tm-sheet button:not([role='switch']):not(.tm-chip):not([class~='w-6']):not([class~='w-7']):not([class~='w-8']):not([class~='w-9']):not([class~='h-5']):not([class~='h-6']) {
       min-height: 40px;
     }
   }
@@ -1334,8 +1347,8 @@ html[data-touch-ui='true'] select {
   html[data-touch-ui='true'] [role='menuitemradio'],
   html[data-touch-ui='true'] [role='menuitemcheckbox'],
   html[data-touch-ui='true'] .tm-ctx button:not(.tm-chip):not([role='switch']),
-  html[data-touch-ui='true'] .tm-dialog button:not(.tm-chip):not([role='switch']),
-  html[data-touch-ui='true'] .tm-sheet button:not(.tm-chip):not([role='switch']) {
+  html[data-touch-ui='true'] .tm-dialog button:not([role='switch']):not(.tm-chip):not([class~='w-6']):not([class~='w-7']):not([class~='w-8']):not([class~='w-9']):not([class~='h-5']):not([class~='h-6']),
+  html[data-touch-ui='true'] .tm-sheet button:not([role='switch']):not(.tm-chip):not([class~='w-6']):not([class~='w-7']):not([class~='w-8']):not([class~='w-9']):not([class~='h-5']):not([class~='h-6']) {
     min-height: 40px;
   }
 }
@@ -1350,10 +1363,26 @@ html[data-touch-ui='true'] select {
     [role='menuitemcheckbox'],
     html[data-touch-ui='true'] [role='menuitem'],
     html[data-touch-ui='true'] [role='menuitemradio'],
-    html[data-touch-ui='true'] [role='menuitemcheckbox'],
+    html[data-touch-ui='true'] [role='menuitemcheckbox'] {
+      min-height: 32px;
+    }
+  }
+}
+/* 触屏粗指针矮视口下的弹窗/菜单行 32px 回退：data-touch-ui 版本与上面 40px 完全同前缀、同排除项，靠后写胜出 */
+@media (max-height: 500px) and (hover: none), (max-height: 500px) and (pointer: coarse) {
+  @layer components {
     .tm-ctx button:not(.tm-chip):not([role='switch']),
-    .tm-dialog button:not([role='switch']):not(.tm-chip),
-    .tm-sheet button:not([role='switch']):not(.tm-chip) {
+    .tm-dialog button:not([role='switch']):not(.tm-chip):not([class~='w-6']):not([class~='w-7']):not([class~='w-8']):not([class~='w-9']):not([class~='h-5']):not([class~='h-6']),
+    .tm-sheet button:not([role='switch']):not(.tm-chip):not([class~='w-6']):not([class~='w-7']):not([class~='w-8']):not([class~='w-9']):not([class~='h-5']):not([class~='h-6']) {
+      min-height: 32px;
+    }
+  }
+}
+@media (max-height: 500px) {
+  @layer components {
+    html[data-touch-ui='true'] .tm-ctx button:not(.tm-chip):not([role='switch']),
+    html[data-touch-ui='true'] .tm-dialog button:not([role='switch']):not(.tm-chip):not([class~='w-6']):not([class~='w-7']):not([class~='w-8']):not([class~='w-9']):not([class~='h-5']):not([class~='h-6']),
+    html[data-touch-ui='true'] .tm-sheet button:not([role='switch']):not(.tm-chip):not([class~='w-6']):not([class~='w-7']):not([class~='w-8']):not([class~='w-9']):not([class~='h-5']):not([class~='h-6']) {
       min-height: 32px;
     }
   }
@@ -1423,6 +1452,15 @@ html[data-a11y-glass='reduce'].dark .glass-subcard {
   background: #3a3a3c;
   border-color: #48484a;
 }
+/* 降低透明度：弹窗退化为纯白/深色实底后，outline 按钮恢复明确的中性描边（不用白边） */
+html[data-a11y-glass='reduce'] .tm-btn-outline {
+  background-color: var(--color-background);
+  border-color: var(--color-gray-400);
+}
+html[data-a11y-glass='reduce'].dark .tm-btn-outline {
+  background-color: #2c2c2e;
+  border-color: var(--color-gray-500);
+}
 /* 减弱玻璃时选中态也不能丢：上面的规则会把卡片重置为纯色底，
    这里在实心兜底色上再叠一层品牌色，保证任何玻璃档位下选中都可辨识 */
 html[data-a11y-glass='reduce'] .glass-card[data-selected='true'] {
@@ -1447,6 +1485,12 @@ html[data-a11y-contrast='more'].dark .text-gray-300,
 html[data-a11y-contrast='more'].dark .text-gray-400,
 html[data-a11y-contrast='more'].dark .text-gray-500 {
   color: var(--color-gray-200) !important;
+}
+html[data-a11y-contrast='more'] .tm-btn-outline {
+  border-color: var(--color-gray-600);
+}
+html[data-a11y-contrast='more'].dark .tm-btn-outline {
+  border-color: var(--color-gray-300);
 }
 /* 占位符走浏览器默认灰，不跟上面的类名规则，单独提一档 */
 html[data-a11y-contrast='more'] input::placeholder,

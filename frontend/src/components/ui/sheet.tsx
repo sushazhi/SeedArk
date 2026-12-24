@@ -129,7 +129,8 @@ const SheetContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Co
               type="button"
               aria-label={t('common.close')}
               title={t('common.close')}
-              className="tm-hug absolute right-2 top-2 z-20 grid h-8 w-8 place-items-center rounded-full text-gray-500 hover:bg-black/5 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
+              style={{ position: 'absolute' }}
+              className="tm-hug absolute right-2 top-2 z-20 grid h-9 w-9 place-items-center rounded-full text-gray-500 hover:bg-black/5 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
             >
               <X className="h-4 w-4" />
             </DialogPrimitive.Close>
