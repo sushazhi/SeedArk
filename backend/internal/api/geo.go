@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,13 +17,24 @@ import (
 	"github.com/oschwald/geoip2-golang"
 )
 
-// GeoLite2-City 自动下载镜像（GitHub Release，每日构建；仅本地缺失 mmdb 时使用，
-// 数据约 60MB，下载到数据目录后重启不再重复下载）
-const geoMirrorURL = "https://github.com/P3TERX/GeoLite.mmdb/releases/latest/download/GeoLite2-City.mmdb"
+// GeoLite2-City 自动下载源（GitHub Release，每日构建；仅本地缺失 mmdb 时使用，
+// 数据约 50MB，下载到数据目录后重启不再重复下载）。
+// 直连 GitHub 在部分网络环境会连接超时，失败后按顺序回退到加速镜像；镜像只做反代，
+// 下载内容是否有效最终仍由 geoip2.Open 校验。
+const geoGithubURL = "https://github.com/P3TERX/GeoLite.mmdb/releases/latest/download/GeoLite2-City.mmdb"
 
-// 下载约束：镜像异常（连接挂死 / 无限流）时不能把协程与磁盘拖死。
+var geoDownloadURLs = []string{
+	geoGithubURL,
+	"https://ghproxy.net/" + geoGithubURL,
+	"https://gh-proxy.com/" + geoGithubURL,
+}
+
+// 下载约束：单个源异常（连接挂死 / 无限流）时不能把协程与磁盘拖死，也不能让
+// 「直连超时」阻塞镜像回退，因此按「单源总时长 + 建连/握手/响应头短超时」分层限制。
 // 内容是否真的是 mmdb 由 geoip2.Open 校验，失败即删除重下，故此处只需限制时长与体积。
 const (
+	geoDialTimeout     = 10 * time.Second
+	geoHeaderTimeout   = 20 * time.Second
 	geoDownloadTimeout = 10 * time.Minute
 	geoMaxBytes        = 256 << 20
 )
@@ -78,23 +90,61 @@ func (g *GeoService) EnsureAvailable(ctx context.Context, dbPath string) {
 		}
 		slog.Warn("GeoIP 数据库加载失败，尝试重新下载", "path", dbPath)
 	}
-	if err := g.download(ctx, dbPath); err != nil {
+	src, err := g.download(ctx, dbPath)
+	if err != nil {
 		slog.Warn("GeoIP 数据库下载失败，归属地将显示为 -", "err", err)
 		return
 	}
-	slog.Info("GeoIP 数据库下载完成，归属地功能已启用", "path", dbPath)
+	slog.Info("GeoIP 数据库下载完成，归属地功能已启用", "path", dbPath, "source", src)
 }
 
-// download 从镜像拉取 mmdb 到 dbPath（先写临时文件再改名，避免半截文件被当作有效库）
-func (g *GeoService) download(ctx context.Context, dbPath string) error {
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-		return err
+// newGeoHTTPClient 下载专用客户端：保留环境变量代理支持，并对建连、TLS 握手与
+// 响应头阶段设置短超时，使不可达源能尽快失败并切换到下一个源。
+func newGeoHTTPClient() *http.Client {
+	dialer := &net.Dialer{Timeout: geoDialTimeout, KeepAlive: 30 * time.Second}
+	return &http.Client{
+		Timeout: geoDownloadTimeout,
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           dialer.DialContext,
+			ForceAttemptHTTP2:     true,
+			TLSHandshakeTimeout:   geoDialTimeout,
+			ResponseHeaderTimeout: geoHeaderTimeout,
+			IdleConnTimeout:       90 * time.Second,
+		},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, geoMirrorURL, nil)
+}
+
+// download 依次尝试各下载源，任一成功即返回使用的源地址
+func (g *GeoService) download(ctx context.Context, dbPath string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		return "", err
+	}
+	client := newGeoHTTPClient()
+	var errs []error
+	for _, src := range geoDownloadURLs {
+		if ctx.Err() != nil {
+			errs = append(errs, ctx.Err())
+			break
+		}
+		if err := g.downloadFrom(ctx, client, src, dbPath); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", src, err))
+			continue
+		}
+		return src, nil
+	}
+	return "", errors.Join(errs...)
+}
+
+// downloadFrom 从单个源拉取 mmdb 到 dbPath（先写临时文件再改名，避免半截文件被当作有效库）
+func (g *GeoService) downloadFrom(ctx context.Context, client *http.Client, src, dbPath string) error {
+	attemptCtx, cancel := context.WithTimeout(ctx, geoDownloadTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, src, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: geoDownloadTimeout}).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
