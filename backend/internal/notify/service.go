@@ -105,6 +105,15 @@ type Service struct {
 	client   *http.Client
 	seq      uint64
 
+	// 通知新增钩子（如通过 WebSocket 广播事件让前端立即刷新）；在 Add 中只读调用
+	hookMu sync.RWMutex
+	onAdd  func(Notification)
+
+	// 浏览器 Web Push：VAPID 密钥与各设备订阅（见 webpush.go）
+	pushMu    sync.Mutex
+	pushPath  string
+	pushState webPushState
+
 	// 第三方 API Base 地址（测试时可替换为 httptest 地址）
 	telegramBase string
 	feishuBase   string
@@ -173,10 +182,14 @@ func New(dataDir string) (*Service, error) {
 	}
 	if strings.TrimSpace(dataDir) == "" {
 		s.items = []Notification{}
+		// 内存模式也生成 VAPID 密钥，保证推送接口行为一致
+		s.loadPushState()
 		return s, nil
 	}
 	s.path = filepath.Join(dataDir, "notifications.json")
+	s.pushPath = filepath.Join(dataDir, "webpush.json")
 	s.clawPath = filepath.Join(dataDir, "clawbot.json")
+	s.loadPushState()
 	s.qqPath = filepath.Join(dataDir, "qqbot.json")
 	s.feishuPath = filepath.Join(dataDir, "feishu-auth.json")
 	s.dingtalkPath = filepath.Join(dataDir, "dingtalk-auth.json")
@@ -273,7 +286,31 @@ func (s *Service) Add(n Notification) *Notification {
 		}
 		go s.deliverOne(ch, item)
 	}
+	// 浏览器 Web Push：应用切到后台/关闭时仍可由推送服务唤醒 Service Worker 弹出通知
+	for _, sub := range s.pushTargets(item) {
+		go s.deliverPush(sub, item)
+	}
+	s.fireOnAdd(item)
 	return &item
+}
+
+// SetOnAdd 注册通知新增回调（需在服务对外提供写入前调用）。
+func (s *Service) SetOnAdd(fn func(Notification)) {
+	if s == nil {
+		return
+	}
+	s.hookMu.Lock()
+	s.onAdd = fn
+	s.hookMu.Unlock()
+}
+
+func (s *Service) fireOnAdd(n Notification) {
+	s.hookMu.RLock()
+	fn := s.onAdd
+	s.hookMu.RUnlock()
+	if fn != nil {
+		fn(n)
+	}
 }
 
 func (s *Service) pruneDedupeLocked(now time.Time) {

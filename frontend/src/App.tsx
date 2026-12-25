@@ -75,6 +75,16 @@ export default function App() {
   useWebSocket()
   useNotificationWatcher()
 
+  // 点击系统通知时由 Service Worker 转发消息，直接打开通知中心
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const onServiceWorkerMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'open-notifications') setNotifyOpen(true)
+    }
+    navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onServiceWorkerMessage)
+  }, [])
+
   const torrents = useAppStore((s) => s.torrents)
   const filters = useAppStore((s) => s.filters)
   const theme = useAppStore((s) => s.theme)

@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/lib/toast'
+import { DEMO_MODE } from '@/demo'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/utils/format'
 import {
@@ -18,6 +19,13 @@ import {
   setBrowserNotifyMinLevel,
   type BrowserNotifyMinLevel,
 } from '@/utils/notifyText'
+import {
+  ensurePushSubscription,
+  hasPushSubscription,
+  pushSupported,
+  releasePushSubscription,
+  syncPushSubscription,
+} from '@/utils/webPush'
 import type { BotQRAuthStatus, ClawBotStatus, NotificationSettings } from '@/types'
 import { CHANNEL_META, MASKED_CREDENTIAL, NOTIFY_CATEGORIES, NOTIFY_MIN_LEVELS } from './channelMeta'
 
@@ -237,6 +245,7 @@ export function NotifySettingsTab() {
     () => supported && Notification.permission === 'granted' && window.localStorage.getItem(BROWSER_NOTIFY_KEY) === '1',
   )
   const [browserMinLevel, setBrowserMinLevelState] = useState<BrowserNotifyMinLevel>(() => browserNotifyMinLevel())
+  const [pushActive, setPushActive] = useState(false)
 
   const applySettings = useCallback((settings: NotificationSettings) => {
     setDrafts(draftsFromSettings(settings))
@@ -272,6 +281,21 @@ export function NotifySettingsTab() {
   useEffect(() => {
     void load()
   }, [load])
+
+  // 检测当前浏览器是否已建立 Web Push 订阅（用于展示「后台推送已启用」状态）
+  useEffect(() => {
+    let cancelled = false
+    if (!supported || !pushSupported()) {
+      setPushActive(false)
+      return
+    }
+    void hasPushSubscription().then((active) => {
+      if (!cancelled) setPushActive(active)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [supported, browserOn])
 
   const applyBotStatusDraft = useCallback((type: 'qqbot' | 'feishu' | 'dingtalk', st: BotQRAuthStatus) => {
     if (!st.connected) return
@@ -460,6 +484,8 @@ export function NotifySettingsTab() {
     const level: BrowserNotifyMinLevel = value === 'error' ? 'error' : value === 'warning' ? 'warning' : 'info'
     setBrowserNotifyMinLevel(level)
     setBrowserMinLevelState(level)
+    // 已启用后台推送时把新的最低级别同步到后端，由后端按订阅筛选投递
+    if (browserOn && pushActive) void syncPushSubscription(level)
   }
 
   const toggleExpanded = (type: string) => {
@@ -593,6 +619,8 @@ export function NotifySettingsTab() {
     if (!checked) {
       window.localStorage.removeItem(BROWSER_NOTIFY_KEY)
       setBrowserOn(false)
+      setPushActive(false)
+      void releasePushSubscription()
       return
     }
     let perm: NotificationPermission = Notification.permission
@@ -600,15 +628,24 @@ export function NotifySettingsTab() {
       perm = await Notification.requestPermission()
     }
     setPermission(perm)
-    if (perm === 'granted') {
-      window.localStorage.setItem(BROWSER_NOTIFY_KEY, '1')
-      setBrowserOn(true)
-      toast.success(t('notify.settings.browserEnabled'))
-    } else {
+    if (perm !== 'granted') {
       window.localStorage.removeItem(BROWSER_NOTIFY_KEY)
       setBrowserOn(false)
       toast.error(t('notify.settings.permissionDenied'))
+      return
     }
+    window.localStorage.setItem(BROWSER_NOTIFY_KEY, '1')
+    setBrowserOn(true)
+    if (pushSupported()) {
+      // 订阅 Web Push：应用在后台/关闭时由推送服务唤醒 Service Worker 弹通知
+      const ok = await ensurePushSubscription(browserMinLevel).catch(() => false)
+      setPushActive(ok)
+      if (!ok) {
+        toast.error(t('notify.settings.browserPushFailed'))
+        return
+      }
+    }
+    toast.success(t('notify.settings.browserEnabled'))
   }
 
   if (loading) {
@@ -957,6 +994,16 @@ export function NotifySettingsTab() {
               </p>
               {supported && permission === 'denied' && (
                 <p className="mt-1 text-caption1 text-amber-600 dark:text-amber-400">{t('notify.settings.blockedHint')}</p>
+              )}
+              {supported && browserOn && pushActive && pushSupported() && (
+                <p className="mt-1 text-caption1 text-emerald-600 dark:text-emerald-400">
+                  {t('notify.settings.browserPushActive')}
+                </p>
+              )}
+              {supported && !DEMO_MODE && !pushSupported() && (
+                <p className="mt-1 text-caption1 text-amber-600 dark:text-amber-400">
+                  {t('notify.settings.browserPushFallback')}
+                </p>
               )}
               {!supported && (
                 <p className="mt-1 text-caption1 text-gray-400 dark:text-gray-500">{t('notify.settings.unsupported')}</p>

@@ -86,6 +86,24 @@ func NewHub(manager *rpc.Manager, interval time.Duration, plat platform.Platform
 // SetNotifier 注入通知服务（需在 Start 之前调用）
 func (h *Hub) SetNotifier(n *notify.Service) { h.notify = n }
 
+// BroadcastNotify 通知新增时向所有已连接客户端广播轻量事件：
+// 前端收到后立即刷新角标并弹出桌面通知，不依赖会被后台节流的定时轮询。
+// 广播队列满时直接丢弃，前端仍有定时轮询兜底。
+func (h *Hub) BroadcastNotify(n notify.Notification) {
+	data, err := json.Marshal(map[string]any{
+		"type":      "notify",
+		"data":      n,
+		"timestamp": time.Now().UnixMilli(),
+	})
+	if err != nil {
+		return
+	}
+	select {
+	case h.broadcast <- data:
+	default:
+	}
+}
+
 // Wait 等待 Hub 的广播与轮询循环退出。应在 Start 后调用。
 func (h *Hub) Wait() { h.wg.Wait() }
 

@@ -344,7 +344,14 @@ export interface WsDiffMessage {
   timestamp: number
 }
 
-export type WsMessage = WsFullMessage | WsDiffMessage
+// 新通知事件：后端通知服务写入新通知后广播，前端据此立即刷新未读与弹窗
+export interface WsNotifyMessage {
+  type: 'notify'
+  data: NotificationItem
+  timestamp: number
+}
+
+export type WsMessage = WsFullMessage | WsDiffMessage | WsNotifyMessage
 
 // 带宽组（Transmission 4.x）
 export interface BandwidthGroup {

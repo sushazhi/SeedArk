@@ -160,6 +160,50 @@ func (h *Handler) testNotification(c *gin.Context) {
 	respond(c, item)
 }
 
+// pushPublicKey 返回 Web Push 的 VAPID 公钥，前端用作 applicationServerKey。
+func (h *Handler) pushPublicKey(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	respond(c, gin.H{"publicKey": h.notify.WebPushPublicKey()})
+}
+
+// savePushSubscription 保存或更新当前浏览器的 Web Push 订阅（按 endpoint 去重）。
+func (h *Handler) savePushSubscription(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	var body notify.PushSubscription
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respondError(c, http.StatusBadRequest, "请求参数错误")
+		return
+	}
+	if err := h.notify.SavePushSubscription(body); err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond(c, gin.H{"ok": true})
+}
+
+// deletePushSubscription 移除当前浏览器的 Web Push 订阅。
+func (h *Handler) deletePushSubscription(c *gin.Context) {
+	if !h.notifyReady(c) {
+		return
+	}
+	var body struct {
+		Endpoint string `json:"endpoint"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respondError(c, http.StatusBadRequest, "请求参数错误")
+		return
+	}
+	if err := h.notify.DeletePushSubscription(body.Endpoint); err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	respond(c, gin.H{"ok": true})
+}
+
 // clawBotStatus 微信 ClawBot 扫码登录与接收目标状态。
 // 默认会向 iLink 刷新扫码结果，传 refresh=0 时只读取本地状态。
 func (h *Handler) clawBotStatus(c *gin.Context) {

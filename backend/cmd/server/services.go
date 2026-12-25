@@ -82,6 +82,8 @@ func newRuntimeServices(
 	}
 	if notifySvc != nil {
 		hub.SetNotifier(notifySvc)
+		// 新通知通过 WebSocket 即时通知在线页面（后台标签页定时器会被浏览器节流）
+		notifySvc.SetOnAdd(hub.BroadcastNotify)
 		moveSvc.SetNotifier(notifySvc)
 		policySvc.SetNotifier(notifySvc)
 		notifySvc.StartClawBotPolling()

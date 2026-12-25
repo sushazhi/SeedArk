@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/appStore'
 import { torrentApi } from '@/api/torrent'
 import { APP_BASE } from '@/platform/appBase'
 import { DEMO_MODE, DemoSocket } from '@/demo'
+import { NOTIFY_CHANGED_EVENT } from '@/utils/notifyText'
 import type { WsMessage } from '@/types'
 import { fallbackPollMs } from './webSocketPolling'
 import { retryDelayMs, retryLimit } from './webSocketRetry'
@@ -138,6 +139,10 @@ export function useWebSocket() {
           if ((msg.type === 'full' || msg.type === 'update') && Array.isArray(msg.data)) {
             dataRevision++
             useAppStore.getState().setTorrents(msg.data)
+          } else if (msg.type === 'notify') {
+            // 后端新通知事件：立即唤醒通知监听刷新角标/弹窗，
+            // 不依赖在后台标签页会被浏览器节流的定时轮询
+            window.dispatchEvent(new Event(NOTIFY_CHANGED_EVENT))
           } else if (msg.type === 'diff') {
             // 增量推送：仅合并变化的种子；断线重连后服务端会补发全量快照，无需在此兜底
             dataRevision++

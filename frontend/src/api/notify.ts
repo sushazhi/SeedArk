@@ -61,6 +61,19 @@ export const notifyApi = {
   testChannel(channel: string) {
     return request<{ ok: boolean }>(client.post('/notifications/test', { channel }))
   },
+  pushKey() {
+    return request<{ publicKey: string }>(client.get('/notifications/push/key'))
+  },
+  pushSubscribe(payload: {
+    endpoint: string
+    keys: { p256dh: string; auth: string }
+    minLevel?: string
+  }) {
+    return request<{ ok: boolean }>(client.post('/notifications/push/subscribe', payload))
+  },
+  pushUnsubscribe(endpoint: string) {
+    return request<{ ok: boolean }>(client.post('/notifications/push/unsubscribe', { endpoint }))
+  },
   clawBotStatus(refresh = true) {
     return request<ClawBotStatus>(client.get('/notifications/clawbot/status', { params: { refresh: refresh ? 1 : 0 } }))
   },

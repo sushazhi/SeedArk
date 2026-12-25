@@ -164,3 +164,53 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting()
 })
+
+// Web Push：应用在后台或未打开时由推送服务唤醒，弹出系统通知。
+// 载荷由后端按 aes128gcm 加密（RFC 8291），浏览器自动解密后交给这里。
+self.addEventListener('push', (event) => {
+  let data = {}
+  try {
+    data = event.data ? event.data.json() : {}
+  } catch {
+    data = { title: 'SeedArk', message: event.data ? event.data.text() : '' }
+  }
+  const title = data.title || 'SeedArk'
+  const options = {
+    body: data.message || '',
+    icon: BASE + 'icons/icon-192.png',
+    badge: BASE + 'icons/icon-192.png',
+    data: { url: BASE, id: data.id || '' },
+  }
+  if (data.id) options.tag = String(data.id)
+  event.waitUntil(self.registration.showNotification(title, options))
+})
+
+// 点击系统通知：聚焦已打开的应用窗口并通知页面打开通知中心；没有窗口时新开一个。
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const data = event.notification.data || {}
+  const target = typeof data.url === 'string' && data.url ? data.url : BASE
+  event.waitUntil(
+    (async () => {
+      const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const client of clientList) {
+        if (typeof client.url === 'string' && client.url.startsWith(BASE)) {
+          if ('focus' in client) {
+            try {
+              await client.focus()
+            } catch {
+              // 聚焦失败时仍把消息发给页面
+            }
+          }
+          try {
+            client.postMessage({ type: 'open-notifications' })
+          } catch {
+            // 忽略：页面可能正在卸载
+          }
+          return
+        }
+      }
+      if (self.clients.openWindow) await self.clients.openWindow(target)
+    })(),
+  )
+})
