@@ -132,6 +132,12 @@ type Service struct {
 	clawPollDone     chan struct{}
 	clawPollDisabled bool
 
+	// 微信 ClawBot 串行投递队列：合并突发通知、限制发送间隔、瞬时失败重试
+	clawQueueMu  sync.Mutex
+	clawQueue    []clawQueuedNotification
+	clawQueueRun bool
+	clawLastSent time.Time
+
 	// QQ 机器人扫码绑定状态
 	qqBindBase string
 	qqMu       sync.Mutex
@@ -176,8 +182,9 @@ func New(dataDir string) (*Service, error) {
 		dingtalkAPIBase:    defaultDingTalkAPIBase,
 		dingtalkAuthBase:   defaultDingTalkAuthBase,
 		clawState: clawBotState{
-			KnownTargets:  map[string]clawBotTargetState{},
-			ContextTokens: map[string]string{},
+			KnownTargets:     map[string]clawBotTargetState{},
+			ContextTokens:    map[string]string{},
+			ContextUpdatedAt: map[string]int64{},
 		},
 	}
 	if strings.TrimSpace(dataDir) == "" {
@@ -282,6 +289,11 @@ func (s *Service) Add(n Notification) *Notification {
 
 	for _, ch := range targets {
 		if !channelMatchesNotification(ch, item) {
+			continue
+		}
+		if ch.Type == ChannelWeChatClawBot {
+			// ClawBot 走串行队列：合并突发通知、控制发送节奏，避免并发推送触发限流。
+			s.enqueueClawBotDelivery(ch, item)
 			continue
 		}
 		go s.deliverOne(ch, item)

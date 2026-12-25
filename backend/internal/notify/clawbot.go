@@ -24,7 +24,38 @@ const (
 	clawBotChannelVersion = "1.0.2"
 	clawBotRequestTimeout = 20 * time.Second
 	clawBotPollTimeout    = 40 * time.Second
+	clawBotSendTimeout    = 15 * time.Second
+	clawBotMaxAttempts    = 3
+	// clawBotStaleTokenAge 超过该时长未收到用户新消息时，context_token 很可能已失效。
+	clawBotStaleTokenAge = 6 * time.Hour
 )
+
+// 投递节奏参数（变量便于单测缩短等待时间）。
+var (
+	// clawBotBatchWindow 通知合并窗口：窗口内到达的多条通知合并成一条微信消息发送，
+	// 减少并发推送触发的限流与 24 小时 10 条主动消息配额的消耗。
+	clawBotBatchWindow = 800 * time.Millisecond
+	// clawBotMinSendGap 相邻两次发送的最小间隔，避免短时间内连续下行被服务端拒绝。
+	clawBotMinSendGap = 1500 * time.Millisecond
+	// clawBotRetryDelays 每次重试前的等待时长（仅针对连接失败与 5xx 等瞬时错误）。
+	clawBotRetryDelays = []time.Duration{1500 * time.Millisecond, 3 * time.Second}
+)
+
+// errClawBotSessionExpired 微信侧登录会话失效（HTTP 401/403 或 ret=-14），需重新扫码登录。
+var errClawBotSessionExpired = errors.New("微信 ClawBot 登录已过期")
+
+// clawBotDeliveryError 微信 ClawBot 投递失败；retryable 标记是否值得重试。
+type clawBotDeliveryError struct {
+	msg       string
+	retryable bool
+}
+
+func (e *clawBotDeliveryError) Error() string { return e.msg }
+
+func clawBotRetryable(err error) bool {
+	var de *clawBotDeliveryError
+	return errors.As(err, &de) && de.retryable
+}
 
 type clawBotTargetState struct {
 	UserID     string `json:"userId"`
@@ -33,13 +64,16 @@ type clawBotTargetState struct {
 }
 
 type clawBotState struct {
-	QRCode          string                        `json:"qrcode,omitempty"`
-	QRCodeURL       string                        `json:"qrcodeUrl,omitempty"`
-	QRCodeStatus    string                        `json:"qrcodeStatus,omitempty"`
-	QRCodeUpdatedAt int64                         `json:"qrcodeUpdatedAt,omitempty"`
-	SyncBuf         string                        `json:"syncBuf,omitempty"`
-	KnownTargets    map[string]clawBotTargetState `json:"knownTargets,omitempty"`
-	ContextTokens   map[string]string             `json:"contextTokens,omitempty"`
+	QRCode           string                        `json:"qrcode,omitempty"`
+	QRCodeURL        string                        `json:"qrcodeUrl,omitempty"`
+	QRCodeStatus     string                        `json:"qrcodeStatus,omitempty"`
+	QRCodeUpdatedAt  int64                         `json:"qrcodeUpdatedAt,omitempty"`
+	SyncBuf          string                        `json:"syncBuf,omitempty"`
+	KnownTargets     map[string]clawBotTargetState `json:"knownTargets,omitempty"`
+	ContextTokens    map[string]string             `json:"contextTokens,omitempty"`
+	ContextUpdatedAt map[string]int64              `json:"contextUpdatedAt,omitempty"`
+	// Message 保存登录态相关的提示（如会话过期需重新扫码），登录成功后清空。
+	Message string `json:"message,omitempty"`
 }
 
 // ClawBotTarget 微信 ClawBot 曾互动的接收用户。
@@ -72,6 +106,9 @@ func (s *Service) loadClawBotState() {
 	if s.clawState.ContextTokens == nil {
 		s.clawState.ContextTokens = map[string]string{}
 	}
+	if s.clawState.ContextUpdatedAt == nil {
+		s.clawState.ContextUpdatedAt = map[string]int64{}
+	}
 	if s.clawPath == "" {
 		return
 	}
@@ -92,6 +129,9 @@ func (s *Service) loadClawBotState() {
 	}
 	if st.ContextTokens == nil {
 		st.ContextTokens = map[string]string{}
+	}
+	if st.ContextUpdatedAt == nil {
+		st.ContextUpdatedAt = map[string]int64{}
 	}
 	s.clawState = st
 }
@@ -158,7 +198,6 @@ func (s *Service) clawbotBaseURL(configured string) string {
 
 func (s *Service) saveClawBotLogin(token, accountID, baseURL string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	ch := s.channels[ChannelWeChatClawBot]
 	ch.Type = ChannelWeChatClawBot
 	if ch.Config == nil {
@@ -173,6 +212,14 @@ func (s *Service) saveClawBotLogin(token, accountID, baseURL string) {
 	}
 	s.channels[ChannelWeChatClawBot] = ch
 	s.persistLocked()
+	s.mu.Unlock()
+	// 重新登录成功后清掉之前的过期提示。
+	s.clawMu.Lock()
+	if s.clawState.Message != "" {
+		s.clawState.Message = ""
+		s.persistClawBotStateLocked()
+	}
+	s.clawMu.Unlock()
 }
 
 func (s *Service) clearClawBotCredentials() {
@@ -264,11 +311,17 @@ func (s *Service) clawBotPollLoop(ctx context.Context, done chan struct{}) {
 		syncBuf := s.clawState.SyncBuf
 		s.clawMu.Unlock()
 
+		started := time.Now()
 		updates, nextBuf, hasNext, err := s.clawbotPollOnce(ctx, base, token, syncBuf)
 		if ctx.Err() != nil {
 			return
 		}
 		if err != nil {
+			if errors.Is(err, errClawBotSessionExpired) {
+				slog.Warn("通知：微信 ClawBot 登录会话已过期，停止轮询并等待重新扫码", "err", err)
+				s.markClawBotSessionExpired()
+				return
+			}
 			slog.Debug("通知：微信 ClawBot 轮询失败", "err", err)
 			select {
 			case <-ctx.Done():
@@ -306,6 +359,7 @@ func (s *Service) clawBotPollLoop(ctx context.Context, done chan struct{}) {
 			}
 			if u.ContextToken != "" {
 				s.clawState.ContextTokens[u.UserID] = u.ContextToken
+				s.clawState.ContextUpdatedAt[u.UserID] = nowSec
 			}
 			if !existed {
 				slog.Info("通知：微信 ClawBot 记录到新的接收用户", "userId", u.UserID)
@@ -316,7 +370,33 @@ func (s *Service) clawBotPollLoop(ctx context.Context, done chan struct{}) {
 			s.persistClawBotStateLocked()
 		}
 		s.clawMu.Unlock()
+
+		// 服务端未挂起且没有新消息时稍作停顿，避免紧密空轮询。
+		if len(updates) == 0 && time.Since(started) < time.Second {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
 	}
+}
+
+// markClawBotSessionExpired 处理长轮询返回的登录态失效：清理凭据并记录提示，
+// 让设置页显示「未登录」并引导重新扫码，而不是无限重试。
+func (s *Service) markClawBotSessionExpired() {
+	s.clearClawBotCredentials()
+	s.clawMu.Lock()
+	s.clawState.SyncBuf = ""
+	s.clawState.QRCode = ""
+	s.clawState.QRCodeURL = ""
+	s.clawState.QRCodeStatus = ""
+	s.clawState.QRCodeUpdatedAt = 0
+	s.clawState.ContextTokens = map[string]string{}
+	s.clawState.ContextUpdatedAt = map[string]int64{}
+	s.clawState.Message = "微信 ClawBot 登录已过期，请重新扫码登录"
+	s.persistClawBotStateLocked()
+	s.clawMu.Unlock()
 }
 
 type clawBotInbound struct {
@@ -335,6 +415,9 @@ func (s *Service) clawbotPollOnce(ctx context.Context, base, token, syncBuf stri
 	}
 	raw, status, reqErr := s.postJSON(ctx, client, base+"/ilink/bot/getupdates", clawBotHeaders(token, true), body)
 	payload := parseJSONObject(raw)
+	if clawBotIsSessionExpired(status, payload) {
+		return nil, syncBuf, false, fmt.Errorf("%w：%s", errClawBotSessionExpired, clawBotErrMessage(payload, raw))
+	}
 	canonical := false
 	if _, ok := payload["msgs"].([]any); ok {
 		canonical = true
@@ -487,6 +570,9 @@ func (s *Service) clawBotStatusWithOptions(refreshRemote, autoPoll bool) ClawBot
 		status.QRCodeURL = s.clawState.QRCodeURL
 		status.QRCodeStatus = s.clawState.QRCodeStatus
 		status.QRCodeUpdatedAt = s.clawState.QRCodeUpdatedAt
+		if status.Message == "" {
+			status.Message = s.clawState.Message
+		}
 	}
 	targets := make([]ClawBotTarget, 0, len(s.clawState.KnownTargets))
 	for _, t := range s.clawState.KnownTargets {
@@ -541,8 +627,9 @@ func (s *Service) ClawBotLogout() ClawBotStatus {
 	s.clearClawBotCredentials()
 	s.clawMu.Lock()
 	s.clawState = clawBotState{
-		KnownTargets:  map[string]clawBotTargetState{},
-		ContextTokens: map[string]string{},
+		KnownTargets:     map[string]clawBotTargetState{},
+		ContextTokens:    map[string]string{},
+		ContextUpdatedAt: map[string]int64{},
 	}
 	s.persistClawBotStateLocked()
 	s.clawMu.Unlock()
@@ -609,13 +696,115 @@ func (s *Service) clawbotFetchQRStatus(ctx context.Context, base, qrcode string)
 	return res, nil
 }
 
+type clawQueuedNotification struct {
+	ch Channel
+	n  Notification
+}
+
+// enqueueClawBotDelivery 把通知放入串行投递队列，由单个 goroutine 合并后发送。
+func (s *Service) enqueueClawBotDelivery(ch Channel, n Notification) {
+	s.clawQueueMu.Lock()
+	s.clawQueue = append(s.clawQueue, clawQueuedNotification{ch: ch, n: n})
+	if s.clawQueueRun {
+		s.clawQueueMu.Unlock()
+		return
+	}
+	s.clawQueueRun = true
+	s.clawQueueMu.Unlock()
+	go s.clawBotDeliveryLoop()
+}
+
+func (s *Service) clawBotDeliveryLoop() {
+	for {
+		// 等待合并窗口，让同一突发内的多条通知攒成一条微信消息。
+		time.Sleep(clawBotBatchWindow)
+		s.clawQueueMu.Lock()
+		batch := s.clawQueue
+		s.clawQueue = nil
+		if len(batch) == 0 {
+			s.clawQueueRun = false
+			s.clawQueueMu.Unlock()
+			return
+		}
+		s.clawQueueMu.Unlock()
+		s.deliverClawBotBatch(batch)
+	}
+}
+
+func (s *Service) deliverClawBotBatch(batch []clawQueuedNotification) {
+	ch := batch[0].ch
+	items := make([]Notification, 0, len(batch))
+	for _, it := range batch {
+		items = append(items, it.n)
+	}
+	n := mergeClawBotBatch(items)
+	if wait := clawBotMinSendGap - time.Since(s.clawLastSent); wait > 0 {
+		time.Sleep(wait)
+	}
+	var err error
+	for attempt := 1; attempt <= clawBotMaxAttempts; attempt++ {
+		err = s.sendChannel(context.Background(), ch, n)
+		s.clawLastSent = time.Now()
+		if err == nil || !clawBotRetryable(err) || attempt == clawBotMaxAttempts {
+			break
+		}
+		delay := time.Second
+		if n := len(clawBotRetryDelays); n > 0 {
+			idx := attempt - 1
+			if idx >= n {
+				idx = n - 1
+			}
+			delay = clawBotRetryDelays[idx]
+		}
+		slog.Info("通知：微信 ClawBot 发送失败，稍后重试", "attempt", attempt, "count", len(items), "delay", delay, "err", err)
+		time.Sleep(delay)
+	}
+	s.recordChannelResult(ch.Type, err)
+	if err != nil {
+		slog.Warn("通知：推送失败", "channel", ch.Type, "count", len(items), "err", err)
+	}
+}
+
+// mergeClawBotBatch 将同一窗口内的多条通知合并成一条文本消息，
+// 既减少突发推送触发的限流，也节省微信 24 小时 10 条主动消息的配额。
+func mergeClawBotBatch(items []Notification) Notification {
+	if len(items) == 1 {
+		return items[0]
+	}
+	lines := make([]string, 0, len(items))
+	for _, n := range items {
+		title := singleLine(n.Title)
+		msg := strings.Join(strings.Fields(n.Message), " ")
+		line := title
+		if msg != "" {
+			if line != "" {
+				line += "：" + msg
+			} else {
+				line = msg
+			}
+		}
+		if line != "" {
+			lines = append(lines, "• "+line)
+		}
+	}
+	first := items[0]
+	return Notification{
+		ID:       first.ID,
+		Time:     first.Time,
+		Level:    first.Level,
+		Category: first.Category,
+		Title:    fmt.Sprintf("SeedArk 通知（%d 条）", len(items)),
+		Message:  strings.Join(lines, "\n"),
+	}
+}
+
 // sendWeChatClawBot 按 iLink Bot 协议发送标准文本消息。
 func (s *Service) sendWeChatClawBot(ctx context.Context, cfg map[string]string, n Notification) error {
 	token := strings.TrimSpace(cfg["botToken"])
 	if token == "" {
 		return errors.New("微信 ClawBot：请先扫码登录")
 	}
-	target, contextToken := s.resolveClawBotTarget(cfg)
+	target, contextToken, tokenUpdatedAt := s.resolveClawBotTargetWithTime(cfg)
 	if target == "" {
 		return errors.New("微信 ClawBot：请先让管理员在微信中向机器人发送一条消息，或在配置中填写接收用户 ID")
 	}
@@ -643,34 +832,109 @@ func (s *Service) sendWeChatClawBot(ctx context.Context, cfg map[string]string, 
 		},
 	}
 	endpoint := base + "/ilink/bot/sendmessage"
-	raw, status, err := s.postJSON(ctx, s.client, endpoint, clawBotHeaders(token, true), body)
+	client := &http.Client{Timeout: clawBotSendTimeout}
+	raw, status, err := s.postJSON(ctx, client, endpoint, clawBotHeaders(token, true), body)
 	if err != nil {
 		slog.Warn("通知：微信 ClawBot 发送失败", "endpoint", endpoint, "toUser", target,
-			"hasContextToken", contextToken != "", "err", err)
-		return fmt.Errorf("微信 ClawBot 发送失败：%w", err)
+			"hasContextToken", contextToken != "", "status", status, "err", err)
+		if status != 0 {
+			// HTTP 非 2xx：401/403 视为登录态失效，5xx 可重试，其余为请求被拒。
+			payload := parseJSONObject(raw)
+			if clawBotIsSessionExpired(status, payload) {
+				return &clawBotDeliveryError{msg: "微信 ClawBot 发送失败：登录已过期，请重新扫码登录"}
+			}
+			return &clawBotDeliveryError{
+				msg:       fmt.Sprintf("微信 ClawBot 发送失败：HTTP %d：%s", status, truncateRunes(strings.TrimSpace(string(raw)), 160)),
+				retryable: status >= 500,
+			}
+		}
+		// 传输层错误：超时可能已送达，不重试以免重复占用配额；连接失败可重试。
+		retryable := !errors.Is(err, context.DeadlineExceeded) && !isNetworkTimeout(err)
+		return &clawBotDeliveryError{msg: fmt.Sprintf("微信 ClawBot 发送失败：%v", err), retryable: retryable}
 	}
 	payload := parseJSONObject(raw)
 	if !clawBotPayloadIsFailure(payload) {
 		return nil
 	}
 	errMsg := clawBotErrMessage(payload, raw)
+	ret, hasRet := clawBotRetCode(payload)
+	lowerMsg := strings.ToLower(strings.TrimSpace(errMsg))
 	slog.Warn("通知：微信 ClawBot 被服务端拒绝", "endpoint", endpoint, "toUser", target,
 		"hasContextToken", contextToken != "", "status", status,
 		"response", truncateRunes(strings.TrimSpace(string(raw)), 300))
-	lowerMsg := strings.ToLower(strings.TrimSpace(errMsg))
-	if lowerMsg == "prepare failed" {
-		// iLink 对同一 Bot 向同一用户的连续下行有频率/条数窗口限制，触发后短时间内所有发送都会被拒。
-		return errors.New("微信 ClawBot 发送失败：prepare failed（服务端限流，请等待几分钟并在微信中向机器人发送一条消息后重试）")
+	if clawBotIsSessionExpired(status, payload) {
+		return &clawBotDeliveryError{msg: "微信 ClawBot 发送失败：登录已过期，请重新扫码登录"}
+	}
+	if (hasRet && ret == -2) || lowerMsg == "prepare failed" || strings.Contains(lowerMsg, "rate limit") {
+		// iLink 用 ret=-2 同时表示会话令牌过期与主动消息配额/限流，按令牌年龄给出不同提示。
+		return &clawBotDeliveryError{msg: clawBotLimitMessage(errMsg, ret, hasRet, contextToken, tokenUpdatedAt)}
 	}
 	if contextToken == "" && lowerMsg == "invalid arguments" {
-		return fmt.Errorf("微信 ClawBot 发送失败：%s（缺少会话令牌，请先在微信中向机器人发送一条消息后重试）", errMsg)
+		return &clawBotDeliveryError{msg: fmt.Sprintf("微信 ClawBot 发送失败：%s（缺少会话令牌，请先在微信中向机器人发送一条消息后重试）", errMsg)}
 	}
-	return fmt.Errorf("微信 ClawBot 发送失败：%s", errMsg)
+	return &clawBotDeliveryError{msg: fmt.Sprintf("微信 ClawBot 发送失败：%s", errMsg)}
+}
+
+func clawBotLimitMessage(errMsg string, ret int, hasRet bool, contextToken string, tokenUpdatedAt int64) string {
+	detail := errMsg
+	if strings.HasPrefix(strings.TrimSpace(detail), "{") && hasRet {
+		detail = fmt.Sprintf("ret=%d", ret)
+	}
+	stale := contextToken == "" || tokenUpdatedAt == 0 ||
+		time.Since(time.Unix(tokenUpdatedAt, 0)) > clawBotStaleTokenAge
+	if stale {
+		return fmt.Sprintf("微信 ClawBot 发送失败：%s（会话令牌可能已过期，请在微信中向机器人发送一条消息刷新会话后再试）", detail)
+	}
+	return fmt.Sprintf("微信 ClawBot 发送失败：%s（触发微信消息配额/限流：每次互动后 24 小时内最多主动发送 10 条，请稍后再试，或在微信中向机器人发送一条消息重置配额）", detail)
+}
+
+func clawBotRetCode(payload map[string]any) (int, bool) {
+	for _, key := range []string{"ret", "errcode", "code", "result_code", "status_code"} {
+		val, ok := payload[key]
+		if !ok || val == nil {
+			continue
+		}
+		s := strings.TrimSpace(scalarString(val))
+		if s == "" || strings.EqualFold(s, "ok") || strings.EqualFold(s, "success") {
+			return 0, false
+		}
+		if n, err := strconv.Atoi(s); err == nil {
+			return n, true
+		}
+		return 0, false
+	}
+	return 0, false
+}
+
+func clawBotIsSessionExpired(status int, payload map[string]any) bool {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return true
+	}
+	if ret, ok := clawBotRetCode(payload); ok && ret == -14 {
+		return true
+	}
+	msg := strings.ToLower(pickString(payload, "errmsg", "error", "error_msg", "message"))
+	return strings.Contains(msg, "session expired") || strings.Contains(msg, "session_expired")
+}
+
+func isNetworkTimeout(err error) bool {
+	type timeout interface{ Timeout() bool }
+	var t timeout
+	if errors.As(err, &t) {
+		return t.Timeout()
+	}
+	return false
 }
 
 func (s *Service) resolveClawBotTarget(cfg map[string]string) (string, string) {
+	target, contextToken, _ := s.resolveClawBotTargetWithTime(cfg)
+	return target, contextToken
+}
+
+func (s *Service) resolveClawBotTargetWithTime(cfg map[string]string) (string, string, int64) {
 	target := strings.TrimSpace(cfg["toUser"])
-	contextToken := strings.TrimSpace(cfg["contextToken"])
+	var contextToken string
+	var tokenUpdatedAt int64
 	s.clawMu.Lock()
 	defer s.clawMu.Unlock()
 	if target == "" {
@@ -686,15 +950,23 @@ func (s *Service) resolveClawBotTarget(cfg map[string]string) (string, string) {
 			target = best.UserID
 		}
 	}
-	if contextToken == "" && target != "" {
+	if target != "" {
 		for _, candidate := range clawBotUserCandidates(target) {
 			if tok := s.clawState.ContextTokens[candidate]; tok != "" {
 				contextToken = tok
+				tokenUpdatedAt = s.clawState.ContextUpdatedAt[candidate]
 				break
 			}
 		}
 	}
-	return target, contextToken
+	// 轮询记录来自用户最近一次入站消息，比手动配置的旧令牌更新，优先使用。
+	if contextToken == "" {
+		contextToken = strings.TrimSpace(cfg["contextToken"])
+		if contextToken != "" {
+			tokenUpdatedAt = 0
+		}
+	}
+	return target, contextToken, tokenUpdatedAt
 }
 
 func clawBotUserCandidates(toUser string) []string {

@@ -645,7 +645,11 @@ func (s *Service) recordChannelResult(typ string, err error) {
 const notifyUserAgent = "SeedArk-Notify/1.0"
 
 func (s *Service) sendChannel(ctx context.Context, ch Channel, n Notification) error {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	timeout := 8 * time.Second
+	if ch.Type == ChannelWeChatClawBot {
+		timeout = clawBotSendTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	switch ch.Type {
 	case ChannelWebhook:
