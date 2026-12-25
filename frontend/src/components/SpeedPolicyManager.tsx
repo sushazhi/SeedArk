@@ -17,6 +17,7 @@ const emptyRule = (preset?: { sites?: string[]; labels?: string[] } | null): Spe
   enabled: true,
   downLimit: 0,
   upLimit: 0,
+  perTorrent: false,
   sites: preset?.sites ?? [],
   labels: preset?.labels ?? [],
   nameMatch: '',
@@ -147,12 +148,13 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
   const row = 'flex items-center justify-between gap-2 py-1.5'
   const label = 'text-body text-gray-600 dark:text-gray-300'
   const sectionTitle = 'text-footnote font-medium mb-2 text-gray-500'
-  // 规则摘要：↓100 / ↑50 KB/s，0 的方向不展示
+  // 规则摘要：↓100 / ↑50 KB/s，0 的方向不展示；按种限速附「每种子」标记
   const capsText = (r: SpeedPolicyRule) => {
     const parts: string[] = []
     if (r.downLimit > 0) parts.push(`↓${r.downLimit}`)
     if (r.upLimit > 0) parts.push(`↑${r.upLimit}`)
-    return parts.length ? parts.join(' / ') + ' KB/s' : t('speedPolicy.unlimitedHint')
+    const base = parts.length ? parts.join(' / ') + ' KB/s' : t('speedPolicy.unlimitedHint')
+    return r.perTorrent ? `${base} · ${t('speedPolicy.perTorrentTag')}` : base
   }
 
   return (
@@ -244,9 +246,18 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
                 <TagInput value={editing.labels} onChange={(v) => setEditing({ ...editing, labels: v })} suggestions={allLabels} placeholder={t('speedPolicy.labels')} className="min-w-0 text-footnote" />
               </div>
               <div className="text-footnote text-gray-400">{t('speedPolicy.scopeHint')}</div>
+              <div className={row}>
+                <div>
+                  <span className={label}>{t('speedPolicy.perTorrent')}</span>
+                  <p className="text-caption1 text-gray-400 mt-0.5">{t('speedPolicy.perTorrentHint')}</p>
+                </div>
+                <Switch checked={!!editing.perTorrent} onCheckedChange={(v) => setEditing({ ...editing, perTorrent: v })} />
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="min-w-0">
-                  <div className="text-footnote text-gray-500 mb-1">{t('speedPolicy.downLimit')} (KB/s)</div>
+                  <div className="text-footnote text-gray-500 mb-1">
+                    {editing.perTorrent ? t('speedPolicy.downLimitPerTorrent') : t('speedPolicy.downLimit')} (KB/s)
+                  </div>
                   <Input
                     type="number"
                     min={0}
@@ -261,7 +272,9 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
                   />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-footnote text-gray-500 mb-1">{t('speedPolicy.upLimit')} (KB/s)</div>
+                  <div className="text-footnote text-gray-500 mb-1">
+                    {editing.perTorrent ? t('speedPolicy.upLimitPerTorrent') : t('speedPolicy.upLimit')} (KB/s)
+                  </div>
                   <Input
                     type="number"
                     min={0}
@@ -276,7 +289,9 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
                   />
                 </div>
               </div>
-              <div className="text-footnote text-gray-400">{t('speedPolicy.unlimitedHintNote')}</div>
+              <div className="text-footnote text-gray-400">
+                {editing.perTorrent ? t('speedPolicy.unlimitedHintNotePerTorrent') : t('speedPolicy.unlimitedHintNote')}
+              </div>
               <div className={row}>
                 <span className={label}>{t('common.enabled')}</span>
                 <Switch checked={editing.enabled} onCheckedChange={(v) => setEditing({ ...editing, enabled: v })} />

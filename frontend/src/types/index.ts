@@ -533,14 +533,16 @@ export interface SeedPolicyResult {
   persistFailed?: boolean
 }
 
-// 分组限速规则：命中站点 / 标签 / 名称的一组种子共享总速度上限，
+// 分组限速规则：命中站点 / 标签 / 名称的一组种子；
+// 默认整组共享总速度上限（perTorrent=false），开启 perTorrent 后上限按组内每个种子生效。
 // 下载与上传可同时设置，0 = 该方向不限制
 export interface SpeedPolicyRule {
   id: string
   name: string
   enabled: boolean
-  downLimit: number // KB/s，组内下载总上限；0 = 不限
-  upLimit: number // KB/s，组内上传总上限；0 = 不限
+  downLimit: number // KB/s，组内下载总上限 / 单种下载上限；0 = 不限
+  upLimit: number // KB/s，组内上传总上限 / 单种上传上限；0 = 不限
+  perTorrent: boolean // true = 按每个种子分别限速，false = 整组共享总上限
   sites: string[]
   labels: string[]
   nameMatch: string

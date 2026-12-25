@@ -9,6 +9,43 @@ import (
 	"github.com/sushazhi/seedark/backend/internal/state"
 )
 
+func TestPlanDirPerTorrentCapsEachTorrent(t *testing.T) {
+	rule := &state.SpeedPolicyRule{ID: "r1", Enabled: true, DownLimit: 100, PerTorrent: true}
+	torrents := []*rpc.Torrent{
+		{ID: 1, Status: 4},
+		{ID: 2, Status: 4},
+	}
+	got := (&Service{}).planDir(state.SpeedDirectionDown, []*state.SpeedPolicyRule{rule}, torrents, nil, &state.State{})
+	if len(got) != 2 || got[1] != 100 || got[2] != 100 {
+		t.Fatalf("按种子限速应给每颗种子各自下发 100 KB/s, got=%v", got)
+	}
+}
+
+func TestPlanDirPerTorrentSkipsManuallyLimitedTorrents(t *testing.T) {
+	rule := &state.SpeedPolicyRule{ID: "r1", Enabled: true, UpLimit: 200, PerTorrent: true}
+	torrents := []*rpc.Torrent{
+		{ID: 1, Status: 6},
+		{ID: 2, Status: 6, UploadLimited: true, UploadLimit: 50}, // 用户手动限速
+	}
+	st := &state.State{}
+	got := (&Service{}).planDir(state.SpeedDirectionUp, []*state.SpeedPolicyRule{rule}, torrents, nil, st)
+	if len(got) != 1 || got[1] != 200 {
+		t.Fatalf("按种子限速应只接管未手动限速的种子, got=%v", got)
+	}
+}
+
+func TestPlanDirSharedCapSplitsAcrossTorrents(t *testing.T) {
+	rule := &state.SpeedPolicyRule{ID: "r1", Enabled: true, DownLimit: 100}
+	torrents := []*rpc.Torrent{
+		{ID: 1, Status: 4},
+		{ID: 2, Status: 4},
+	}
+	got := (&Service{}).planDir(state.SpeedDirectionDown, []*state.SpeedPolicyRule{rule}, torrents, nil, &state.State{})
+	if len(got) != 2 || got[1] != 50 || got[2] != 50 {
+		t.Fatalf("默认整组总上限应均分给组内种子, got=%v", got)
+	}
+}
+
 func TestAcquireTickHonorsContextCancellation(t *testing.T) {
 	s := &Service{tickSem: make(chan struct{}, 1)}
 	s.tickSem <- struct{}{}

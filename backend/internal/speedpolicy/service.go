@@ -163,6 +163,10 @@ func (s *Service) Tick(ctx context.Context) (*Result, error) {
 // planDir 计算某方向的接管计划：命中规则、正在运行、可被引擎接管的种子各分到多少。
 // 规则的某方向上限为 0 表示该方向不限制，引擎跳过；多条规则命中同一种子时
 // 取更严的那份（min），保证每个组的总和都不超过各自上限。
+//
+// 规则有两种限额模式：默认（PerTorrent=false）把组总上限扣除手动限速占用后的余量
+// 均分给组内可接管种子；PerTorrent=true 则给组内每颗可接管种子各自设到上限值，
+// 彼此不共享、也不为手动限速种子扣减。
 func (s *Service) planDir(dir string, rules []*state.SpeedPolicyRule, torrents []*rpc.Torrent,
 	siteNames map[int64][]string, st *state.State) map[int64]int64 {
 	desired := map[int64]int64{}
@@ -173,6 +177,20 @@ func (s *Service) planDir(dir string, rules []*state.SpeedPolicyRule, torrents [
 		}
 		if limit <= 0 {
 			continue // 0 = 该方向不限制
+		}
+		if rule.PerTorrent {
+			for _, t := range torrents {
+				if t == nil || !activeFor(t, dir) || !inScope(t, rule, siteNames[t.ID]) {
+					continue
+				}
+				if isFixed(t, dir, st) {
+					continue // 用户手动限速的种子保持原样
+				}
+				if cur, ok := desired[t.ID]; !ok || limit < cur {
+					desired[t.ID] = limit
+				}
+			}
+			continue
 		}
 		var autos []*rpc.Torrent
 		used := int64(0)

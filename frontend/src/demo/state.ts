@@ -1029,7 +1029,7 @@ export function seedPolicyClearLogs(): { cleared: boolean } {
 // —— 分组限速 ——
 
 let speedRules: SpeedPolicyRule[] = [
-  { id: 'sp-1', name: 'PT 组限速', enabled: true, downLimit: 20480, upLimit: 5120, sites: ['private-hd.club'], labels: [], nameMatch: '' },
+  { id: 'sp-1', name: 'PT 组限速', enabled: true, downLimit: 20480, upLimit: 5120, perTorrent: false, sites: ['private-hd.club'], labels: [], nameMatch: '' },
 ]
 const speedGuard: SpeedPolicyGuard = { enforce: false }
 

@@ -108,19 +108,21 @@ const (
 	SpeedDirectionUp   = "up"   // 上传
 )
 
-// SpeedPolicyRule 分组限速规则：命中站点/标签/名称的一组种子共享总速度上限。
+// SpeedPolicyRule 分组限速规则：命中站点/标签/名称的一组种子。
+// 默认（PerTorrent=false）为整组共享总速度上限：引擎每轮把「上限减去组内
+// 手动限速种子实际占用」后的余量均分给组内运行中且未单独限速的种子；
+// PerTorrent=true 时上限作用于组内每一个可接管的种子（各自封顶，不共享）。
 // 下载与上传可同时设置；填 0 表示该方向不限制（引擎不接管该方向）。
-// 引擎每轮把「上限减去组内手动限速种子实际占用」后的余量均分给
-// 组内运行中且未单独限速的种子，达到整组总和封顶的效果。
 type SpeedPolicyRule struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Enabled   bool     `json:"enabled"`
-	DownLimit int64    `json:"downLimit"` // KB/s，组内下载总上限；0 = 不限
-	UpLimit   int64    `json:"upLimit"`   // KB/s，组内上传总上限；0 = 不限
-	Sites     []string `json:"sites"`     // Tracker 站点（与做种策略同口径）
-	Labels    []string `json:"labels"`    // 标签
-	NameMatch string   `json:"nameMatch"` // 名称包含
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Enabled    bool     `json:"enabled"`
+	DownLimit  int64    `json:"downLimit"`  // KB/s，组内下载上限 / 单种下载上限；0 = 不限
+	UpLimit    int64    `json:"upLimit"`    // KB/s，组内上传上限 / 单种上传上限；0 = 不限
+	PerTorrent bool     `json:"perTorrent"` // true = 上限按每个种子生效，false = 整组共享总上限
+	Sites      []string `json:"sites"`      // Tracker 站点（与做种策略同口径）
+	Labels     []string `json:"labels"`     // 标签
+	NameMatch  string   `json:"nameMatch"`  // 名称包含
 }
 
 // SpeedPolicyGuard 组内总限速引擎开关
