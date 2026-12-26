@@ -24,6 +24,11 @@ const (
 	pongWait      = 60 * time.Second
 	pingPeriod    = 30 * time.Second
 	maxSendBuffer = 256
+
+	// backgroundPollInterval 无在线页面时的后台轮询间隔。
+	// 通知（下载完成、任务出错、下载器断连/恢复、Tracker 故障）由后端轮询检测生成，
+	// 不能因为没有页面打开就停止轮询；无人在线时适当降频，避免对下载器持续高频请求。
+	backgroundPollInterval = 15 * time.Second
 )
 
 var upgrader = websocket.Upgrader{
@@ -148,7 +153,7 @@ func (h *Hub) run(ctx context.Context) {
 			return
 		case client := <-h.register:
 			h.clients[client] = struct{}{}
-			// 首个客户端接入时刷新一次数据（无客户端期间未轮询，缓存可能过期）
+			// 首个客户端接入时立即刷新一次数据，不必等下一个后台轮询周期
 			if h.clientCount.Add(1) == 1 {
 				h.Bump()
 			}
@@ -178,8 +183,8 @@ func (h *Hub) run(ctx context.Context) {
 					// 发送缓冲区满，判定客户端过慢，断开。
 					// 计数必须在这里一起减掉：该 client 已从 map 移除，随后它的写协程
 					// 走到 unregister 分支会被「不在 map 里」挡住而不再递减，漏掉这一步
-					// clientCount 就永久大于真实值——pollLoop 从此不再停轮询（页面全关
-					// 也照轮不误），首个客户端接入的 Bump 补拉也永远触发不了。
+					// clientCount 就永久大于真实值——无页面时永远按前台频率轮询，
+					// 首个客户端接入的 Bump 补拉也永远触发不了。
 					delete(h.clients, client)
 					close(client.send)
 					h.clientCount.Add(-1)
@@ -191,23 +196,30 @@ func (h *Hub) run(ctx context.Context) {
 
 func (h *Hub) pollLoop(ctx context.Context) {
 	for {
-		// 无客户端时跳过拉取，避免对 Transmission 无意义的高频请求；
-		// 首个客户端接入时 Bump 会唤醒这里补一次
-		if h.clientCount.Load() > 0 {
-			h.pollLocked(ctx)
-		} else if !h.hasLastData() {
-			h.pollLocked(ctx) // 启动预热，保证静态首屏有数据
-		}
+		// 始终由后端轮询（参考 fnos-logmanager 的后台事件监控）：
+		// 通知生成不依赖是否有页面在线，否则关闭界面后下载完成、任务出错、
+		// 下载器断连与 Tracker 故障都不会产生通知；无客户端时仅降低轮询频率。
+		h.pollLocked(ctx)
 		if !h.wait(ctx) {
 			return
 		}
 	}
 }
 
+// pollDelay 本轮到下一轮的等待时长：有在线页面时遵守 poll_interval，
+// 无页面时至少间隔 backgroundPollInterval，兼顾通知时效与下载器负载。
+func (h *Hub) pollDelay() time.Duration {
+	d := h.getPollInterval()
+	if h.clientCount.Load() == 0 && d < backgroundPollInterval {
+		d = backgroundPollInterval
+	}
+	return d
+}
+
 // wait 等待一个轮询周期；期间被 Signal/Bump 唤醒则立即返回，
 // 返回 false 表示上下文已取消（进程退出）
 func (h *Hub) wait(ctx context.Context) bool {
-	timer := time.NewTimer(h.getPollInterval())
+	timer := time.NewTimer(h.pollDelay())
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -217,13 +229,6 @@ func (h *Hub) wait(ctx context.Context) bool {
 	case <-h.bump:
 		return true
 	}
-}
-
-// hasLastData 是否已有可推送的缓存数据
-func (h *Hub) hasLastData() bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.curTorrents != nil
 }
 
 // Signal 打断等待，尽快拉取一次（合并短时间内多次信号）
