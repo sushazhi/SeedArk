@@ -12,6 +12,14 @@ const TrackerErrorCode int64 = 2
 // 文件缺失）不属于此类。
 func IsTrackerLevelError(code int64) bool { return code == 1 || code == TrackerErrorCode }
 
+// TrackerActive 该种子当前是否会发起 tracker 宣告。
+// 暂停/停止（Status == 0）的种子不再宣告，tracker 列表里保留的只是暂停前（含
+// Transmission 停止时的 stopped 收尾宣告）的最后结果，属于陈旧状态，不能计入
+// tracker 健康度、告警通知与 MCP 诊断；与 ActiveError 对暂停种子的口径保持一致。
+func TrackerActive(t *Torrent) bool {
+	return t != nil && t.Status != 0
+}
+
 // ActiveError 种子当前是否存在需要展示与告警的活动错误。
 // 暂停/停止（Status == 0）的种子不再 announce，tracker 级错误只是暂停前残留的
 // 陈旧状态：继续算错误会让暂停种子永久标红，恢复做种后重新由 tracker 状态推导。

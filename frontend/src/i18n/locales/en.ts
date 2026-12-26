@@ -434,6 +434,8 @@ export default {
     trackerStatusTimeout: 'Timeout',
     trackerStatusFailed: 'Failed',
     trackerStatusPending: 'Pending',
+    trackerStatusPaused: 'Paused',
+    trackerPausedHint: 'Torrent is paused and no longer announces; this is the last result before pausing',
     trackerSeeders: 'Seeders',
     trackerLeechers: 'Leechers',
     trackerLastAnnounce: 'Last Announce',

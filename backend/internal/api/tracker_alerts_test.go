@@ -102,6 +102,40 @@ func TestDetectTrackerAlertsDownAndRepeat(t *testing.T) {
 	}
 }
 
+// TestDetectTrackerAlertsSkipsPausedTorrents 暂停/停止的种子不再宣告，tracker 列表里
+// 的失败是暂停前（或 Transmission stopped 收尾宣告）的残留，不应触发告警，也不计入受影响种子数。
+func TestDetectTrackerAlertsSkipsPausedTorrents(t *testing.T) {
+	svc, err := notify.New("")
+	if err != nil {
+		t.Fatalf("notify.New: %v", err)
+	}
+	hub := &Hub{notify: svc}
+	const now = int64(1_700_000_000)
+	count := func() int { return svc.List(notify.ListQuery{}).Total }
+
+	// 全部暂停：即使残留失败时间已超过 10 分钟也不通知
+	pausedOnly := []*models.Torrent{
+		alertTorrent(1, 0, now-3600, alertStat("paused.example", false, "Timeout", now-3600, false)),
+	}
+	hub.detectTrackerAlerts(pausedOnly, now)
+	if got := count(); got != 0 {
+		t.Fatalf("暂停种子的残留失败不应通知，得到 %d 条", got)
+	}
+
+	// 混合：只统计仍在宣告的种子，受影响数为 1 而不是 2
+	hub.detectTrackerAlerts([]*models.Torrent{
+		alertTorrent(2, 0, now-3600, alertStat("mix.example", false, "Timeout", now-15*60, false)),
+		alertTorrent(3, 6, now, alertStat("mix.example", false, "Timeout", now-15*60, false)),
+	}, now)
+	items := svc.List(notify.ListQuery{}).Items
+	if len(items) != 1 {
+		t.Fatalf("应通知 1 条，得到 %d 条", len(items))
+	}
+	if items[0].Params["count"] != "1" {
+		t.Fatalf("受影响种子数应排除暂停种子，得到 %q", items[0].Params["count"])
+	}
+}
+
 // TestDetectTrackerAlertsEstimatedTimestampWaits 验证 qBittorrent 的估算宣告时间
 // 不会被当作故障起点：即使估算时间在数小时前，也要从首次观察到失败起等满 10 分钟。
 func TestDetectTrackerAlertsEstimatedTimestampWaits(t *testing.T) {

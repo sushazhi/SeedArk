@@ -824,7 +824,12 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
   ]
 
   // Tracker 状态（工作中/超时/失败/未汇报）
+  // 暂停的种子不再宣告，trackerStats 里是暂停前的残留结果（Transmission 还会留下一次
+  // stopped 收尾宣告的失败），不能按红色「失败」展示，避免误以为暂停后还在报错。
   const renderTrackerStatus = (r: Record<string, unknown>) => {
+    if (detail?.status === 0) {
+      return <span className="text-gray-500 dark:text-gray-400" title={t('detail.trackerPausedHint')}>{t('detail.trackerStatusPaused')}</span>
+    }
     if (r.lastAnnounceTimedOut) return <span className="text-amber-700 dark:text-amber-300">{t('detail.trackerStatusTimeout')}</span>
     if (r.lastAnnounceSucceeded) return <span className="text-green-600 dark:text-green-400">{t('detail.trackerStatusOk')}</span>
     if (!(r.lastAnnounceTime as number)) return <span className="text-gray-400">{t('detail.trackerStatusPending')}</span>
@@ -965,6 +970,8 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
               size="sm"
               variant="outline"
               className="h-8 text-footnote"
+              disabled={detail.status === 0}
+              title={detail.status === 0 ? t('detail.trackerPausedHint') : undefined}
               onClick={() => { void actions.reannounce(detail.id) }}
             >
               {t('detail.reannounce')}

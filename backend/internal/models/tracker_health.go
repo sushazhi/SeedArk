@@ -27,6 +27,7 @@ type TrackerHostHealth struct {
 }
 
 // AggregateTrackerHealth 按 host 聚合宣告健康度（纯函数，便于单测）。
+// 暂停/停止的种子不参与聚合：它们不再宣告，tracker 结果是暂停前的残留。
 func AggregateTrackerHealth(torrents []*Torrent, now int64) []TrackerHostHealth {
 	type hostAgg struct {
 		count, announced, failing, rejected, torrentLevel int
@@ -35,7 +36,9 @@ func AggregateTrackerHealth(torrents []*Torrent, now int64) []TrackerHostHealth 
 	}
 	byHost := map[string]*hostAgg{}
 	for _, t := range torrents {
-		if t == nil {
+		// 暂停/停止的种子不再宣告，tracker 列表里的失败只是暂停前（或 Transmission
+		// 停止时 stopped 收尾宣告）的残留结果，不能当成站点正在故障来统计与告警。
+		if !TrackerActive(t) {
 			continue
 		}
 		// 同一个种子可能在同一个 host 上有多个 announce 入口（多 tier / 多域名解析）。
@@ -177,7 +180,8 @@ func AggregateTrackerHealth(torrents []*Torrent, now int64) []TrackerHostHealth 
 }
 
 // UsedTrackerStats 「真在用」的 tracker：同种里存在宣告过的，就只看宣告过的；
-// 一个都没有宣告（例如全部暂停）时保留全部，避免把停止状态误报成故障。
+// 一个都没有宣告（例如刚添加还没到宣告点）时保留全部，避免把未宣告状态误报成故障。
+// 暂停/停止的种子由调用方先用 TrackerActive 过滤，不进入聚合。
 func UsedTrackerStats(t *Torrent) []TrackerStat {
 	stats := t.TrackerStats
 	if len(stats) == 0 {

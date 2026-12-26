@@ -14,7 +14,7 @@ func stat(host, announce string, state int64, ok bool, result string, at int64) 
 }
 
 func torrent(id int64, activity int64, stats ...models.TrackerStat) *models.Torrent {
-	return &models.Torrent{ID: id, ActivityDate: activity, TrackerStats: stats}
+	return &models.Torrent{ID: id, Status: 6, ActivityDate: activity, TrackerStats: stats}
 }
 
 func TestClassifyTrackerStat(t *testing.T) {
@@ -50,19 +50,30 @@ func TestUsedTrackerStats(t *testing.T) {
 		t.Fatalf("备用域应被排除，得到 %+v", got)
 	}
 
-	// 全部未宣告（暂停中）→ 保留全部，避免把停止状态误报成故障
+	// 全部未宣告（刚添加还没到宣告点）→ 保留全部，避免把未宣告状态误报成故障
 	stopped := torrent(2, 1000,
 		stat("a", "", 0, false, "Timeout", 0),
 		stat("b", "", 0, false, "Timeout", 0),
 	)
+	stopped.Status = 0
 	if got := models.UsedTrackerStats(stopped); len(got) != 2 {
-		t.Fatalf("暂停中的种子应保留全部 tracker，得到 %d 个", len(got))
+		t.Fatalf("未宣告的种子应保留全部 tracker，得到 %d 个", len(got))
 	}
 	// 但聚合结果里它们只能是 ok：没宣告过就没有「故障」可谈
 	for _, h := range aggregateTrackerHealth([]*models.Torrent{stopped}, 2000) {
 		if h.State != "ok" || h.Failing != 0 {
-			t.Fatalf("暂停中的种子不应产生故障记录，得到 %+v", h)
+			t.Fatalf("未宣告的种子不应产生故障记录，得到 %+v", h)
 		}
+	}
+}
+
+// TestAggregateTrackerHealthSkipsPausedTorrents 暂停种子残留的 tracker 失败不能进入诊断结果。
+func TestAggregateTrackerHealthSkipsPausedTorrents(t *testing.T) {
+	const now = int64(1_700_000_000)
+	paused := torrent(9, now-3600, stat("paused.example", "https://paused.example/announce", 4, false, "Timeout", now-3600))
+	paused.Status = 0
+	if got := aggregateTrackerHealth([]*models.Torrent{paused}, now); len(got) != 0 {
+		t.Fatalf("暂停种子不应产生 tracker 健康度记录，得到 %+v", got)
 	}
 }
 

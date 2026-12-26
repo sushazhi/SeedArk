@@ -432,6 +432,8 @@ export default {
     trackerStatusTimeout: '超时',
     trackerStatusFailed: '失败',
     trackerStatusPending: '未汇报',
+    trackerStatusPaused: '已暂停',
+    trackerPausedHint: '种子已暂停，不再向 Tracker 宣告；这里显示的是暂停前的最后结果',
     trackerSeeders: '做种',
     trackerLeechers: '下载',
     trackerLastAnnounce: '最近汇报',

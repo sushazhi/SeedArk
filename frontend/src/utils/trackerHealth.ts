@@ -35,8 +35,8 @@ export function classifyAnnounce(ts: TrackerStat): TrackerFailure {
 /**
  * 一个种子「真在用」的 tracker。
  * 一个 tracker 从没宣告过、而同种的兄弟 tracker 宣告过，它只是备用域，从没被需要过；
- * 它的失败不能算作故障，否则侧栏天天误报。停止的种子一个都不宣告，于是保留全部
- * tracker —— 否则下载器重启后健康度列表会瞬间清空。
+ * 它的失败不能算作故障，否则侧栏天天误报。
+ * 暂停/停止的种子由调用方先用 trackerActive 过滤，不进入聚合。
  */
 export function usedTrackers(t: Torrent): TrackerStat[] {
   const stats = t.trackerStats ?? []
@@ -45,12 +45,23 @@ export function usedTrackers(t: Torrent): TrackerStat[] {
   return anyAnnounced ? stats.filter(hasAnnounced) : stats
 }
 
+/**
+ * 该种子当前是否会向 tracker 宣告。
+ * 暂停/停止（status 0）的种子不再宣告，trackerStats 里保留的只是暂停前（含
+ * Transmission 停止时的 stopped 收尾宣告）的最后结果，不能当成站点正在故障来统计。
+ * 与后端 models.TrackerActive / ActiveError 的暂停口径保持一致。
+ */
+export function trackerActive(t: Torrent): boolean {
+  return t.status !== 0
+}
+
 // 严重度排序：主机级 > 被拒 > 种子级。主机级意味着整站不可达，影响面最大；
 // 种子级（站点已删种）只关乎这一个种子，最轻。
 const FAILURE_RANK: Record<TrackerFailure, number> = { ok: 0, torrent: 1, rejected: 2, tracker: 3 }
 
-/** 该种子内最严重的 tracker 故障（供侧栏站点行标点） */
+/** 该种子内最严重的 tracker 故障（供侧栏站点行标点）；暂停的种子不计 */
 export function worstFailure(t: Torrent): TrackerFailure {
+  if (!trackerActive(t)) return 'ok'
   let worst: TrackerFailure = 'ok'
   for (const ts of usedTrackers(t)) {
     const c = classifyAnnounce(ts)
@@ -129,6 +140,9 @@ export interface ComputedHealth {
  *   起始时间带入新的故障里（表现为刚重开就显示「已连续数小时」）。
  *
  * 注意：本函数会**就地**更新 `memory`，返回值用 dirty 告知是否需要落盘。
+ *
+ * 暂停/停止（status 0）的种子不参与聚合：它们不再宣告，trackerStats 里的失败
+ * 只是暂停前的残留，计入会让站点一直标红/告警。
  */
 export function computeTrackerHealth(
   torrents: Torrent[],
@@ -142,6 +156,7 @@ export function computeTrackerHealth(
   >()
 
   for (const t of torrents) {
+    if (!trackerActive(t)) continue
     const seen = new Set<string>()
     for (const ts of usedTrackers(t)) {
       const host = hostOf(ts.announce, ts.host)
@@ -232,10 +247,11 @@ export function computeTrackerHealth(
   return { list, dirty }
 }
 
-/** 受影响种子：按 host 反查（用「真在用的 tracker」口径，与健康度一致） */
+/** 受影响种子：按 host 反查（用「真在用的 tracker」口径，与健康度一致）；暂停的种子不计 */
 export function affectedByHost(torrents: Torrent[]): Map<string, number[]> {
   const map = new Map<string, number[]>()
   for (const t of torrents) {
+    if (!trackerActive(t)) continue
     const seen = new Set<string>()
     for (const ts of usedTrackers(t)) {
       const host = hostOf(ts.announce, ts.host)

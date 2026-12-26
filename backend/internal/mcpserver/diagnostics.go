@@ -51,7 +51,7 @@ func (s *Server) getTrackerHealth(ctx context.Context, _ *mcp.CallToolRequest, _
 		"hosts":    out,
 		"problems": problems,
 		"total":    len(out),
-		"note": "口径：只统计「真在用」的 tracker（同种里从未宣告过的备用域不算）；" +
+		"note": "口径：只统计「真在用」的 tracker（同种里从未宣告过的备用域不算，暂停/停止的种子不计入）；" +
 			"持续失败 ≥10 分钟才算 down；rejected=站点拒绝本客户端（白名单/封禁/UA），" +
 			"torrentLevel=种子级失败（未注册，通常意味着站点已删种）。本工具不持久化首次失败时间，since 基于最近一次宣告时间",
 	}
