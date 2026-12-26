@@ -12,21 +12,15 @@ import (
 	"time"
 )
 
-func shrinkClawBotTimings(t *testing.T) {
-	t.Helper()
-	prevWindow, prevGap, prevDelays := clawBotBatchWindow, clawBotMinSendGap, clawBotRetryDelays
-	clawBotBatchWindow = 20 * time.Millisecond
-	clawBotMinSendGap = 10 * time.Millisecond
-	clawBotRetryDelays = []time.Duration{10 * time.Millisecond}
-	t.Cleanup(func() {
-		clawBotBatchWindow, clawBotMinSendGap, clawBotRetryDelays = prevWindow, prevGap, prevDelays
-	})
+// shrinkClawBotTimings 缩短该服务实例的投递节奏，避免单测等满默认窗口与重试间隔。
+func shrinkClawBotTimings(svc *Service) {
+	svc.clawBatchWindow = 20 * time.Millisecond
+	svc.clawMinSendGap = 10 * time.Millisecond
+	svc.clawRetryDelays = []time.Duration{10 * time.Millisecond}
 }
 
 // 同一突发窗口内的多条通知应合并成一条消息发送；首次 5xx 后应自动重试并成功。
 func TestClawBotBatchDeliveryMergesAndRetries(t *testing.T) {
-	shrinkClawBotTimings(t)
-
 	var mu sync.Mutex
 	var texts []string
 	var attempts atomic.Int32
@@ -60,6 +54,7 @@ func TestClawBotBatchDeliveryMergesAndRetries(t *testing.T) {
 	defer srv.Close()
 
 	svc, _ := New("")
+	shrinkClawBotTimings(svc)
 	svc.clawbotBase = srv.URL
 	if err := svc.SaveChannels([]Channel{{Type: ChannelWeChatClawBot, Enabled: true, Config: map[string]string{
 		"botToken": "claw-token", "accountId": "acc-1", "toUser": "wx_user@im.wechat",

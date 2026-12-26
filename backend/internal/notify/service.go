@@ -133,10 +133,13 @@ type Service struct {
 	clawPollDisabled bool
 
 	// 微信 ClawBot 串行投递队列：合并突发通知、限制发送间隔、瞬时失败重试
-	clawQueueMu  sync.Mutex
-	clawQueue    []clawQueuedNotification
-	clawQueueRun bool
-	clawLastSent time.Time
+	clawQueueMu     sync.Mutex
+	clawQueue       []clawQueuedNotification
+	clawQueueRun    bool
+	clawLastSent    time.Time
+	clawBatchWindow time.Duration
+	clawMinSendGap  time.Duration
+	clawRetryDelays []time.Duration
 
 	// QQ 机器人扫码绑定状态
 	qqBindBase string

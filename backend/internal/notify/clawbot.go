@@ -28,18 +28,44 @@ const (
 	clawBotMaxAttempts    = 3
 	// clawBotStaleTokenAge 超过该时长未收到用户新消息时，context_token 很可能已失效。
 	clawBotStaleTokenAge = 6 * time.Hour
+	// defaultClawBotBatchWindow 通知合并窗口：窗口内到达的多条通知合并成一条微信消息发送，
+	// 减少并发推送触发的限流与 24 小时 10 条主动消息配额的消耗。
+	defaultClawBotBatchWindow = 800 * time.Millisecond
+	// defaultClawBotMinSendGap 相邻两次发送的最小间隔，避免短时间内连续下行被服务端拒绝。
+	defaultClawBotMinSendGap = 1500 * time.Millisecond
 )
 
-// 投递节奏参数（变量便于单测缩短等待时间）。
-var (
-	// clawBotBatchWindow 通知合并窗口：窗口内到达的多条通知合并成一条微信消息发送，
-	// 减少并发推送触发的限流与 24 小时 10 条主动消息配额的消耗。
-	clawBotBatchWindow = 800 * time.Millisecond
-	// clawBotMinSendGap 相邻两次发送的最小间隔，避免短时间内连续下行被服务端拒绝。
-	clawBotMinSendGap = 1500 * time.Millisecond
-	// clawBotRetryDelays 每次重试前的等待时长（仅针对连接失败与 5xx 等瞬时错误）。
-	clawBotRetryDelays = []time.Duration{1500 * time.Millisecond, 3 * time.Second}
-)
+// defaultClawBotRetryDelays 每次重试前的等待时长（仅针对连接失败与 5xx 等瞬时错误）。
+var defaultClawBotRetryDelays = []time.Duration{1500 * time.Millisecond, 3 * time.Second}
+
+// 投递节奏参数优先取服务实例字段（单测可缩短等待时间），未设置时回退默认值。
+func (s *Service) clawBotBatchWindow() time.Duration {
+	if s.clawBatchWindow > 0 {
+		return s.clawBatchWindow
+	}
+	return defaultClawBotBatchWindow
+}
+
+func (s *Service) clawBotMinSendGap() time.Duration {
+	if s.clawMinSendGap > 0 {
+		return s.clawMinSendGap
+	}
+	return defaultClawBotMinSendGap
+}
+
+func (s *Service) clawBotRetryDelay(idx int) time.Duration {
+	delays := defaultClawBotRetryDelays
+	if len(s.clawRetryDelays) > 0 {
+		delays = s.clawRetryDelays
+	}
+	if idx < 0 || len(delays) == 0 {
+		return time.Second
+	}
+	if idx >= len(delays) {
+		idx = len(delays) - 1
+	}
+	return delays[idx]
+}
 
 // errClawBotSessionExpired 微信侧登录会话失效（HTTP 401/403 或 ret=-14），需重新扫码登录。
 var errClawBotSessionExpired = errors.New("微信 ClawBot 登录已过期")
@@ -717,7 +743,7 @@ func (s *Service) enqueueClawBotDelivery(ch Channel, n Notification) {
 func (s *Service) clawBotDeliveryLoop() {
 	for {
 		// 等待合并窗口，让同一突发内的多条通知攒成一条微信消息。
-		time.Sleep(clawBotBatchWindow)
+		time.Sleep(s.clawBotBatchWindow())
 		s.clawQueueMu.Lock()
 		batch := s.clawQueue
 		s.clawQueue = nil
@@ -738,7 +764,7 @@ func (s *Service) deliverClawBotBatch(batch []clawQueuedNotification) {
 		items = append(items, it.n)
 	}
 	n := mergeClawBotBatch(items)
-	if wait := clawBotMinSendGap - time.Since(s.clawLastSent); wait > 0 {
+	if wait := s.clawBotMinSendGap() - time.Since(s.clawLastSent); wait > 0 {
 		time.Sleep(wait)
 	}
 	var err error
@@ -748,14 +774,7 @@ func (s *Service) deliverClawBotBatch(batch []clawQueuedNotification) {
 		if err == nil || !clawBotRetryable(err) || attempt == clawBotMaxAttempts {
 			break
 		}
-		delay := time.Second
-		if n := len(clawBotRetryDelays); n > 0 {
-			idx := attempt - 1
-			if idx >= n {
-				idx = n - 1
-			}
-			delay = clawBotRetryDelays[idx]
-		}
+		delay := s.clawBotRetryDelay(attempt - 1)
 		slog.Info("通知：微信 ClawBot 发送失败，稍后重试", "attempt", attempt, "count", len(items), "delay", delay, "err", err)
 		time.Sleep(delay)
 	}
