@@ -11,6 +11,12 @@
 - 若因权限、网络、运行环境或外部服务导致无法完成验证，明确说明阻塞原因、未完成项目及影响，不得声称验证通过。
 - 最终汇报测试范围、各项结果、失败及修复情况，并附上对应最新提交的工作流链接。
 
+## 平台边界
+
+- SeedArk 同时发行 fnOS 与 Docker/Web 版本。fnOS 专属能力（宿主 SDK、`TRIM_*`、目录授权、语义路径、平台专属路由）只能放在前端 `frontend/src/platform/fnos*` 与后端 `backend/internal/platform/fnos/` 适配层中。
+- 通用 `App.tsx`、`api/`、`stores/` 与业务组件不得 import 平台专属实现；平台启动逻辑通过 `HostPlatform.start()` 或 `Platform.RegisterRoutes()` 挂载，通用文案不得写死具体应用名。
+- 修改平台代码后运行 `python3 scripts/check_platform_boundaries.py`；CI 也会拦截越过边界的改动。
+
 ## 变更维护
 
 - 用户要求的多步任务应持续执行至完成，不要无故中途停下或反复请求确认。
