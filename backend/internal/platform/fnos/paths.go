@@ -50,10 +50,10 @@ func (h *pathHandler) convert(c *gin.Context) {
 	}
 	m, err := h.tc.Convert(c.Request.Context(), body.Paths, normalizeLanguage(body.Language))
 	if err != nil {
-		// 降为 debug：飞牛开放平台的 trim.file.convertPath 目前是宿主侧故障
-		// （实测任意 payload 均返回 500/200006，qBittorrent、logmanager 调同一端点同样失败，
-		// 但它们静默降级所以用户无感）。该端点在每次启动/新目录出现时都会被调用，
-		// 保持 warn 只会在日志里持续刷屏；真机排障时把 LOG_LEVEL 调成 debug 即可复现。
+		// 降为 debug：转换属展示增强，失败时静默回退原始路径，不打断 UI。
+		// 常见失败原因是开放 API 网关按 manifest.appname 识别调用方（见 trimapi.go
+		// resolveTrimAppName），包名调整后 appName 对不上会被当作「非本机应用」拒绝；
+		// 真机排障时把 LOG_LEVEL 调成 debug 即可看到具体错误。
 		slog.Debug("语义路径转换不可用", "err", err)
 		respond(c, gin.H{"available": false, "map": gin.H{}})
 		return

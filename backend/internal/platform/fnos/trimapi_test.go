@@ -17,7 +17,7 @@ import (
 )
 
 func newTestClient(srv *httptest.Server, token string) *trimPathClient {
-	return &trimPathClient{base: srv.URL, do: srv.Client(), token: func() string { return token }}
+	return &trimPathClient{base: srv.URL, do: srv.Client(), token: func() string { return token }, appName: "Test-App"}
 }
 
 func TestTrimPathConvertSuccess(t *testing.T) {
@@ -50,8 +50,8 @@ func TestTrimPathConvertSuccess(t *testing.T) {
 	if gotAuth != "Bearer tok" {
 		t.Errorf("Authorization = %q", gotAuth)
 	}
-	if gotReq != trimConvertEndpoint || gotAppName != "transmission" {
-		t.Errorf("req = %q, appName = %q", gotReq, trimAppName)
+	if gotReq != trimConvertEndpoint || gotAppName != "Test-App" {
+		t.Errorf("req = %q, appName = %q", gotReq, gotAppName)
 	}
 	if gotLang != "zh-CN" {
 		t.Errorf("language = %q", gotLang)
@@ -131,6 +131,43 @@ func TestTrimPathConvertNoToken(t *testing.T) {
 	_, err := newTestClient(srv, "").Convert(context.Background(), []string{"/vol1/a"}, "zh-CN")
 	if !errors.Is(err, ErrTrimUnavailable) {
 		t.Fatalf("期望 ErrTrimUnavailable，实际 %v", err)
+	}
+}
+
+func TestTrimPathConvertNoAppName(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("无法确定应用标识时不应发起请求")
+	}))
+	defer srv.Close()
+	c := newTestClient(srv, "tok")
+	c.appName = ""
+	_, err := c.Convert(context.Background(), []string{"/vol1/a"}, "zh-CN")
+	if !errors.Is(err, ErrTrimUnavailable) {
+		t.Fatalf("期望 ErrTrimUnavailable，实际 %v", err)
+	}
+}
+
+// appName 必须是 manifest 包名：优先 TRIM_APPNAME，其次从网关前缀 /app/{appname} 推导。
+func TestResolveTrimAppName(t *testing.T) {
+	t.Setenv("TRIM_APPNAME", "")
+	t.Setenv("TRIM_APP_NAME", "")
+	if got := resolveTrimAppName("/app/Transmission-SeedArk"); got != "Transmission-SeedArk" {
+		t.Fatalf("从网关前缀推导 appName = %q", got)
+	}
+	if got := resolveTrimAppName("/app/Transmission-SeedArk/"); got != "Transmission-SeedArk" {
+		t.Fatalf("带尾斜杠的网关前缀 appName = %q", got)
+	}
+	if got := resolveTrimAppName(""); got != "" {
+		t.Fatalf("无来源时 appName 应为空，实际 %q", got)
+	}
+	t.Setenv("TRIM_APPNAME", "Transmission-SeedArk")
+	if got := resolveTrimAppName("/app/old-name"); got != "Transmission-SeedArk" {
+		t.Fatalf("TRIM_APPNAME 应优先于网关前缀，实际 %q", got)
+	}
+	t.Setenv("TRIM_APPNAME", "")
+	t.Setenv("TRIM_APP_NAME", "Custom-App")
+	if got := resolveTrimAppName("/app/old-name"); got != "Custom-App" {
+		t.Fatalf("TRIM_APP_NAME 应作为后备，实际 %q", got)
 	}
 }
 
@@ -217,8 +254,9 @@ func TestTrimPathConvertOverUnixSocket(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close(); _ = ln.Close() })
 
 	c := &trimPathClient{
-		base:   trimAPIURL,
-		socket: sock,
+		base:    trimAPIURL,
+		socket:  sock,
+		appName: "Test-App",
 		do: &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", sock)

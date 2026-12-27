@@ -19,7 +19,6 @@ import (
 // 官方规范：token 每次从进程环境读取，不持久化、不打印；错误信息不得包含 token。
 const (
 	trimConvertEndpoint = "trim.file.convertPath"
-	trimAppName         = "transmission"
 	trimAPIURL          = "http://localhost/api/v1/trimapp"
 	trimSocketEnv       = "TRIM_API_SOCKET"
 	defaultTrimSocket   = "/var/run/trim_open_gateway_apiscope.socket"
@@ -27,24 +26,47 @@ const (
 	trimRequestTimeout  = 5 * time.Second
 )
 
-// ErrTrimUnavailable 表示开放 API 无法使用（无 token 等），调用方应按「不可用」处理而非故障
+// ErrTrimUnavailable 表示开放 API 无法使用（无 token、无法确定应用标识等），调用方应按「不可用」处理而非故障
 var ErrTrimUnavailable = errors.New("trim open api unavailable")
 
 type trimPathClient struct {
-	base   string
-	socket string
-	do     *http.Client
-	token  func() string
+	base    string
+	socket  string
+	do      *http.Client
+	token   func() string
+	appName string
 }
 
-func newTrimPathClient() *trimPathClient {
+// resolveTrimAppName 解析当前应用的 manifest 包标识（appName）。
+// 开放 API 网关按 appName 识别调用方：写死旧包名或别的应用名会被当作
+// 「非本机应用」拒绝，语义路径转换随之全部退回原始路径。
+// 优先取宿主注入的 TRIM_APPNAME（来自 manifest.appname），其次从网关前缀
+// /app/{appname} 推导，避免包名调整后还要同步改代码。
+func resolveTrimAppName(gatewayPrefix string) string {
+	for _, key := range []string{"TRIM_APPNAME", "TRIM_APP_NAME"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	v := strings.TrimRight(strings.TrimSpace(gatewayPrefix), "/")
+	if i := strings.LastIndex(v, "/"); i >= 0 {
+		v = v[i+1:]
+	}
+	if v == "" || v == "." || v == ".." {
+		return ""
+	}
+	return v
+}
+
+func newTrimPathClient(gatewayPrefix string) *trimPathClient {
 	socket := os.Getenv(trimSocketEnv)
 	if socket == "" {
 		socket = defaultTrimSocket
 	}
 	return &trimPathClient{
-		base:   trimAPIURL,
-		socket: socket,
+		base:    trimAPIURL,
+		socket:  socket,
+		appName: resolveTrimAppName(gatewayPrefix),
 		do: &http.Client{
 			Timeout: trimRequestTimeout,
 			Transport: &http.Transport{
@@ -104,7 +126,7 @@ func parseConvertRes(data []byte) (items []trimConverted, status int, ok bool) {
 
 // Convert 批量把内部路径转成语义路径，返回 原始路径→语义路径 映射；宿主未返回的项不写入映射。
 func (t *trimPathClient) Convert(ctx context.Context, paths []string, language string) (map[string]string, error) {
-	if t.token() == "" {
+	if t.token() == "" || strings.TrimSpace(t.appName) == "" {
 		return nil, ErrTrimUnavailable
 	}
 	seen := make(map[string]struct{}, len(paths))
@@ -137,7 +159,7 @@ func (t *trimPathClient) convert(ctx context.Context, data trimConvertData) (map
 	body, err := json.Marshal(trimConvertReq{
 		ReqID:   trimReqID(),
 		Req:     trimConvertEndpoint,
-		AppName: trimAppName,
+		AppName: t.appName,
 		Data:    data,
 	})
 	if err != nil {
