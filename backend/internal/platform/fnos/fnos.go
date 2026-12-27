@@ -61,4 +61,5 @@ func (p *Platform) FileAccess() platform.FileAccess { return p.fileAccess }
 // 应用更新不走应用内下载，统一由 fnOS 应用中心分发。
 func (p *Platform) RegisterRoutes(g *gin.RouterGroup) {
 	g.POST("/paths/semantic", p.paths.convert)
+	g.GET("/session/check-dir", p.checkDir)
 }

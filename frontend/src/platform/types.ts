@@ -12,6 +12,8 @@ export type Capability =
   | 'fs.pickFiles'
   /** 从宿主文件选择器挑目录 */
   | 'fs.pickFolder'
+  /** 向宿主申请把某个已知路径授权给当前应用（fnOS 允许访问的文件夹） */
+  | 'fs.authorizePath'
   /** 在宿主文件管理器中定位目录 */
   | 'fs.revealPath'
   /** 由宿主统一认证，无需本机登录 */
@@ -38,12 +40,19 @@ export interface HostPlatform {
   readonly capabilities: ReadonlySet<Capability>
   /** 探测宿主能力；可重复调用 */
   init(): Promise<void>
+  /**
+   * 平台探测完成后的宿主专属启动逻辑（可选）。
+   * 由 PlatformProvider 在确认当前平台后调用一次；通用/Web 平台不实现。
+   */
+  start?(): void
   /** 是否具备某项能力 */
   can(c: Capability): boolean
   /** 从宿主选择文件，返回路径列表；不支持或用户取消时返回 null */
   pickFiles(opts?: PickOptions): Promise<string[] | null>
   /** 从宿主选择单个目录，返回路径；不支持或用户取消时返回 null */
   pickFolder(): Promise<string | null>
+  /** 请求宿主把已知路径授权给当前应用；成功返回 true */
+  authorizePath(path: string): Promise<boolean>
   /** 在宿主文件管理器中定位目录，成功返回 true */
   revealPath(path: string): Promise<boolean>
   /** 宿主环境信息（主题 / 语言），通用平台为空对象 */

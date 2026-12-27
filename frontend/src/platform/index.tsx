@@ -35,7 +35,13 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     let active = true
     void resolvePlatform()
       .then((platform) => {
-        if (active) setState({ platform, ready: true })
+        if (!active) return
+        try {
+          platform.start?.()
+        } catch {
+          // 平台启动逻辑失败不阻断应用启动
+        }
+        setState({ platform, ready: true })
       })
       .catch(() => {
         // 探测失败一律降级为通用平台，不阻断应用启动
@@ -57,6 +63,7 @@ export function usePlatform() {
       can: (c: Capability) => platform.can(c),
       pickFiles: (opts?: PickOptions) => platform.pickFiles(opts),
       pickFolder: () => platform.pickFolder(),
+      authorizePath: (path: string) => platform.authorizePath(path),
       revealPath: (path: string) => platform.revealPath(path),
       /** 宿主环境信息（主题 / 语言） */
       env: platform.env,

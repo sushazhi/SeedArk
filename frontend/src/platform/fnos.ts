@@ -1,19 +1,26 @@
 import type { Capability, HostEnv, HostPlatform, PickOptions } from './types'
+import { startDirPermissionRepair } from './fnosDirRepair'
 
 /** 飞牛 fnOS 宿主提供的能力全集（探测成功后整体启用） */
 const CAPABILITIES: readonly Capability[] = [
   'fs.pickFiles',
   'fs.pickFolder',
+  'fs.authorizePath',
   'fs.revealPath',
   'auth.passwordless',
   'paths.semantic',
 ]
+
+// 共享空间路径必须走 authorizeSharedFile 通道；用户空间路径走 authorizeUserFile。
+const SHARED_PATH_RE = /\/(?:@appshare|@team|@timemachine)\//i
 
 // @trimjs/web-app 实际暴露的 API 子集（只导出 TrimApp 类，方法均为实例方法）
 interface TrimAppInstance {
   getPlatformConfig(): Promise<unknown>
   openFileManager(path: string): Promise<unknown>
   pickUserFile(params?: Record<string, unknown>): Promise<{ data?: string[] } | undefined>
+  authorizeUserFile(path: string): Promise<{ code?: number; msg?: string; data?: unknown } | undefined>
+  authorizeSharedFile(path: string): Promise<{ code?: number; msg?: string; data?: unknown } | undefined>
 }
 
 type TrimAppCtor = new () => TrimAppInstance
@@ -68,6 +75,14 @@ export async function createFnOSPlatform(): Promise<HostPlatform> {
 
     can: (c) => caps.has(c),
 
+    start() {
+      // 仅 fnOS 宿主：包名/账号变更后旧下载目录 ACL 可能未授权给新账号，
+      // 在宿主内通过官方授权通道自动补授权。Docker/Web 平台不会加载本模块。
+      if (caps.has('fs.authorizePath')) {
+        startDirPermissionRepair((path) => platform.authorizePath(path))
+      }
+    },
+
     async pickFiles(opts?: PickOptions) {
       const Ctor = await app()
       if (!Ctor) return null
@@ -85,6 +100,20 @@ export async function createFnOSPlatform(): Promise<HostPlatform> {
     async pickFolder() {
       const files = await platform.pickFiles({ directory: true, multiple: false })
       return files?.[0] ?? null
+    },
+
+    async authorizePath(path: string) {
+      const Ctor = await app()
+      if (!Ctor || !path) return false
+      try {
+        const inst = new Ctor()
+        const shared = SHARED_PATH_RE.test(path) || /^\/share\//i.test(path)
+        const res = shared ? await inst.authorizeSharedFile(path) : await inst.authorizeUserFile(path)
+        if (!res) return false
+        return typeof res.code !== 'number' || res.code === 0
+      } catch {
+        return false
+      }
     },
 
     async revealPath(path: string) {

@@ -19,6 +19,9 @@ export const webPlatform: HostPlatform = {
   async pickFolder() {
     return null
   },
+  async authorizePath() {
+    return false
+  },
   async revealPath() {
     return false
   },
