@@ -5,6 +5,7 @@ interface Props {
   /** 进度 0~1 */
   value: number
   error?: boolean
+  warning?: boolean
   className?: string
 }
 
@@ -16,7 +17,7 @@ interface Props {
  * 完成态（value >= 1）压淡填充、数字转中性灰；错误态保留语义红、不加外发光；
  * 0% 仍保留细轨道。
  */
-export function ProgressBar({ value, error, className }: Props) {
+export function ProgressBar({ value, error, warning, className }: Props) {
   const clamped = Math.min(1, Math.max(0, value))
   const done = clamped >= 1
   const label = formatPercent(clamped, 0)
@@ -26,6 +27,7 @@ export function ProgressBar({ value, error, className }: Props) {
         'tm-progress',
         done && 'tm-progress--done',
         error && 'tm-progress--error',
+        warning && 'tm-progress--warning',
         className,
       )}
       role="progressbar"
@@ -39,6 +41,7 @@ export function ProgressBar({ value, error, className }: Props) {
             'tm-progress-fill',
             done && 'tm-progress-fill--done',
             error && 'tm-progress-fill--error',
+            warning && 'tm-progress-fill--warning',
           )}
           style={{ transform: `scaleX(${clamped})` }}
         />

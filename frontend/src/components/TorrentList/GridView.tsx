@@ -5,7 +5,7 @@ import { useAppStore } from '@/stores/appStore'
 import { formatBytes, formatDuration, formatRatio, formatSpeed } from '@/utils/format'
 import { translateError } from '@/utils/errorText'
 import { tagColor } from '@/utils/tagColor'
-import { hasActiveError } from '@/utils/status'
+import { hasActiveError, isTrackerWarning } from '@/utils/status'
 import { StatusTag } from '@/components/status/StatusTag'
 import type { EditMode, EditTarget, MenuCtx } from '@/components/TorrentMenu'
 import { buildTorrentMenu, EditModals, TorrentMenuDropdown } from '@/components/TorrentMenu'
@@ -208,7 +208,8 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, s
           const selected = selectedIds.includes(torrent.id)
           const pct = torrent.percentDone
           const labels = torrent.labels ?? []
-          const errorReason = hasActiveError(torrent) ? translateError(torrent.errorString, t) : ''
+          const warning = isTrackerWarning(torrent)
+          const errorReason = hasActiveError(torrent) ? translateError(torrent.errorString, t, torrent.error) : ''
           const errorOpen = errorOpenId === torrent.id
           const labelsOpen = labelsOpenId === torrent.id
           const toggleLabels = () => setLabelsOpenId((cur) => (cur === torrent.id ? null : torrent.id))
@@ -277,11 +278,14 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, s
                           }}
                           onPointerDown={(e) => e.stopPropagation()}
                           aria-expanded={errorOpen}
-                          aria-label={t('detail.error')}
-                          title={errorReason || t('detail.error')}
+                          aria-label={warning ? t('status.warning') : t('detail.error')}
+                          title={errorReason || (warning ? t('status.warning') : t('detail.error'))}
                           className="tm-hug -m-2 shrink-0 inline-flex h-8 w-8 items-center justify-center"
                         >
-                          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-red-500/15 text-red-500 text-caption1 font-semibold leading-none">!</span>
+                          <span className={cn(
+                            'inline-flex h-4 w-4 items-center justify-center rounded-full text-caption1 font-semibold leading-none',
+                            warning ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-red-500/15 text-red-500',
+                          )}>!</span>
                         </button>
                       )}
                         {renderBreakableName(torrent.name)}
@@ -353,14 +357,14 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, s
                     </div>
 
                     {errorOpen && errorReason && (
-                      <p className="mt-1 text-caption1 text-red-500 break-words">{errorReason}</p>
+                      <p className={cn('mt-1 text-caption1 break-words', warning ? 'text-amber-600 dark:text-amber-400' : 'text-red-500')}>{errorReason}</p>
                     )}
 
                     {/* 第二层：大小（等宽）+ 细进度条 + 明确状态文字。
                         进度条给保底宽度，避免条被挤成一条缝 */}
                     <div className="flex items-center gap-2.5 mt-1.5">
                       <span className="tm-mono shrink-0 text-footnote text-gray-600 dark:text-gray-300">{downloadedSize}</span>
-                      <ProgressBar value={pct} error={hasActiveError(torrent)} className="flex-1 min-w-20" />
+                      <ProgressBar value={pct} error={hasActiveError(torrent) && !warning} warning={warning} className="flex-1 min-w-20" />
                       <StatusTag torrent={torrent} />
                     </div>
 

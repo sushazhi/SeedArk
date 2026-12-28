@@ -59,15 +59,20 @@ const RULES: ErrorRule[] = [
  * 把后端返回的英文错误文案翻译成当前语言。
  * @param errorString 原始 errorString（可能为空）
  * @param t i18n 翻译函数
+ * @param errorCode Transmission 错误码：1=tracker 警告，2=tracker 错误，3=本地错误
  */
 export function translateError(
   errorString: string | undefined,
   t: (key: string, params?: Record<string, unknown>) => string,
+  errorCode?: number,
 ): string {
   if (!errorString) return ''
   for (const rule of RULES) {
     const m = rule.re.exec(errorString)
     if (m) return t(rule.key, rule.params?.(m))
   }
+  // Transmission RPC 的 tracker 警告只给出原始 warning message（如 "ook"），
+  // 不像官方 Web UI 那样自带前缀；这里按错误码补上“Tracker 警告：”。
+  if (errorCode === 1) return t('errors.trackerWarning', { msg: errorString })
   return errorString
 }

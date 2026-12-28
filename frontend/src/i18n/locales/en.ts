@@ -92,6 +92,7 @@ export default {
     '6': 'Seeding',
     '7': 'Unreachable',
     error: 'Error',
+    warning: 'Warning',
     stalled: 'Stalled',
     active: 'Active',
     downloading: 'Downloading',

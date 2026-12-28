@@ -40,6 +40,7 @@ import { DEMO_MODE } from '@/demo'
 import { cn, cssVars } from '@/lib/utils'
 import { tagColor } from '@/utils/tagColor'
 import { translateError } from '@/utils/errorText'
+import { hasActiveError } from '@/utils/status'
 import { toast } from '@/lib/toast'
 import { copyText } from '@/utils/clipboard'
 import { parseSearchQuery } from '@/utils/searchQuery'
@@ -270,6 +271,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
   const notifyUnread = useAppStore((s) => s.notifyUnread)
   // 清理已完成种子的入口置灰条件，与移动端底部胶囊同口径
   const hasCompleted = useAppStore((s) => s.torrents.some((x) => x.percentDone >= 1))
+  const torrents = useAppStore((s) => s.torrents)
   const openSpeedPolicy = useAppStore((s) => s.openSpeedPolicy)
   const search = useAppStore((s) => s.filters.search)
   const filters = useAppStore((s) => s.filters)
@@ -761,14 +763,18 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
               color="var(--hue-green)"
             />
           ))}
-          {filters.error.map((err) => (
-            <FilterChip
-              key={err}
-              label={translateError(err, t)}
-              onRemove={() => setFilters({ error: filters.error.filter((e) => e !== err) })}
-              color="var(--hue-red)"
-            />
-          ))}
+          {filters.error.map((err) => {
+            const errorCode = torrents.find((tor) => hasActiveError(tor) && tor.errorString === err)?.error
+            const warning = errorCode === 1
+            return (
+              <FilterChip
+                key={err}
+                label={translateError(err, t, errorCode)}
+                onRemove={() => setFilters({ error: filters.error.filter((e) => e !== err) })}
+                color={warning ? 'var(--hue-orange)' : 'var(--hue-red)'}
+              />
+            )
+          })}
           {filters.search && (
             <FilterChip label={`"${filters.search}"`} onRemove={() => setFilters({ search: '' })} color="var(--hue-orange)" />
           )}

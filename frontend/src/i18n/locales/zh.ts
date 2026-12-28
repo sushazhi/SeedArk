@@ -92,6 +92,7 @@ export default {
     '6': '做种中',
     '7': '无法连接',
     error: '错误',
+    warning: '警告',
     stalled: '停滞',
     active: '活跃',
     downloading: '下载中',

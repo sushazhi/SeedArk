@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { Torrent } from '@/types'
-import { hasActiveError, statusColor, statusLabelKey, statusPulses } from '@/utils/status'
+import { hasActiveError, isTrackerWarning, statusColor, statusLabelKey, statusPulses } from '@/utils/status'
 import { cn, cssVars } from '@/lib/utils'
 import { translateError } from '@/utils/errorText'
 
@@ -10,18 +10,19 @@ import { translateError } from '@/utils/errorText'
 export function StatusTag({ torrent }: { torrent: Torrent }) {
   const { t } = useTranslation()
   const error = hasActiveError(torrent)
+  const warning = isTrackerWarning(torrent)
   return (
     <span
       className="tm-status"
       style={cssVars({ '--status': statusColor(torrent) })}
-      title={error ? translateError(torrent.errorString, t) || undefined : undefined}
+      title={error ? translateError(torrent.errorString, t, torrent.error) || undefined : undefined}
     >
       <span
         className={cn('tm-status-dot', statusPulses(torrent) && 'animate-pulse')}
         style={{ backgroundColor: statusColor(torrent) }}
         aria-hidden
       />
-      <span className={cn('tm-status-text', error && 'tm-status-text--error')}>
+      <span className={cn('tm-status-text', warning ? 'tm-status-text--warning' : error && 'tm-status-text--error')}>
         {t(statusLabelKey(torrent))}
       </span>
     </span>

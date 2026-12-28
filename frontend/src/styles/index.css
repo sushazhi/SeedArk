@@ -170,6 +170,7 @@
      错误（红）占满，再塞一个新色相只会制造新的近似对；这里改走同族更深更闷的一档——
      比校验更重（隔离是需要用户处理的），且与 #ff9500 的明度差一眼可辨 */
   --color-status-isolated: #b45309;
+  --color-status-warning: #f59e0b;
   --color-status-error: var(--color-red-500);
 
   /* 弹层进出场。Tailwind v4 核心不含 tailwindcss-animate 的 animate-in / fade-in-0
@@ -732,6 +733,17 @@ html[data-wallpaper='on'].dark .tm-shell::before {
   box-shadow: 0 0 10px color-mix(in srgb, var(--color-destructive) 22%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
+/* 警告态：黄色保留提醒语气，不与红色硬错误混淆 */
+.tm-progress-fill--warning {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-status-warning) 78%, white), var(--color-status-warning));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-status-warning) 24%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.dark .tm-progress-fill--warning {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-status-warning) 82%, white), var(--color-status-warning));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-status-warning) 22%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
 .tm-progress-label {
   flex: 0 0 auto;
   min-width: 3ch;
@@ -752,6 +764,9 @@ html[data-wallpaper='on'].dark .tm-shell::before {
 }
 .tm-progress--error .tm-progress-label {
   color: var(--color-destructive);
+}
+.tm-progress--warning .tm-progress-label {
+  color: var(--color-status-warning);
 }
 
 /* Metric numerics */
@@ -857,6 +872,12 @@ html[data-a11y-glass='reduce'].dark .tm-chip:not([data-active='true']) {
 }
 .dark .tm-status-text--error {
   color: #ff6961;
+}
+.tm-status-text--warning {
+  color: var(--color-status-warning);
+}
+.dark .tm-status-text--warning {
+  color: #fbbf24;
 }
 html[data-a11y-glass='reduce'] .tm-status {
   background: color-mix(in srgb, var(--status, var(--color-gray-500)) 8%, transparent);
@@ -1504,7 +1525,7 @@ html[data-a11y-contrast='more'].dark textarea::placeholder {
   opacity: 1;
 }
 /* 增强对比：进度次要数字升入主标签色；错误态红色保留 */
-html[data-a11y-contrast='more'] .tm-progress:not(.tm-progress--error) .tm-progress-label {
+html[data-a11y-contrast='more'] .tm-progress:not(.tm-progress--error):not(.tm-progress--warning) .tm-progress-label {
   color: var(--color-foreground);
 }
 /* 减弱玻璃时半透明输入面也回落实底；用次级面料档而非面板档，

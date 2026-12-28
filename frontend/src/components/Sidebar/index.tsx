@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Check,
@@ -75,8 +76,9 @@ export const STATUS_ITEMS: { key: string; icon: React.ElementType; label: string
   { key: 'error', icon: ShieldAlert, label: 'nav.error' },
 ]
 
-// 错误分组沿用渗入玻璃的选中语言，只把色相从品牌色换成系统红
+// 错误分组沿用渗入玻璃的选中语言：Tracker 警告用琥珀，硬错误用系统红
 const ERROR_TINT = { '--nav-tint': 'var(--color-red-500)' } as React.CSSProperties
+const WARNING_TINT = { '--nav-tint': 'var(--color-status-warning)' } as React.CSSProperties
 
 // displayWidth/maxWidth 由 App 按视口算：中等宽度（如 829px 半屏窗口）固定 300px
 // 会把表格压成窄条，这里允许显示宽临时收窄，但不改写用户保存的偏好值
@@ -289,17 +291,24 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
     return { counts, sizes, other, otherSize, health }
   }, [torrents, torrentSites])
 
-  // 错误分布（按错误信息分组）
+  // 错误分布（按错误信息分组，同时记录错误码：同一文案既有警告又有错误时按硬错误展示）
   const errorCounts = useMemo(() => {
-    const m = new Map<string, number>()
-    const s = new Map<string, number>()
+    const m = new Map<string, { count: number; size: number; error: number }>()
     for (const tr of torrents) {
       if (hasActiveError(tr) && tr.errorString) {
-        m.set(tr.errorString, (m.get(tr.errorString) ?? 0) + 1)
-        s.set(tr.errorString, (s.get(tr.errorString) ?? 0) + (tr.totalSize || 0))
+        const cur = m.get(tr.errorString)
+        if (cur) {
+          cur.count++
+          cur.size += tr.totalSize || 0
+          cur.error = Math.max(cur.error, tr.error)
+        } else {
+          m.set(tr.errorString, { count: 1, size: tr.totalSize || 0, error: tr.error })
+        }
       }
     }
-    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).map(([k, c]) => [k, c, s.get(k) ?? 0] as const)
+    return Array.from(m.entries())
+      .sort((a, b) => b[1].count - a[1].count)
+      .map(([k, v]) => [k, v.count, v.size, v.error] as const)
   }, [torrents])
 
   // 下载器分布：多服务器聚合时每颗种子带 serverName，按它分组。
@@ -705,8 +714,10 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
               />
               {!sidebarCollapsed.error && (
                 <div className="max-h-32 overflow-y-auto space-y-0.5 mt-1 pr-1">
-                  {errorCounts.map(([err, count, size]) => {
+                  {errorCounts.map(([err, count, size, errorCode]) => {
                     const isActive = filters.error.includes(err)
+                    const warning = errorCode === 1
+                    const label = translateError(err, t, errorCode)
                     return (
                       <button
                         key={err}
@@ -721,14 +732,18 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
                         className={cn(
                           'w-full flex items-center gap-2 px-2.5 py-1 min-h-8 rounded-lg text-body transition-colors tm-nav-item',
                           isActive
-                            ? 'tm-nav-active text-red-600 dark:text-red-400 font-medium'
+                            ? warning
+                              ? 'tm-nav-active text-amber-600 dark:text-amber-400 font-medium'
+                              : 'tm-nav-active text-red-600 dark:text-red-400 font-medium'
                             : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                         )}
-                        style={ERROR_TINT}
-                        title={translateError(err, t)}
+                        style={warning ? WARNING_TINT : ERROR_TINT}
+                        title={label}
                       >
-                        <ShieldAlert className="w-3.5 h-3.5 shrink-0 opacity-70 text-red-500" />
-                        <span className="truncate flex-1 text-left">{translateError(err, t)}</span>
+                        {warning
+                          ? <AlertTriangle className="w-3.5 h-3.5 shrink-0 opacity-70 text-amber-500" />
+                          : <ShieldAlert className="w-3.5 h-3.5 shrink-0 opacity-70 text-red-500" />}
+                        <span className="truncate flex-1 text-left">{label}</span>
                         <RowMeta size={size} count={count} showSize={groupShowSize} />
                       </button>
                     )
@@ -1174,11 +1189,23 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
     [torrents],
   )
 
-  // 错误分布（按错误信息分组，次数降序）
+  // 错误分布（按错误信息分组，次数降序；与桌面端同口径记录错误码）
   const errorCounts = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const tr of torrents) if (hasActiveError(tr) && tr.errorString) m.set(tr.errorString, (m.get(tr.errorString) ?? 0) + 1)
-    return Array.from(m.entries()).sort((a, b) => b[1] - a[1])
+    const m = new Map<string, { count: number; error: number }>()
+    for (const tr of torrents) {
+      if (hasActiveError(tr) && tr.errorString) {
+        const cur = m.get(tr.errorString)
+        if (cur) {
+          cur.count++
+          cur.error = Math.max(cur.error, tr.error)
+        } else {
+          m.set(tr.errorString, { count: 1, error: tr.error })
+        }
+      }
+    }
+    return Array.from(m.entries())
+      .sort((a, b) => b[1].count - a[1].count)
+      .map(([k, v]) => [k, v.count, v.error] as const)
   }, [torrents])
 
   // 下载器分布（多服务器聚合）：至少 2 台才显示，与桌面端同口径
@@ -1465,8 +1492,10 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
               />
               {!sidebarCollapsed.error && (
                 <div className="space-y-0.5 mt-1">
-                  {errorCounts.map(([msg, count]) => {
+                  {errorCounts.map(([msg, count, errorCode]) => {
                     const isActive = filters.error.includes(msg)
+                    const warning = errorCode === 1
+                    const label = translateError(msg, t, errorCode)
                     return (
                       <button
                         key={msg}
@@ -1485,13 +1514,19 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                         }}
                         className={cn(
                           'w-full flex items-center gap-2 px-2.5 py-1.5 min-h-10 rounded-lg text-body transition-colors tm-nav-item',
-                          isActive ? 'tm-nav-active text-red-600 dark:text-red-400 font-medium' : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
+                          isActive
+                            ? warning
+                              ? 'tm-nav-active text-amber-600 dark:text-amber-400 font-medium'
+                              : 'tm-nav-active text-red-600 dark:text-red-400 font-medium'
+                            : 'text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-white/8',
                         )}
-                        style={ERROR_TINT}
-                        title={translateError(msg, t)}
+                        style={warning ? WARNING_TINT : ERROR_TINT}
+                        title={label}
                       >
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                        <span className="truncate flex-1 text-left">{translateError(msg, t)}</span>
+                        {warning
+                          ? <AlertTriangle className="w-3.5 h-3.5 shrink-0 opacity-70 text-amber-500" />
+                          : <AlertCircle className="w-3.5 h-3.5 shrink-0 opacity-70" />}
+                        <span className="truncate flex-1 text-left">{label}</span>
                         <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{count}</span>
                       </button>
                     )

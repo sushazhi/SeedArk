@@ -35,11 +35,19 @@ const isTrackerLevelError = (code: number) => code === 1 || code === 2
 export const hasActiveError = (t: Torrent) =>
   t.error > 0 && !(t.status === 0 && isTrackerLevelError(t.error))
 
-/** 错误优先于状态码：活动错误无论停在哪个阶段都读作红色 */
-export const statusColor = (t: Torrent) =>
-  hasActiveError(t) ? 'var(--color-status-error)' : statusMeta(t.status).color
+/** Tracker 警告（error=1）：展示与筛选仍归入异常，但语义上不是硬错误 */
+export const isTrackerWarning = (t: Torrent) => hasActiveError(t) && t.error === 1
 
-export const statusLabelKey = (t: Torrent) => (hasActiveError(t) ? 'status.error' : statusMeta(t.status).label)
+/** 警告优先于状态码，但用黄色警告色；硬错误仍用红色 */
+export const statusColor = (t: Torrent) =>
+  isTrackerWarning(t)
+    ? 'var(--color-status-warning)'
+    : hasActiveError(t)
+      ? 'var(--color-status-error)'
+      : statusMeta(t.status).color
+
+export const statusLabelKey = (t: Torrent) =>
+  isTrackerWarning(t) ? 'status.warning' : hasActiveError(t) ? 'status.error' : statusMeta(t.status).label
 
 /** 只让真正在干活的态脉冲：排队和等待是静止的，全脉冲等于没有重点 */
 export const statusPulses = (t: Torrent) => !hasActiveError(t) && (t.status === 2 || t.status === 4)

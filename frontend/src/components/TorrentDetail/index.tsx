@@ -602,7 +602,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
       { key: 'downloadSpeed', label: t('detail.downloadSpeed'), children: formatSpeed(detail.rateDownload) },
       { key: 'uploadSpeed', label: t('detail.uploadSpeed'), children: formatSpeed(detail.rateUpload) },
       { key: 'connectedPeers', label: t('detail.connectedPeers'), children: detail.peersConnected },
-      { key: 'error', label: t('detail.error'), children: translateError(detail.errorString, t) || '-' },
+      { key: 'error', label: t('detail.error'), children: translateError(detail.errorString, t, detail.error) || '-' },
       { key: 'labels', label: t('detail.labels'), children: detail.labels?.length ? detail.labels.join(', ') : '-' },
       { key: 'private', label: t('detail.private'), children: detail.isPrivate ? t('common.yes') : t('common.no') },
       { key: 'mainTracker', label: t('detail.mainTracker'), children: detail.trackerStats?.[0]?.host || detail.trackerStats?.[0]?.announce || '-' },
