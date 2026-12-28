@@ -92,8 +92,8 @@ var sensitiveConfigKeys = map[string]bool{
 }
 
 // preserveConfigKeys 保存时缺省、空值或掩码提交沿用旧值的敏感字段。
-// contextToken 不纳入：它配合轮询记录的最近互动用户解析目标，省略时沿用旧值
-// 会抑制轮询回退（见 TestWeChatClawBotSender），保留原有清空语义。
+// contextToken 不纳入：它需要保留「省略即清空、回退轮询记录的最近会话」语义，
+// 仅对回显掩码做沿用旧值处理（见 preserveManagedChannelConfig）。
 var preserveConfigKeys = map[string]bool{
 	"botToken":     true,
 	"appSecret":    true,

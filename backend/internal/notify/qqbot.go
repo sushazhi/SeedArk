@@ -61,6 +61,16 @@ func (s *Service) preserveManagedChannelConfig(raw Channel) Channel {
 			delete(merged, key)
 		}
 	}
+	// contextToken 单独处理：GET 回显会把它替换成掩码，但省略/空串仍需保留
+	// 「显式清空，回退到轮询记录的最近会话」语义。因此只在收到掩码时沿用旧值，
+	// 省略或空串保持清空；旧值不存在时丢弃掩码，防止把掩码写回存储。
+	if strings.TrimSpace(merged["contextToken"]) == MaskedCredential {
+		if prev.Config["contextToken"] != "" {
+			merged["contextToken"] = prev.Config["contextToken"]
+		} else {
+			delete(merged, "contextToken")
+		}
+	}
 	raw.Config = merged
 	return raw
 }

@@ -105,7 +105,7 @@ func TestSaveChannelsPreservesSecretOnOmission(t *testing.T) {
 }
 
 // TestSaveChannelsPreservesOtherSensitiveFields 校验各渠道敏感字段的保留语义：
-// 第二次保存省略 botToken/appSecret/apiKey/clientSecret/contextToken 时沿用旧值。
+// 第二次保存省略 botToken/appSecret/apiKey/clientSecret 时沿用旧值。
 func TestSaveChannelsPreservesOtherSensitiveFields(t *testing.T) {
 	svc, _ := New("")
 	first := []Channel{
@@ -185,5 +185,62 @@ func TestSaveChannelsDoesNotStoreMaskAsCredential(t *testing.T) {
 	}
 	if internal := internalChannelConfig(svc, ChannelWebhook); internal["secret"] != "real-old" {
 		t.Fatalf("回传掩码未沿用旧值: %+v", internal)
+	}
+}
+
+// TestSaveChannelsContextTokenMaskPreservesAndOmissionClears 校验 ClawBot 的 contextToken：
+// 保存设置时回显掩码原样提交必须沿用旧值；省略或显式空串仍清空以回退轮询会话；
+// 无旧值时掩码不得被当作真实凭据写入。
+func TestSaveChannelsContextTokenMaskPreservesAndOmissionClears(t *testing.T) {
+	svc, _ := New("")
+	base := func(extra map[string]string) []Channel {
+		cfg := map[string]string{"botToken": "claw-token", "accountId": "acc-1", "toUser": "wx_user@im.wechat"}
+		for k, v := range extra {
+			cfg[k] = v
+		}
+		return []Channel{{Type: ChannelWeChatClawBot, Enabled: true, Config: cfg}}
+	}
+	if err := svc.SaveChannels(base(map[string]string{"contextToken": "ctx-real"})); err != nil {
+		t.Fatalf("save real token: %v", err)
+	}
+	st := channelStatusOf(svc.Channels(), ChannelWeChatClawBot)
+	if st.Config["contextToken"] != MaskedCredential {
+		t.Fatalf("GET 回显 contextToken 应为掩码: %+v", st.Config)
+	}
+
+	// 模拟前端保存设置：掩码原样回传（其它配置可能同时被修改）→ 沿用旧值。
+	if err := svc.SaveChannels(base(map[string]string{"contextToken": MaskedCredential})); err != nil {
+		t.Fatalf("save mask: %v", err)
+	}
+	if got := internalChannelConfig(svc, ChannelWeChatClawBot)["contextToken"]; got != "ctx-real" {
+		t.Fatalf("回传掩码后 contextToken 应沿用旧值，得到 %q", got)
+	}
+
+	// 显式清空（空串）→ 清空，不残留旧令牌。
+	if err := svc.SaveChannels(base(map[string]string{"contextToken": ""})); err != nil {
+		t.Fatalf("save empty token: %v", err)
+	}
+	if got := internalChannelConfig(svc, ChannelWeChatClawBot)["contextToken"]; got != "" {
+		t.Fatalf("显式清空后 contextToken 应被清除，得到 %q", got)
+	}
+
+	// 省略 → 同样清空（保持轮询回退语义）。
+	if err := svc.SaveChannels(base(map[string]string{"contextToken": "ctx-again"})); err != nil {
+		t.Fatalf("save token again: %v", err)
+	}
+	if err := svc.SaveChannels(base(nil)); err != nil {
+		t.Fatalf("save without token: %v", err)
+	}
+	if got := internalChannelConfig(svc, ChannelWeChatClawBot)["contextToken"]; got != "" {
+		t.Fatalf("省略 contextToken 应清空，得到 %q", got)
+	}
+
+	// 无旧值时回传掩码不得把掩码写入存储。
+	svc2, _ := New("")
+	if err := svc2.SaveChannels(base(map[string]string{"contextToken": MaskedCredential})); err != nil {
+		t.Fatalf("save mask without old: %v", err)
+	}
+	if got := internalChannelConfig(svc2, ChannelWeChatClawBot)["contextToken"]; got != "" {
+		t.Fatalf("无旧值时掩码不应写入存储，得到 %q", got)
 	}
 }

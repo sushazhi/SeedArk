@@ -377,7 +377,9 @@ export function NotifySettingsTab() {
         for (const field of meta.fields) {
           // 敏感字段未改动时回显的是掩码：不提交该字段，由后端沿用旧值，
           // 避免把掩码写回成真实凭据（缺陷 #19/#20）。
-          if (field.secret && config[field.key] === MASKED_CREDENTIAL) {
+          // contextToken 例外：后端需要区分「掩码=沿用旧值」与「省略/空串=显式清空」，
+          // 因此保留掩码提交，不能在这里删除（否则每次保存都会清空 ClawBot 令牌）。
+          if (field.secret && field.key !== 'contextToken' && config[field.key] === MASKED_CREDENTIAL) {
             delete config[field.key]
           }
         }
