@@ -1,0 +1,14 @@
+# jemalloc 构建期内存参数。
+#
+# tikv-jemalloc-sys 0.6 的 build.rs 读取 `JEMALLOC_SYS_WITH_MALLOC_CONF` 环境变量，
+# 经 configure `--with-malloc-conf=` 编入二进制（源码内 option 名见 jemalloc 5.3
+# src/jemalloc.c 的 CONF_MATCH：narenas / dirty_decay_ms / muzzy_decay_ms）。
+# 此方式不新增依赖、不改 Cargo.lock；`[env]` 同时作用于构建脚本与编译过程。
+#
+# narenas:2 —— 固定少量 arena：jemalloc 默认 arena 数 = narenas_ratio(4) × CPU，
+# 多 arena 各自滞留脏页/muzzy 页，空闲 RSS 碎片化偏高；本服务 I/O 密集、WS 广播
+# 串行，arena 间争用有限，用 2 个 arena 换更低的碎片 RSS。
+# dirty_decay_ms / muzzy_decay_ms:1000 —— 空闲脏页 1s 内归还系统（默认 10s），
+# 峰值过后更快回落 RSS。
+[env]
+JEMALLOC_SYS_WITH_MALLOC_CONF = "narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:1000"

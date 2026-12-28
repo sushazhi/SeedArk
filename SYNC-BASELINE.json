@@ -1,0 +1,307 @@
+{
+  "schema_version": 1,
+  "project": "SeedArk-rs",
+  "go_repository": "https://github.com/sushazhi/seedark.git",
+  "sync_date": "2026-12-28",
+  "previous_baseline": {
+    "commit": "6c9c6f2d514595bf37df49489df25f256f96d409",
+    "date": "2026-12-20T22:29:32+08:00",
+    "subject": "fix: 系统日志统一使用保种台名称",
+    "note": "Rust 迁移快照对应的 Go 提交（seedark-reference 内容）"
+  },
+  "current_baseline": {
+    "commit": "9d85689a6b641b4ea16a3bca5072d85a2a0bdc7f",
+    "date": "2026-12-27T22:56:08+08:00",
+    "subject": "chore: 新增平台边界检查脚本并接入 CI"
+  },
+  "synced_range": "6c9c6f2d514595bf37df49489df25f256f96d409..9d85689a6b641b4ea16a3bca5072d85a2a0bdc7f",
+  "commit_count": 35,
+  "status_summary": {
+    "synced": 28,
+    "adapted": 1,
+    "not_applicable": 6
+  },
+  "commits": [
+    {
+      "sha": "31802f5f9884b15c251dd902b990ea9cc04594ac",
+      "date": "2026-12-22T19:25:50+08:00",
+      "subject": "fix: 修复 Tracker 连接失败未计入错误与告警横幅计时异常",
+      "status": "synced",
+      "note": "Tracker 错误口径/聚合模型、Transmission/qB 驱动与 RPC 映射、trmock/qbmock 数据、WS tracker 告警事件与前端展示联动已同步；保留 Rust 零拷贝与共享 Bytes 优化。"
+    },
+    {
+      "sha": "964e20e5a9b5462019c41a3df4ecdc06e7ac9940",
+      "date": "2026-12-22T19:46:52+08:00",
+      "subject": "feat: 顶栏新增限速与自动化快捷入口",
+      "status": "synced",
+      "note": "前端源码已同步并由最新源码重建 dist（顶栏限速/自动化入口）。"
+    },
+    {
+      "sha": "1d95d1344c78143eaf36b07879aa99422bc22ab4",
+      "date": "2026-12-22T20:23:05+08:00",
+      "subject": "fix: 暂停种子的 tracker 错误不再标错",
+      "status": "synced",
+      "note": "暂停/停止种子 tracker 级错误不计活动错误：models::tracker::active_error 复用到 qB/RPC 映射、做种策略、PT 规则、MCP 工具与 WS 事件。"
+    },
+    {
+      "sha": "3cac8686d94b95e31fa5dd19866faf0fab19fe29",
+      "date": "2026-12-22T20:55:56+08:00",
+      "subject": "fix: Tracker 故障通知按站点聚合并跳过逐种子错误通知",
+      "status": "synced",
+      "note": "新增 models::tracker_health 按主机聚合与 api::tracker_alerts 故障/拒绝告警状态机，WS 轮询调用并广播 tracker 事件；MCP 诊断委托同一模型口径。"
+    },
+    {
+      "sha": "6d0c0d744bfb5d8978656ed76fb5e8c053befa18",
+      "date": "2026-12-22T22:41:52+08:00",
+      "subject": "fix: 修正 qBittorrent 会话空闲做种与加密映射并透传 Transmission LPD/UTP 开关",
+      "status": "synced",
+      "note": "qBittorrent 空闲做种改 max_inactive_seeding_time*、加密映射修正；API session 透传 Transmission LPD/UTP；文件优先级回读闭环。"
+    },
+    {
+      "sha": "b771785b25e12db8cc0066093a50ae143d7c18a9",
+      "date": "2026-12-22T22:41:53+08:00",
+      "subject": "fix: 补齐核心 API 参数校验与状态码并规范自动归档规则匹配",
+      "status": "synced",
+      "note": "核心 API 参数校验/状态码（torrent 404/502 映射、location/user 校验、automove/group/seedpolicy 校验）与自动归档双向子串匹配规则已同步，保留直写响应优化。"
+    },
+    {
+      "sha": "1a931e65006e11379c155cc2cf400195c4cb6555",
+      "date": "2026-12-22T22:41:53+08:00",
+      "subject": "fix: 修复保种台快照编辑覆盖元数据与数据源保存清空地址",
+      "status": "synced",
+      "note": "保种台快照编辑改为合并更新保留未提交元数据，数据源保存空地址沿用旧值，恢复 404/502 区分；补充单测。"
+    },
+    {
+      "sha": "390129b2967beaa8cedd8920915c4860e9050c93",
+      "date": "2026-12-22T22:41:53+08:00",
+      "subject": "fix: 收敛 MCP 断连错误并补齐参数校验与 JSON-RPC 错误响应",
+      "status": "synced",
+      "note": "MCP 断连错误收敛到通用提示、rpc/sanitize 连接错误分类、未知方法 JSON-RPC -32601、session 配置范围校验与错误脱敏。"
+    },
+    {
+      "sha": "4f8a5b02af7c3cc3a545118ae9d03329c32cf2e1",
+      "date": "2026-12-22T22:41:54+08:00",
+      "subject": "fix: 通知凭据掩码回显并修复 CSP 阻断前端缓存自愈脚本",
+      "status": "synced",
+      "note": "通知渠道敏感凭据掩码回显/configured 标记/保存沿用旧值；前端索引改为外部 heal-cache.js 并重建 dist（满足 CSP script-src self）。"
+    },
+    {
+      "sha": "aa7f1401cd52aa3e1c2be115a4c7ea8dcc073438",
+      "date": "2026-12-22T22:41:54+08:00",
+      "subject": "fix: 修复本地建种多文件路径、时间字段与进度百分比",
+      "status": "synced",
+      "note": "前端本地建种多文件路径/时间字段/进度百分比修复随前端源码与 dist 同步；Go 后端该提交无改动，Rust torrentcreate 保持既有实现。"
+    },
+    {
+      "sha": "b1d0d54746e14298e888db60413ed76036ae1972",
+      "date": "2026-12-22T22:41:54+08:00",
+      "subject": "docs: 更新 CHANGELOG 未发布修复条目",
+      "status": "not_applicable",
+      "note": "仅 Go 仓库 CHANGELOG 文档；Rust 用户侧变更由本仓库 CHANGELOG 独立记录。"
+    },
+    {
+      "sha": "bf9f070504107aa37a6262d43afca00010cdb423",
+      "date": "2026-12-22T22:41:55+08:00",
+      "subject": "docs: 新增功能性 Bug 排查报告",
+      "status": "not_applicable",
+      "note": "仅 Go 仓库临时 Bug 排查报告文档，不属于可执行实现。"
+    },
+    {
+      "sha": "f4a09e0522da7b424a23ec73c971a9bc6585b783",
+      "date": "2026-12-23T20:14:58+08:00",
+      "subject": "docs: 清理过时的设计调研文档",
+      "status": "not_applicable",
+      "note": "仅删除 Go 仓库过期设计调研文档/mockup，不涉及运行代码。"
+    },
+    {
+      "sha": "4f31bc6cca799e7d068a71746d1c16727a02b4bf",
+      "date": "2026-12-23T20:15:02+08:00",
+      "subject": "style: 统一系统字体栈与字重刻度",
+      "status": "synced",
+      "note": "前端系统字体栈与字重刻度随前端源码与 dist 同步；dist 无 Web 字体文件（保持默认系统字体栈）。"
+    },
+    {
+      "sha": "3f6f317375edaa369d3877047dbf2f22408677cb",
+      "date": "2026-12-23T21:23:05+08:00",
+      "subject": "style: 收敛玻璃视觉并优化桌面与移动布局",
+      "status": "synced",
+      "note": "前端玻璃视觉/桌面移动布局调整随前端源码与 dist 同步。"
+    },
+    {
+      "sha": "699381441bddfdc0ae2d19f133c1c41ec814ad39",
+      "date": "2026-12-23T22:38:50+08:00",
+      "subject": "fix: 恢复顶栏溢出菜单并修复移动端折行与微信 ClawBot 发送",
+      "status": "synced",
+      "note": "微信 ClawBot 发送修复（会话/协议）及顶栏溢出/移动端折行前端修复均已同步并重建 dist。"
+    },
+    {
+      "sha": "cf3c762af837de9aefa0d7dd87a2e20104a2443c",
+      "date": "2026-12-23T22:56:03+08:00",
+      "subject": "fix: 对齐微信 ClawBot 发送协议并加固状态落盘",
+      "status": "synced",
+      "note": "ClawBot iLink 协议字段/会话过期/串行合并队列与状态落盘加固同步，通知渠道掩码联动。"
+    },
+    {
+      "sha": "fde3a9450681f365c4224844504cd13e1a9e8e1f",
+      "date": "2026-12-23T23:00:38+08:00",
+      "subject": "fix: 卡片标签 +N 支持悬停查看与点击展开",
+      "status": "synced",
+      "note": "前端卡片标签 +N 悬停/展开随前端源码与 dist 同步。"
+    },
+    {
+      "sha": "7c310527fe67b5c894cbf2010ccdc5b6a1739d40",
+      "date": "2026-12-24T20:36:27+08:00",
+      "subject": "feat: 统一桌面与移动端 UI 风格及管理弹层",
+      "status": "synced",
+      "note": "统一桌面/移动 UI 与管理弹层随前端源码与 dist 同步。"
+    },
+    {
+      "sha": "1b079799e7e939595b89a06145e4fe4c654b24d1",
+      "date": "2026-12-24T21:07:33+08:00",
+      "subject": "fix: 模拟器按单种上传限速约束速率",
+      "status": "synced",
+      "note": "trmock 下载中/做种上传速率按单种 uploadLimit 约束，并补充限速单测。"
+    },
+    {
+      "sha": "4669ed370c4c37b2f086484f9f64fd19183a0552",
+      "date": "2026-12-24T21:07:34+08:00",
+      "subject": "fix: 表格勾选列完整显示并修正全局排序",
+      "status": "synced",
+      "note": "表格勾选列与全局排序前端修复随前端源码与 dist 同步。"
+    },
+    {
+      "sha": "fd22ade5b23f7cddb35a46919cf68f81cf49ab7d",
+      "date": "2026-12-24T21:28:16+08:00",
+      "subject": "fix: 收口跨端弹层触控与详情右栏回归",
+      "status": "synced",
+      "note": "跨端弹层触控与详情右栏前端修复随前端源码与 dist 同步。"
+    },
+    {
+      "sha": "24ca1dfabcaee3fa2774537f597f2ea2c1dda108",
+      "date": "2026-12-24T21:39:12+08:00",
+      "subject": "ci: 升级 GitHub Actions 至 Node 24 运行时版本",
+      "status": "not_applicable",
+      "note": "仅 Go 仓库 GitHub Actions Node 24 运行时升级；Rust 仓库无对应 GitHub workflow。"
+    },
+    {
+      "sha": "0bc34fda1c05ee912fbfcfc4faaa4bfd95f807a1",
+      "date": "2026-12-24T21:42:51+08:00",
+      "subject": "ci: 修正性能对比工作流的默认对比引用",
+      "status": "not_applicable",
+      "note": "仅 Go 仓库性能对比 workflow 默认引用修正。"
+    },
+    {
+      "sha": "eb111d9ad422d322a68ee29529c4bec089265332",
+      "date": "2026-12-24T21:45:48+08:00",
+      "subject": "fix: GeoIP 数据库下载支持镜像回退",
+      "status": "synced",
+      "note": "GeoIP 下载支持 GitHub 直连→ghproxy 镜像顺序回退与分层超时；保留 Reader<maxminddb::Mmap> 只读 mmap 内存优化，不回退整库 Vec。"
+    },
+    {
+      "sha": "a98f0bb59269e50ba5927af6a2d168d4f3bcc327",
+      "date": "2026-12-24T21:57:15+08:00",
+      "subject": "ci: 将性能对比改为仅手动按需触发",
+      "status": "not_applicable",
+      "note": "仅 Go 仓库性能对比 workflow 触发方式调整。"
+    },
+    {
+      "sha": "9c607953a095356fde3fc3bbcbc8a54773bfdca5",
+      "date": "2026-12-25T19:22:41+08:00",
+      "subject": "fix: 修复浏览器通知在应用后台时不发送",
+      "status": "synced",
+      "note": "浏览器 Web Push（VAPID ES256/订阅持久化/RFC8291 aes128gcm/投递清理）与前端通知/推送源码、dist 同步；新增 p256 依赖。"
+    },
+    {
+      "sha": "0462a7bfe1bf9aa7fde2f727cf4fe21311bd17de",
+      "date": "2026-12-25T19:25:41+08:00",
+      "subject": "feat: 分组限速支持按每个种子限速",
+      "status": "synced",
+      "note": "SpeedPolicyRule 新增 perTorrent（旧状态缺省 false 兼容），按每种子封顶与共享均分并存；前端分组限速配置同步并重建 dist。"
+    },
+    {
+      "sha": "d6e5a95bc5585ab8c77cfe0715aa4e2d3168e0f9",
+      "date": "2026-12-25T22:50:01+08:00",
+      "subject": "fix: 提升微信 ClawBot 通知投递稳定性",
+      "status": "synced",
+      "note": "ClawBot 串行合并队列、retryable 错误分类、15s 发送超时/会话过期与节奏参数同步。"
+    },
+    {
+      "sha": "bf57e536ff70e9225fbf4ae736bdd684a00755ba",
+      "date": "2026-12-26T18:29:44+08:00",
+      "subject": "fix: 修复界面未打开时不产生通知推送",
+      "status": "synced",
+      "note": "界面未打开时 WS 轮询退到 15s 后台间隔仍生成通知，仅在线客户端广播；通知/告警生成不依赖页面，前端通知源码同步。"
+    },
+    {
+      "sha": "9024327fadc41dac0cfe7234c0a11b8e97774a67",
+      "date": "2026-12-26T19:31:43+08:00",
+      "subject": "fix: 暂停种子不计入 Tracker 健康度与告警",
+      "status": "synced",
+      "note": "暂停/停止种子不计入 tracker 健康度聚合、告警、MCP 诊断与错误筛选；保留驱动/RPC 已同步口径。"
+    },
+    {
+      "sha": "0c9b5f69d7632eaaa4a533b39ad9e4e6981b60db",
+      "date": "2026-12-26T21:06:49+08:00",
+      "subject": "test: 修复 ClawBot 投递测试改写全局节奏参数导致的数据竞争",
+      "status": "synced",
+      "note": "ClawBot 投递节奏改为实例状态并修复并发测试数据竞争，合并队列/重试逻辑同步。"
+    },
+    {
+      "sha": "b520e0fab576f407bcc3a9d92f01d39b097c2561",
+      "date": "2026-12-27T19:12:54+08:00",
+      "subject": "fix: 修复飞牛语义路径因应用改名始终失效",
+      "status": "synced",
+      "note": "fnOS 适配层 trimapi 从 TRIM_APPNAME/TRIM_APP_NAME/网关前缀推导应用名，不写死 transmission，无 app 信息不发请求。"
+    },
+    {
+      "sha": "c213405c5f042c7b64b5924e8006823926f81ad5",
+      "date": "2026-12-27T22:56:04+08:00",
+      "subject": "fix: 修复飞牛升级后下载目录授权失效",
+      "status": "synced",
+      "note": "fnOS 专属 GET /session/check-dir 目录可写探测收敛到 src/platform/fnos/dirprobe.rs，通用平台不注册；前端 authorize 目录修复随源码与 dist 同步。"
+    },
+    {
+      "sha": "9d85689a6b641b4ea16a3bca5072d85a2a0bdc7f",
+      "date": "2026-12-27T22:56:08+08:00",
+      "subject": "chore: 新增平台边界检查脚本并接入 CI",
+      "status": "adapted",
+      "note": "平台边界脚本适配到 Rust 源码路径与白名单并纳入本仓库 scripts/check_platform_boundaries.py；Rust 仓库无 Go GitHub workflow，故 CI 接入仅记录为不适用；边界检查在 VM 通过。"
+    }
+  ],
+  "frontend_dist": {
+    "source": "Go 仓库 9d85689 的 frontend/ 源码（含 src、public、index.html、vite/tsconfig/scripts 等 163 个文件）同步到 SeedArk-rs/frontend/",
+    "source_commit": "9d85689a6b641b4ea16a3bca5072d85a2a0bdc7f",
+    "build_env": "VM Linux，node v22.24.0，pnpm 11.7.0",
+    "build_commands": [
+      "cd frontend",
+      "pnpm install --frozen-lockfile",
+      "pnpm typecheck",
+      "pnpm build"
+    ],
+    "output": "frontend/dist（304 个文件，约 4.6MB；包含 heal-cache.js、sw.js、assets 等）",
+    "checks": [
+      "dist/index.html 无内联 script，引用 ./heal-cache.js",
+      "sw.js 缓存版本占位符已替换",
+      "无 woff/ttf/otf/eot 字体文件、无 @font-face、无 Google Fonts 外链 CSS 引用；保持系统默认字体栈"
+    ]
+  },
+  "next_sync_commands": [
+    "git -C /home/user/seedark-upstream fetch origin --tags",
+    "git -C /home/user/seedark-upstream log -1 --format=\"%H %cI %s\" origin/HEAD",
+    "git -C /home/user/seedark-upstream diff --stat <new_base>..origin/HEAD -- backend scripts frontend",
+    "git -C /home/user/seedark-upstream log --reverse --format=\"%H %cI %s\" <new_base>..origin/HEAD",
+    "按后端域（模型/驱动/API/PT/MCP/通知WS/平台）与前端拆分并行同步，保留性能优化与平台边界",
+    "cd frontend && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build",
+    "python3 scripts/check_platform_boundaries.py",
+    "export PATH=\"$HOME/.cargo/bin:$PATH\" && cargo build --release && cargo test --release",
+    "与 Go <new_head> 构建二进制做接口语义冒烟，并重跑关键基准确认优化未回退",
+    "更新 MIGRATION.md「上游 Go 同步基线」、SYNC-BASELINE.json、CHANGELOG.md、AUDIT-STATUS.md，并重新打包"
+  ],
+  "deliberate_differences": [
+    "全部既有 Rust 性能优化保留且不得回退：API 响应直写序列化、Transmission 去深拷贝、PT 缓存/快照批量化、qB Bytes 零拷贝/并发/单锁、WS 原生 RFC6455 零拷贝帧与 full 缓存、GeoIP mmap、jemalloc 编译期参数。",
+    "fnOS 专属实现只在 src/platform/fnos/**（前端在 frontend/src/platform/fnos*）；通用核心不得引用，唯一装配入口 src/server/mod.rs 允许接入；平台边界脚本白名单同步维护。",
+    "Rust 仓库没有 Go 的 .github/workflows、docs/mockups 与临时 Bug 报告；对应纯 CI/docs 提交记录为 not_applicable。",
+    "Go 服务改用 Rust axum/tokio 实现，部分底层库（reqwest、编码错误文本、MCP SDK 资源/提示透传、JSON 数字格式）存在非语义差异，见 MIGRATION.md 已知差异。",
+    "Web Push 已用 RFC 8291 测试向量校验加密字节一致，但未对真实浏览器推送服务做端到端验证；ClawBot/外部通知仅完成协议与 mock 单测。"
+  ]
+}
