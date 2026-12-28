@@ -68,7 +68,9 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
     if (picker) {
       try {
         const dir = await picker()
-        const files = await collectDirHandle(dir)
+        // 以所选目录名作为顶层组件前缀，与 webkitdirectory 的 webkitRelativePath 保持一致，
+        // 后端/planTorrentFiles 才能把目录名作为 info.name 并从文件 path 中剥离。
+        const files = await collectDirHandle(dir, dir.name)
         if (files.length) setSources((prev) => [...prev, ...files])
       } catch {
         // 用户取消

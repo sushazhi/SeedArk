@@ -159,8 +159,8 @@ func TestBuildMultiFileCrossPiece(t *testing.T) {
 	}
 	f0 := files[0].(map[string]any)
 	path0 := f0["path"].([]any)
-	if string(path0[0].([]byte)) != "bundle" || string(path0[1].([]byte)) != "a.txt" {
-		t.Fatalf("文件相对路径不对: %v", path0)
+	if len(path0) != 1 || string(path0[0].([]byte)) != "a.txt" {
+		t.Fatalf("文件相对路径应为相对种子名目录的 a.txt（不含顶层目录 bundle）: %v", path0)
 	}
 	if f0["length"].(int64) != 20000 {
 		t.Fatalf("a.txt 长度不对: %v", f0["length"])
@@ -181,6 +181,43 @@ func TestBuildMultiFileCrossPiece(t *testing.T) {
 	// 块 2：b[12768:20000]
 	if !bytes.Equal(pieces[40:], hashSum(fb[12768:])) {
 		t.Fatal("块 2 哈希不匹配")
+	}
+}
+
+// TestBuildSingleFileInDirKeepsDirectoryName 目录输入仅含一个顶层文件时仍应按多文件种子编码：
+// info.name 为目录名，files[].path 相对目录名（仅文件名），不丢目录层级。
+func TestBuildSingleFileInDirKeepsDirectoryName(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "onlydir")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "a.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data, name, err := Build(sub, Options{PieceLength: 16384}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "onlydir" {
+		t.Fatalf("种子名 = %q, 期望 onlydir", name)
+	}
+	rootAny, _ := decodeBencode(t, data)
+	root := rootAny.(map[string]any)
+	info := root["info"].(map[string]any)
+	if got := string(info["name"].([]byte)); got != "onlydir" {
+		t.Fatalf("info.name = %q, 期望 onlydir", got)
+	}
+	if _, hasLength := info["length"]; hasLength {
+		t.Fatal("目录输入不应编码为单文件 length 字段")
+	}
+	files, ok := info["files"].([]any)
+	if !ok || len(files) != 1 {
+		t.Fatalf("info.files 应为 1 条: %v", info["files"])
+	}
+	path0 := files[0].(map[string]any)["path"].([]any)
+	if len(path0) != 1 || string(path0[0].([]byte)) != "a.txt" {
+		t.Fatalf("单文件目录 path 应为 [a.txt]，实际 %v", path0)
 	}
 }
 

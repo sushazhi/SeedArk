@@ -31,7 +31,7 @@ const vite = await createServer({
 try {
   const torrentMod = await vite.ssrLoadModule('/src/utils/createTorrent.ts')
   const bencodeMod = await vite.ssrLoadModule('/src/utils/bencode.ts')
-  const { createTorrent, planTorrentFiles } = torrentMod
+  const { createTorrent, planTorrentFiles, collectDirHandle } = torrentMod
   const { bencodeDecode } = bencodeMod
 
   const makeFile = (content, name) => new File([content], name)
@@ -78,7 +78,7 @@ try {
     '混合场景目录内文件路径保留相对层级',
   )
 
-  // 用例 3：目录输入（共享顶层目录名）——#5，口径对齐后端 creator.go
+  // 用例 3：目录输入（共享顶层目录名）——#5，BEP 3：files[].path 相对 info.name
   console.log('\n[用例3] 目录输入（共享顶层目录）')
   const sources3 = [
     { path: 'dir/a.txt', file: makeFile('aaa', 'a.txt') },
@@ -87,10 +87,8 @@ try {
   const data3 = await createTorrent(sources3, { pieceLength: 16 })
   const root3 = bencodeDecode(data3)
   check(s(root3.info.name) === 'dir', '目录输入种子名为顶层目录名')
-  check(
-    root3.info.files[0].path.map(s).join('/') === 'dir/a.txt',
-    '目录输入 path 保留顶层组件（与后端口径一致）',
-  )
+  check(root3.info.files[0].path.map(s).join('/') === 'a.txt', '目录输入 path 剥离顶层组件（a.txt）')
+  check(root3.info.files[1].path.map(s).join('/') === 'sub/b.txt', '目录输入子目录 path 保留相对层级')
 
   // 用例 4：单文件
   console.log('\n[用例4] 单文件')
@@ -128,7 +126,33 @@ try {
   const data6 = await createTorrent(sources6, { pieceLength: 16 })
   const root6 = bencodeDecode(data6)
   check(Array.isArray(root6.info.files) && root6.info.files.length === 1, '单文件位于子目录按多文件种子处理')
-  check(root6.info.files[0].path.map(s).join('/') === 'dir/a.txt', '子目录单文件路径完整')
+  check(s(root6.info.name) === 'dir', '单文件子目录输入种子名为目录名')
+  check(root6.info.files[0].path.map(s).join('/') === 'a.txt', '子目录单文件路径剥离顶层组件')
+
+  // 用例 7：File System Access 目录句柄采集需带顶层目录名，规划时再剥离
+  console.log('\n[用例7] 目录句柄路径采集与规划')
+  const fakeDir = {
+    entries: async function* () {
+      yield ['a.txt', { kind: 'file', getFile: async () => makeFile('aaa', 'a.txt') }]
+      yield [
+        'sub',
+        {
+          kind: 'directory',
+          entries: async function* () {
+            yield ['b.txt', { kind: 'file', getFile: async () => makeFile('bbbb', 'b.txt') }]
+          },
+        },
+      ]
+    },
+  }
+  const collected = await collectDirHandle(fakeDir, 'dir')
+  check(
+    collected.map((x) => x.path).join(',') === 'dir/a.txt,dir/sub/b.txt',
+    `目录句柄采集路径带顶层目录名（实际: ${collected.map((x) => x.path).join(',')}）`,
+  )
+  const plan7 = planTorrentFiles(collected)
+  check(plan7.name === 'dir', `目录句柄规划种子名为目录名（实际: ${plan7.name}）`)
+  check(plan7.partsList[1].join('/') === 'sub/b.txt', '目录句柄规划路径剥离顶层目录名')
 } finally {
   await vite.close()
 }

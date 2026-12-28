@@ -45,7 +45,9 @@ export interface TorrentPlan {
 /**
  * 推导种子名与各文件的 path 组件，口径与后端 internal/torrentcreate/creator.go 对齐：
  * - 单文件：种子名为文件名；
- * - 目录输入：所有文件共享的顶层目录名作为种子名，path 保留该顶层组件；
+ * - 目录输入：所有文件共享的顶层目录名作为种子名；BEP 3 规定 files[].path 相对
+ *   info.name 所在目录，因此 path 必须去掉该顶层组件（否则解压会多套一层同名目录，
+ *   且 info 字典与常规工具生成的种子不同、hash 不一致无法辅种）；
  * - 裸文件 / 文件与目录混合（首组件不一致）：以首个文件名去扩展名生成顶层目录名，
  *   避免 path 退化为空数组的非法 BEP 3 种子。
  */
@@ -56,14 +58,14 @@ export function planTorrentFiles(files: TorrentSourceFile[]): TorrentPlan {
     return { name: sanitizeName(partsList[0][partsList[0].length - 1]), isMulti, partsList }
   }
   const firstTop = partsList[0][0]
-  const sharedTop = partsList.every((p) => p[0] === firstTop)
-  let name: string
+  // 共享顶层且每个路径都比顶层多段（都有实际文件名）才按目录输入剥掉顶层，
+  // 避免某条路径恰好等于顶层名时剥出空 path 数组。
+  const sharedTop = partsList.every((p) => p.length > 1 && p[0] === firstTop)
   if (sharedTop) {
-    name = firstTop
-  } else {
-    const firstFile = partsList[0][partsList[0].length - 1]
-    name = firstFile.replace(/\.[^./]+$/, '') || firstFile
+    return { name: sanitizeName(firstTop), isMulti, partsList: partsList.map((p) => p.slice(1)) }
   }
+  const firstFile = partsList[0][partsList[0].length - 1]
+  const name = firstFile.replace(/\.[^./]+$/, '') || firstFile
   return { name: sanitizeName(name), isMulti, partsList }
 }
 
@@ -153,7 +155,8 @@ export function suggestPieceLength(totalSize: number): number {
   return 16 * 1024 * 1024
 }
 
-// 递归收集目录句柄中的文件
+// 递归收集目录句柄中的文件；调用方应把所选目录名作为 prefix 传入，
+// 使返回路径带顶层目录名，便于 planTorrentFiles 推导种子名并剥离顶层。
 export async function collectDirHandle(
   dir: FileSystemDirectoryHandle,
   prefix = '',

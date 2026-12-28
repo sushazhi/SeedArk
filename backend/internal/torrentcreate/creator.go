@@ -57,9 +57,10 @@ type Options struct {
 
 // sourceFile 参与建种的文件（abs 用于读取，rel 为种子内相对路径，/ 分隔）
 type sourceFile struct {
-	abs  string
-	rel  string
-	size int64
+	abs   string
+	rel   string
+	size  int64
+	inDir bool // 来自目录输入：即使只有一个文件也按多文件种子编码
 }
 
 // pieceSegment 单个块在某个文件中的字节段
@@ -159,8 +160,8 @@ func BuildWithOpener(root string, opts Options, progress func(processed, total i
 }
 
 // collectFiles 汇总参与建种的文件列表。
-// 目录输入：种子名为目录名，文件相对路径含顶层目录（与前端行为一致）；
-// 单文件输入：种子名为文件名。
+// 目录输入：种子名为目录名，文件相对路径相对该目录（BEP 3：files[].path 相对 info.name，
+// 不再包含顶层目录，与前端 planTorrentFiles 口径一致）；单文件输入：种子名为文件名。
 func collectFiles(root string, fi os.FileInfo, nameOverride string) ([]sourceFile, string, error) {
 	if !fi.IsDir() {
 		name := filepath.Base(root)
@@ -197,9 +198,10 @@ func collectFiles(root string, fi os.FileInfo, nameOverride string) ([]sourceFil
 			return ErrTooManyFiles
 		}
 		files = append(files, sourceFile{
-			abs:  p,
-			rel:  dirName + "/" + filepath.ToSlash(rel),
-			size: info.Size(),
+			abs:   p,
+			rel:   filepath.ToSlash(rel),
+			size:  info.Size(),
+			inDir: true,
 		})
 		return nil
 	})
@@ -350,7 +352,7 @@ func buildInfo(files []sourceFile, name string, pieceLength int64, hashes []byte
 	if opts.Private {
 		info["private"] = int64(1)
 	}
-	isMulti := len(files) > 1 || (len(files) == 1 && len(files[0].rel) > 0 && containsSlash(files[0].rel))
+	isMulti := len(files) > 1 || (len(files) == 1 && (files[0].inDir || (len(files[0].rel) > 0 && containsSlash(files[0].rel))))
 	if isMulti {
 		fileList := make([]any, 0, len(files))
 		for _, f := range files {
