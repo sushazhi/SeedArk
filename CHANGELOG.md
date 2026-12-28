@@ -25,6 +25,7 @@
 - Tracker 故障按站点聚合告警，暂停种子不再误报
 - 分组限速支持按每颗种子独立设置
 - 自动归档的标签与站点支持双向模糊匹配
+- 新增 Rust 版独立 Dockerfile、docker-compose 与镜像/Release 流水线
 
 ### 优化
 

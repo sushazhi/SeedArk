@@ -20,7 +20,7 @@
 
 > **Rust 重写版（`rust` 分支，独立工程 SeedArk-rs）**：后端已由 Go 完整重写为 Rust（axum 0.8 + tokio，单 crate，内嵌 `frontend/dist`），前端源码与界面行为同步上游 Go 版，并做了多轮性能优化。迁移约定、模块映射、与 Go 的已知差异、同步基线（`9d85689`）和基准数据见 [MIGRATION.md](./MIGRATION.md)，逐提交清单见 [SYNC-BASELINE.json](./SYNC-BASELINE.json)。
 >
-> 本分支为独立历史分支，不包含 Go 版的 `Dockerfile` / `.github/workflows`；Docker Hub / GHCR 镜像、GitHub Release 与在线预览仍由 `master`（Go 版）维护。
+> 本分支为独立历史分支，自带 `Dockerfile`、`docker-compose.yml` 与独立 GitHub Actions 流水线（CI / 多架构镜像 / Release），镜像与发行包统一使用 `rust*` 标签命名，不会覆盖 `master`（Go 版）的镜像与 Release。
 
 ## ✨ 核心功能
 
@@ -147,9 +147,50 @@ cargo build --release --bin seedark
 
 > 前端产物在 **Rust 编译期** 内嵌：`pnpm build` 之后必须重新 `cargo build --release` 才会进入二进制（无需手动拷贝到任何目录）。
 
-### 🐳 关于 Docker 镜像与 Release
+### 🐳 方式二：Docker 部署
 
-本分支没有自己的 Dockerfile 与发布流水线。Docker Hub / GHCR 上的 `jianhuayanyu/seedark` 镜像与 GitHub Releases 二进制由 `master`（Go 版）发布，**不包含本分支的 Rust 实现**；如需容器部署或预编译包，请基于本分支源码自行构建。
+```bash
+docker build -t seedark-rs .          # 多阶段构建：Node 前端 → Rust 后端 → debian-slim 运行镜像
+docker run -d --name seedark \
+  -p 8200:8200 \
+  -e SA_TYPE=transmission \
+  -e SA_URL=http://host.docker.internal:9091/transmission/rpc \
+  -e API_TOKEN=change-me \
+  -v seedark-data:/data \
+  seedark-rs:latest
+```
+
+也可以直接用仓库自带的 [`docker-compose.yml`](docker-compose.yml)：
+
+```bash
+API_TOKEN=change-me docker compose up -d
+```
+
+| 项 | 值 |
+|:--|:--|
+| 镜像 | `ghcr.io/sushazhi/seedark:rust`（默认） / `jianhuayanyu/seedark:rust`（配置了 Docker Hub secrets 时同步发布） |
+| 架构 | `linux/amd64`、`linux/arm64` |
+| 标签 | `rust`（rust 分支最新）、`rust-v*`（与 `rust-v*` Git 标签一致）、`rust-<sha>`（提交指纹） |
+| 数据卷 | `/data`（即 `SA_DATA_DIR`，存放 `sa-state.json` 与界面保存的连接配置） |
+| 健康检查 | `GET /` 每 30s（容器内非 root 用户 uid 10001） |
+
+> ⚠️ 容器内 `SERVER_HOST=0.0.0.0`，**未设置 `API_TOKEN` 时服务会拒绝启动**（防止局域网裸奔）；令牌在浏览器首次访问时粘贴一次即可，之后持久化在本地。
+> 镜像由 [Rust Docker 工作流](.github/workflows/rust-docker.yml)构建发布：推送到 `rust` 分支（含非文档变更）发布 `rust` / `rust-<sha>`；推送 `rust-v*` 标签额外发布同名版本标签；PR 只验证不推送。GHCR 使用仓库自带的 `GITHUB_TOKEN`，无需额外配置；Docker Hub 需配置 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` 两个 secrets（目标仓库固定为 `<username>/seedark`，标签仍为 `rust*`，不影响 Go 版的 `latest` / `v*`）。
+> Rust 版镜像基于 debian-slim（glibc 动态链接），与 Go 版的 alpine 镜像相互独立。
+
+### 📦 方式三：预编译二进制（GitHub Release）
+
+推送 `rust-v*` 标签（如 `rust-v0.1.0`）时，[Rust Release 工作流](.github/workflows/rust-release.yml)会构建并上传：
+
+- `seedark-rust-v0.1.0-linux-amd64.tar.gz`
+- `seedark-rust-v0.1.0-linux-arm64.tar.gz`
+- `checksums-rust-v0.1.0-sha256.txt`
+
+二进制同样内嵌前端产物，解压即用。手动触发该工作流只构建并上传 workflow artifact，不创建 Release。
+
+### ✅ CI 流水线
+
+[`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) 在推送到 `rust` 分支与 PR 时运行：前端 `pnpm typecheck && pnpm build`、`cargo test --release --locked`、`python3 scripts/check_platform_boundaries.py`。
 
 ---
 
@@ -508,6 +549,12 @@ python3 scripts/check_platform_boundaries.py
 seedark-rs/
 ├── Cargo.toml / Cargo.lock          # 单 crate（seedark-rs），release 开启 LTO / strip
 ├── .cargo/config.toml               # jemalloc 编译期参数
+├── Dockerfile / .dockerignore       # 多阶段构建：Node 前端 → Rust 后端 → debian-slim 运行镜像
+├── docker-compose.yml               # 容器部署示例（默认使用 ghcr 的 rust 标签）
+├── .github/workflows/
+│   ├── rust-ci.yml                  # 前端类型检查/构建 + cargo test + 平台边界检查
+│   ├── rust-docker.yml              # linux/amd64 + linux/arm64 镜像构建并发布 GHCR（可选 Docker Hub）
+│   └── rust-release.yml             # 推送 rust-v* 标签时构建二进制并创建 GitHub Release
 ├── scripts/
 │   ├── build.sh                     # 先构建前端再编译 Rust 后端
 │   └── check_platform_boundaries.py # fnOS 平台边界检查

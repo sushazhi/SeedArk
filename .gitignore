@@ -1,0 +1,20 @@
+# Rust 构建产物
+/target
+
+# 前端依赖与缓存（frontend/dist 为编译期内嵌产物，需要提交，不要忽略）
+**/node_modules
+frontend/.vite
+
+# 本地运行时数据
+dev-data/
+.reference-bin/
+.env
+.env.local
+*.log
+sa-state.json
+
+# 编辑器与系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

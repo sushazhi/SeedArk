@@ -1,0 +1,56 @@
+# Rust 版分支 CI：前端类型检查与构建、Rust 测试、平台边界检查
+name: Rust CI
+
+on:
+  push:
+    branches: ['rust']
+  pull_request:
+    branches: ['rust']
+  workflow_dispatch:
+
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 测试与边界检查
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - name: 安装 Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: 前端类型检查与构建
+        run: |
+          set -e
+          cd frontend
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust 缓存
+        uses: Swatinem/rust-cache@v2
+
+      - name: Rust 单元与集成测试
+        run: cargo test --release --locked
+
+      - name: 平台边界检查
+        run: python3 scripts/check_platform_boundaries.py

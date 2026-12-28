@@ -1,0 +1,287 @@
+# 自动构建并发布 Rust 版容器镜像（linux/amd64 + linux/arm64）
+#
+# 构建方式：每个架构各用一台原生 runner（amd64 用 x86、arm64 用 ARM），不用 QEMU 模拟；
+# 流程：各架构按 digest 推送 → merge job 用 imagetools 合并成多架构 manifest list。
+#
+# 触发与标签（rust 分支专属，不覆盖 master Go 版的 latest / v*）：
+#   • 推送到 rust 分支（含非文档变更）→ 镜像标签 rust、rust-<sha>
+#   • 推送 rust-v* 标签              → 镜像标签 rust-v*、rust、rust-<sha>
+#   • Pull Request（目标 rust 分支）  → 只构建验证，不推送
+#   • 手动触发（可勾选推送）           → 按当前 ref 生成标签
+#
+# 默认发布到 GHCR（ghcr.io/<owner>/<repo>，使用仓库自带 GITHUB_TOKEN，无需额外配置）；
+# 若额外配置了 DOCKERHUB_USERNAME / DOCKERHUB_TOKEN 两个 secrets，会同时推送到 Docker Hub。
+#
+# ⚠️ ARM runner（ubuntu-24.04-arm）对公开仓库免费；若是私有仓库且未开通 ARM runner，
+#    把矩阵里 arm64 的 runner 改成 ubuntu-24.04 并取消「准备 QEMU」步骤注释即可回退模拟构建。
+
+name: Rust Docker
+
+on:
+  push:
+    branches: ['rust']
+    tags:
+      - 'rust-v*'
+  pull_request:
+    branches: ['rust']
+    types: [opened, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      push:
+        description: 是否推送镜像
+        type: boolean
+        default: false
+
+concurrency:
+  group: rust-docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # push 到分支时按本次推送范围检查文件（仅文档变更不触发镜像构建）
+  changes:
+    if: github.event_name == 'push' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    outputs:
+      has_code: ${{ steps.filter.outputs.has_code }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: 检查本次推送是否包含非文档变更
+        id: filter
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -e
+          if [ -z "${BEFORE}" ] || [ "${BEFORE}" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            if git rev-parse --verify -q "${AFTER}^" >/dev/null; then
+              files=$(git diff --name-only "${AFTER}^" "${AFTER}")
+            else
+              files=$(git diff-tree --no-commit-id --name-only -r --root "${AFTER}")
+            fi
+          else
+            files=$(git diff --name-only "${BEFORE}" "${AFTER}")
+          fi
+          printf '%s\n' "${files}"
+          if printf '%s\n' "${files}" | grep -Ev '(^CHANGELOG\.md$|(^|/)[^/]+\.md$|^docs/)' | grep -q .; then
+            echo "has_code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: [changes]
+    if: always() && (github.event_name != 'push' || github.ref_type == 'tag' || needs.changes.outputs.has_code == 'true')
+    name: 构建 ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      # 原生架构构建，默认无需 QEMU。回退为 x86 模拟时取消下一行注释：
+      # - uses: docker/setup-qemu-action@v4
+
+      - name: 准备 Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # 推送开关：PR 一定不推；手动触发看勾选
+      - name: 计算推送开关
+        id: cond
+        run: echo "push=${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.push) }}" >> "$GITHUB_OUTPUT"
+
+      - name: 登录 GHCR
+        if: steps.cond.outputs.push == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 未配置 secrets 时整步跳过，不影响 GHCR 发布（if 中不可用 secrets 上下文，需经 env 中转）
+      - name: 登录 Docker Hub（可选）
+        if: steps.cond.outputs.push == 'true' && env.DOCKERHUB_USERNAME != ''
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # 生成目标仓库：GHCR 一定有，Docker Hub 仅在配置了 secrets 时追加
+      - name: 解析目标仓库
+        id: repos
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          set -e
+          images="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ -n "${DOCKERHUB_USERNAME}" ]; then
+            images="${images}"$'\n'"docker.io/${DOCKERHUB_USERNAME}/seedark"
+          fi
+          {
+            echo 'images<<EOF'
+            printf '%s\n' "${images}"
+            echo 'EOF'
+            echo 'outputs<<EOF'
+            names=$(printf '%s\n' "${images}" | paste -sd, -)
+            printf 'type=image,"name=%s",push-by-digest=true,name-canonical=true,push=true\n' "${names}"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 生成镜像标签
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.repos.outputs.images }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=ref,event=pr
+            type=sha,prefix=rust-,format=short,enable=${{ github.event_name != 'pull_request' }}
+            type=raw,value=rust,enable=${{ github.ref == 'refs/heads/rust' || startsWith(github.ref, 'refs/tags/rust-v') }}
+
+      # PR / 未勾选推送：只构建验证，不产生任何镜像产物
+      - name: 构建验证
+        if: steps.cond.outputs.push != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=rust-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=rust-${{ matrix.platform }}
+
+      # 按 digest 推送（不带 tag），稍后由 merge job 合并成多架构清单
+      - name: 构建并推送（by digest）
+        id: push
+        if: steps.cond.outputs.push == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: ${{ steps.repos.outputs.outputs }}
+          # 关闭 provenance attestation，避免 merge 后出现多余的 unknown/unknown 证明清单
+          provenance: false
+          cache-from: type=gha,scope=rust-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=rust-${{ matrix.platform }}
+
+      - name: 导出 digest
+        if: steps.cond.outputs.push == 'true'
+        run: |
+          set -e
+          mkdir -p /tmp/digests
+          digest="${{ steps.push.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - name: 上传 digest
+        if: steps.cond.outputs.push == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ strategy.job-index }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: 合并多架构清单
+    runs-on: ubuntu-24.04
+    needs: [build]
+    if: always() && needs.build.result == 'success' && (github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/rust') || (github.event_name == 'workflow_dispatch' && inputs.push))
+    steps:
+      - name: 下载各架构 digest
+        uses: actions/download-artifact@v8
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: 准备 Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 登录 Docker Hub（可选）
+        if: env.DOCKERHUB_USERNAME != ''
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 解析目标仓库
+        id: repos
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          set -e
+          images="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ -n "${DOCKERHUB_USERNAME}" ]; then
+            images="${images}"$'\n'"docker.io/${DOCKERHUB_USERNAME}/seedark"
+          fi
+          {
+            echo 'images<<EOF'
+            printf '%s\n' "${images}"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 生成镜像标签
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.repos.outputs.images }}
+          tags: |
+            type=ref,event=tag
+            type=raw,value=rust,enable=${{ github.ref == 'refs/heads/rust' || startsWith(github.ref, 'refs/tags/rust-v') }}
+            type=sha,prefix=rust-,format=short
+
+      # 每个仓库分别合并：tag 与 digest 必须同属一个 registry
+      - name: 合并并推送清单
+        working-directory: /tmp/digests
+        env:
+          IMAGES: ${{ steps.repos.outputs.images }}
+        run: |
+          set -e
+          for img in ${IMAGES}; do
+            img_tags=$(jq -cr --arg img "${img}" '.tags | map(select(startswith($img))) | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+            args=""
+            for d in *; do
+              args="${args} ${img}@sha256:${d}"
+            done
+            echo "==> ${img}（tag: ${img_tags}）"
+            docker buildx imagetools create ${img_tags} ${args}
+          done
+
+      - name: 输出镜像信息
+        run: |
+          {
+            echo '### 🐳 Rust 版镜像已发布（linux/amd64 + linux/arm64，原生构建）'
+            echo
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
