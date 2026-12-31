@@ -84,6 +84,46 @@ func TestMatchSiteProfilePrefersExactNameThenLongest(t *testing.T) {
 	}
 }
 
+// 只填「名称」、匹配串留空是常见配置：名称也要能认出 tracker 主机。
+func TestMatchSiteProfileByNameOnly(t *testing.T) {
+	profiles := []SiteProfile{{ID: "mt", Name: "m-team", Enabled: true}}
+	for _, raw := range []string{"tracker.m-team.cc", "kp.m-team.cc", "m-team.cc", "M-Team"} {
+		p, ok := MatchSiteProfile(profiles, raw)
+		if !ok || p.Name != "m-team" {
+			t.Fatalf("MatchSiteProfile(%q) = (%q,%v)，want m-team", raw, p.Name, ok)
+		}
+	}
+	// 词边界仍然生效：名称 m-team 不该认领 m-teambition.com
+	if p, ok := MatchSiteProfile(profiles, "m-teambition.com"); ok {
+		t.Fatalf("m-teambition.com 不该命中 m-team，got %q", p.Name)
+	}
+}
+
+func TestResolveSiteNameByNameOnly(t *testing.T) {
+	profiles := []SiteProfile{{ID: "mt", Name: "m-team", Enabled: true}}
+	if got := ResolveSiteName(profiles, "tracker.m-team.cc"); got != "m-team" {
+		t.Fatalf("ResolveSiteName(tracker.m-team.cc) = %q，want m-team", got)
+	}
+}
+
+// 「一键生成规则」造的占位规则以 tracker 主机名当站名：用户后来明确建的 m-team 规则
+// 必须压过它，否则站点对照表中那行永远不会变成用户认得的站名。
+func TestHostPlaceholderDoesNotBeatExplicitRule(t *testing.T) {
+	profiles := []SiteProfile{
+		{ID: "ph", Name: "tracker.m-team.cc", Match: "tracker.m-team.cc", Enabled: true},
+		{ID: "mt", Name: "m-team", Enabled: true},
+	}
+	p, ok := MatchSiteProfile(profiles, "tracker.m-team.cc")
+	if !ok || p.Name != "m-team" {
+		t.Fatalf("MatchSiteProfile(tracker.m-team.cc) = (%q,%v)，want m-team", p.Name, ok)
+	}
+	// 只有占位规则时仍按原样工作（不丢已有归属）
+	p, ok = MatchSiteProfile(profiles[:1], "tracker.m-team.cc")
+	if !ok || p.Name != "tracker.m-team.cc" {
+		t.Fatalf("占位规则单独存在时应命中自身，got (%q,%v)", p.Name, ok)
+	}
+}
+
 // ResolveSiteName 是「同一个站只能有一个名字」的落点：手打名与主机名收敛到规则名，
 // 没有规则的站保持归一化后的主机名（不猜站）。
 func TestResolveSiteName(t *testing.T) {

@@ -493,14 +493,45 @@ func siteLooseMatch(s, m string) bool {
 	return false
 }
 
+// IsHostPlaceholder 这条规则是不是「拿 tracker 主机名当站名」的占位规则。
+//
+// 「一键生成规则」在没有站点规则时把观察到的站点直接命名为 tracker 主机名
+// （`tracker.m-team.cc`），Match 也随之等于该主机名。这种规则只描述“眼下看到过这个域名”，
+// 不表达「这个站叫什么」——用户之后新建/绑定的 `m-team` 规则必须能压过它，
+// 否则「站点对照」里那行永远不会变成用户认得的站名。判据两条同时成立：
+// 名称像域名（含点），且 Match 为空或与名称相同。
+func (p SiteProfile) IsHostPlaceholder() bool {
+	name := NormalizeSiteHost(p.Name)
+	if name == "" || !strings.Contains(name, ".") {
+		return false
+	}
+	m := NormalizeSiteHost(p.Match)
+	return m == "" || m == name
+}
+
 // matchScore 该规则对 host 的匹配强度，0 = 不匹配。
 //
-// 分档决定优先级（明确清单 > 模糊串），同档内「模式串更长」取胜——沿用旧行为：
+// 分档决定优先级（明确清单 > 模糊串 > 站点名），同档内「模式串更长」取胜——沿用旧行为：
 // `m-team` 与 `team` 同时命中时选 `m-team`，否则「team」这类短串会把馒头抢走。
+//
+// 站点名也参与匹配：用户建站点规则时常常只填「名称」（如 `m-team`）而把匹配串留空，
+// 只认 Match/Trackers 会让 `tracker.m-team.cc` 永远认不出这个站。非域名形态的名称
+// 按词边界做模糊匹配（`m-team` 命中 `tracker.m-team.cc`，不命中 `m-teambition.com`）。
+// 名称本身就是域名时按占位规则降权，让显式登记了该域名的规则优先。
 func (p SiteProfile) matchScore(host string) int {
 	best := 0
-	if name := NormalizeSiteHost(p.Name); name != "" && name == host {
-		best = 1000 + len(name)
+	name := NormalizeSiteHost(p.Name)
+	switch {
+	case name == "":
+	case p.IsHostPlaceholder():
+		// 占位规则：只在没有任何规则认领时兜底，不能压过后来明确指向这个站的规则
+		if siteHostMatch(host, name) {
+			best = max(best, 200+len(name))
+		}
+	case name == host:
+		best = max(best, 1000+len(name))
+	case siteLooseMatch(host, name) || siteLooseMatch(name, host):
+		best = max(best, 400+len(name))
 	}
 	for _, tr := range p.Trackers {
 		t := NormalizeSiteHost(tr)
@@ -512,7 +543,8 @@ func (p SiteProfile) matchScore(host string) int {
 			best = max(best, 800+len(t))
 		}
 	}
-	if m := NormalizeSiteHost(p.Match); m != "" {
+	// 占位规则的 Match 就是它自己的主机名，已经在上面按低权重算过，不能再按「精确匹配串」加一次
+	if m := NormalizeSiteHost(p.Match); m != "" && !p.IsHostPlaceholder() {
 		switch {
 		case m == host:
 			best = max(best, 700+len(m))

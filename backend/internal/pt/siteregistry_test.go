@@ -177,6 +177,38 @@ func TestBindTrackerReusesProfileByMatch(t *testing.T) {
 	}
 }
 
+// 一键生成规则先造了一条以主机名当站名的占位规则；之后用户在对照表里把该主机
+// 绑定到 m-team，占位规则应就地改名并复用，而不是再新建一条与之并存。
+func TestBindTrackerRenamesHostPlaceholder(t *testing.T) {
+	st, err := state.Load(filepath.Join(t.TempDir(), "sa-state.json"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := st.Update(func(s *state.State) {
+		s.SiteProfiles = append(s.SiteProfiles, state.SiteProfile{
+			ID: "ph", Name: "tracker.m-team.cc", Match: "tracker.m-team.cc", Enabled: true,
+		})
+	}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	saved, err := BindTracker(st, "m-team", "tracker.m-team.cc")
+	if err != nil {
+		t.Fatalf("BindTracker: %v", err)
+	}
+	if saved.ID != "ph" || saved.Name != "m-team" {
+		t.Fatalf("应把占位规则改名为 m-team，got %+v", saved)
+	}
+	if saved.Match != "m-team" {
+		t.Fatalf("占位规则的 Match 应随之改为 m-team，got %q", saved.Match)
+	}
+	if n := len(st.Get().SiteProfiles); n != 1 {
+		t.Fatalf("不得新增规则，got %d 条", n)
+	}
+	if got := state.ResolveSiteName(st.Get().SiteProfiles, "tracker.m-team.cc"); got != "m-team" {
+		t.Fatalf("ResolveSiteName(tracker.m-team.cc) = %q，want m-team", got)
+	}
+}
+
 // 快照的站名是手打的，考核的也是；「每站最新快照」按规范名归并后，
 // 同一个站的两种写法只能留最新的一条，否则 H&R 提醒会说两遍。
 func TestCanonicalLatestMergesRawSiteNames(t *testing.T) {

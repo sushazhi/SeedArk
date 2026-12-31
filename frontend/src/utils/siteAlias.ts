@@ -37,6 +37,7 @@ const SITE_ALIASES: Record<string, string> = {
   'anidex.moe': 'AniDex',
 
   // —— 私有站（PT） ——
+  'm-team.cc': 'M-Team',
   'passthepopcorn.me': 'PassThePopcorn',
   'redacted.ch': 'Redacted',
   'flacsfor.me': 'Redacted',

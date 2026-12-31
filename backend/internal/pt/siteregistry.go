@@ -263,8 +263,9 @@ func BindTracker(st *state.Store, site, host string) (state.SiteProfile, error) 
 	}
 	var saved state.SiteProfile
 	err := st.Update(func(s *state.State) {
-		// 先按名字/ID 找；找不到再走一次站点规则匹配——用户在对照表里打的是
-		// 「m-team」这种简称时，不该新建一条与「M-Team」并存的重名规则。
+		// 先按名字/ID 找；找不到再看有没有「拿这个主机名当站名」的占位规则（一键生成规则
+		// 在没有规则时造出来的那种），有就把它改名成用户输入的站名——否则改完站名表里
+		// 仍会留一条 tracker.m-team.cc，用户点绑定却看不到变化。
 		idx := -1
 		for i := range s.SiteProfiles {
 			p := &s.SiteProfiles[i]
@@ -274,7 +275,26 @@ func BindTracker(st *state.Store, site, host string) (state.SiteProfile, error) 
 			}
 		}
 		if idx < 0 {
-			if hit, ok := state.MatchSiteProfile(s.SiteProfiles, name); ok {
+			for i := range s.SiteProfiles {
+				p := &s.SiteProfiles[i]
+				if !p.IsHostPlaceholder() || state.NormalizeSiteHost(p.Name) != h {
+					continue
+				}
+				old := state.NormalizeSiteHost(p.Name)
+				p.Name = name
+				if state.NormalizeSiteHost(p.Match) == old {
+					p.Match = strings.ToLower(name)
+				}
+				if !hasTracker(p, h) {
+					p.Trackers = append(p.Trackers, h)
+				}
+				saved = *p
+				return
+			}
+		}
+		if idx < 0 {
+			// 只在非占位规则里找模糊命中：占位规则是主机名不是站名，不能拿它顶替目标站
+			if hit, ok := state.MatchSiteProfile(s.SiteProfiles, name); ok && !hit.IsHostPlaceholder() {
 				for i := range s.SiteProfiles {
 					if s.SiteProfiles[i].ID == hit.ID {
 						idx = i
