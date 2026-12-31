@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # 适配基线：升级 qbmock / trmock 对齐版本时同步更新这两个值。
-QB_BASELINE="${QB_BASELINE:-5.3.1}"
+QB_BASELINE="${QB_BASELINE:-5.3.2}"
 TR_BASELINE="${TR_BASELINE:-4.1.5}"
 
 api_get() {

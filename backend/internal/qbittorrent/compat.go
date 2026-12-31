@@ -137,7 +137,7 @@ func (c *Client) webAPIAtLeast(ctx context.Context, major, minor int) (bool, err
 	return maj > major || (maj == major && min >= minor), nil
 }
 
-// parseMajorVersion 解析服务端版本号主版本："v5.3.1" → 5。
+// parseMajorVersion 解析服务端版本号主版本："v5.3.2" → 5。
 func parseMajorVersion(s string) (int, error) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
 	head, _, _ := strings.Cut(s, ".")

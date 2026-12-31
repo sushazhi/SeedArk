@@ -2,7 +2,7 @@ package qbmock
 
 import "sync"
 
-// 偏好默认值：对齐 qBittorrent 5.3.1 的原生偏好键与出厂默认
+// 偏好默认值：对齐 qBittorrent 5.3.2 的原生偏好键与出厂默认
 // （src/base/preferences.h + appcontroller.cpp 的 app/preferences 响应）。
 //
 // 这里逐键补齐，是因为驱动的设置面板按「驱动自述的键清单」原样读写原生键：

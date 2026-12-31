@@ -1,5 +1,5 @@
 // Package qbmock 提供一个内存态的 qBittorrent WebAPI 模拟服务器，
-// 对齐 qBittorrent 5.3.1（Web API v2.16.2）：
+// 对齐 qBittorrent 5.3.2（Web API v2.16.2）：
 //   - API Key 认证（qbt_ 前缀，Authorization: Bearer；auth 端点拒绝 Bearer）
 //   - cookie 认证（POST /api/v2/auth/login 下发 SID；失败回 "Fails."）
 //   - CSRF 校验（POST 必须带与 Host 一致的 Referer/Origin，与 4.4+ 行为一致）
@@ -69,7 +69,7 @@ type Options struct {
 	Pass    string // 空 = 不校验密码
 	APIKey  string // qbt_ 开头共 32 位；空 = 生成一个
 	Compat  string // "5.x"（默认）| "4.x"（隐藏 5.x 专属端点）
-	Version string // app/version 回显，默认 v5.3.1
+	Version string // app/version 回显，默认 v5.3.2
 	WebAPI  string // webapiVersion 回显，默认 2.16.2
 	Seed    int    // 初始种子数量，默认 6
 }
@@ -178,7 +178,7 @@ type tracker struct {
 	Msg           string
 }
 
-// Version 返回模拟的 qBittorrent 版本（如 v5.3.1）
+// Version 返回模拟的 qBittorrent 版本（如 v5.3.2）
 func (s *Server) Version() string { return s.opts.Version }
 
 // WebAPIVersion 返回模拟的 WebAPI 版本（如 2.16.2）
@@ -217,7 +217,7 @@ func New(opts Options) *Server {
 		if opts.Compat == "4.x" {
 			opts.Version = "v4.6.7"
 		} else {
-			opts.Version = "v5.3.1"
+			opts.Version = "v5.3.2"
 		}
 	}
 	if opts.WebAPI == "" {

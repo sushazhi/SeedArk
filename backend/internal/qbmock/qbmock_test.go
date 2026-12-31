@@ -159,6 +159,24 @@ func (c *cli) login(user, pass string) {
 	}
 }
 
+// TestVersionContract 锁定 mock 对齐的版本基线：
+// 5.x 默认回显 qBittorrent 5.3.2 / WebAPI 2.16.2；4.x 兼容模式回显 4.6.7 / 2.11.2。
+func TestVersionContract(t *testing.T) {
+	if got := New(Options{}).Version(); got != "v5.3.2" {
+		t.Errorf("5.x app/version = %q, 期望 v5.3.2", got)
+	}
+	if got := New(Options{}).WebAPIVersion(); got != "2.16.2" {
+		t.Errorf("5.x webapiVersion = %q, 期望 2.16.2", got)
+	}
+	legacy := New(Options{Compat: "4.x"})
+	if got := legacy.Version(); got != "v4.6.7" {
+		t.Errorf("4.x app/version = %q, 期望 v4.6.7", got)
+	}
+	if got := legacy.WebAPIVersion(); got != "2.11.2" {
+		t.Errorf("4.x webapiVersion = %q, 期望 2.11.2", got)
+	}
+}
+
 // ---- 认证 / CSRF ----
 
 func TestAuthModes(t *testing.T) {
