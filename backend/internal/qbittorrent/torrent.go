@@ -377,7 +377,7 @@ func (c *Client) allHashes(ctx context.Context) ([]string, error) {
 			hashes = append(hashes, t.Hash)
 		}
 	}
-	c.syncIDs(hashes)
+	c.syncIDList(hashes)
 	return hashes, nil
 }
 

@@ -27,8 +27,8 @@ func (c *Client) mapTorrents(list []torrentInfo) []*models.Torrent {
 			hashes = append(hashes, t.Hash)
 		}
 	}
-	// 先建立映射，保证下面的 c.IDFor 一次命中
-	c.syncIDs(hashes)
+	// 先建立映射（全量列表：顺带剔除已删除种子的历史映射），保证下面的 c.IDFor 一次命中
+	c.syncIDList(hashes)
 	out := make([]*models.Torrent, 0, len(list))
 	for _, t := range list {
 		out = append(out, c.mapTorrent(t))

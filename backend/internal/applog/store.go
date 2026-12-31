@@ -83,7 +83,10 @@ func Open(dataDir string, capacity int) (*Store, error) {
 		}
 		_ = f.Close()
 		if len(s.entries) > capacity {
-			s.entries = s.entries[len(s.entries)-capacity:]
+			// 拷贝到恰好容量的新数组：直接重切片会把被丢弃前缀留在底层数组里，
+			// 它们引用的字符串与 Fields map 在数组自然回收前都无法释放。
+			start := len(s.entries) - capacity
+			s.entries = append([]Entry(nil), s.entries[start:]...)
 			trimmed = true
 		}
 	} else if !os.IsNotExist(err) {
@@ -118,7 +121,11 @@ func (s *Store) Append(e Entry) {
 	defer s.mu.Unlock()
 	s.entries = append(s.entries, e)
 	if len(s.entries) > s.capacity {
-		s.entries = s.entries[len(s.entries)-s.capacity:]
+		drop := len(s.entries) - s.capacity
+		// 丢弃最旧条目时清零对应槽位，释放其字符串与 Fields map 的引用；
+		// 只重切片的话这些槽位仍留在底层数组里，直到下一次扩容才回收。
+		clear(s.entries[:drop])
+		s.entries = s.entries[drop:]
 	}
 	if s.file != nil {
 		if b, err := json.Marshal(e); err == nil {

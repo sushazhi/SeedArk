@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -266,10 +267,12 @@ func (s *Service) Add(n Notification) *Notification {
 			s.mu.Unlock()
 			return nil
 		}
-		s.dedupe[n.DedupeKey] = now.Unix()
-		if len(s.dedupe) > 512 {
+		if _, exists := s.dedupe[n.DedupeKey]; !exists && len(s.dedupe) >= dedupeMaxEntries {
+			// 先腾出容量再写入当前 key：本轮刚写入的 key 永远不会被淘汰，
+			// 否则同一秒内批量写入、时间戳并列时可能把刚记下的 key 删掉（去重失效）。
 			s.pruneDedupeLocked(now)
 		}
+		s.dedupe[n.DedupeKey] = now.Unix()
 	}
 	if n.ID == "" {
 		n.ID = s.newIDLocked()
@@ -328,12 +331,37 @@ func (s *Service) fireOnAdd(n Notification) {
 	}
 }
 
+// dedupeMaxEntries 去重表（不落盘内存态）的条目上限。
+// 24h 内不同 DedupeKey 的基数超过它时按时间淘汰旧条目，避免高基数错误刷屏时无界增长。
+const dedupeMaxEntries = 512
+
+// pruneDedupeLocked 清理去重表：先删超过 24h 的条目；若 24h 内的 key 基数仍然
+// 超过上限（错误文案里带变化内容时 key 会不断新增，过期清理一条也删不掉），
+// 再按写入时间保留最新的一半，批量重建 map 摊薄开销。
 func (s *Service) pruneDedupeLocked(now time.Time) {
 	for k, ts := range s.dedupe {
 		if now.Unix()-ts > 24*3600 {
 			delete(s.dedupe, k)
 		}
 	}
+	if len(s.dedupe) < dedupeMaxEntries {
+		return
+	}
+	type dedupeEntry struct {
+		key string
+		ts  int64
+	}
+	all := make([]dedupeEntry, 0, len(s.dedupe))
+	for k, ts := range s.dedupe {
+		all = append(all, dedupeEntry{k, ts})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].ts < all[j].ts })
+	keep := all[len(all)-dedupeMaxEntries/2:]
+	next := make(map[string]int64, len(keep))
+	for _, e := range keep {
+		next[e.key] = e.ts
+	}
+	s.dedupe = next
 }
 
 func (s *Service) newIDLocked() string {

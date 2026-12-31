@@ -75,6 +75,46 @@ func TestIDMapping(t *testing.T) {
 	}
 }
 
+// 全量列表刷新必须剔除已不在列表中的历史 hash（含分类缓存），
+// 否则刷流长期运行时这三个 map 会随历史种子数无限增长。
+// 同时在列表中的 hash 保持稳定 ID，不受剔除影响。
+func TestSyncIDListPrunesRemovedHashes(t *testing.T) {
+	c := &Client{}
+	c.syncIDList([]string{"aaa", "bbb"})
+	a, b := c.IDFor("aaa"), c.IDFor("bbb")
+	c.rememberCategory("aaa", "pt")
+	c.rememberCategory("bbb", "pt")
+	c.rememberCategory("ccc", "old")
+
+	// 列表刷新：bbb 已删除，新增 ccc
+	c.syncIDList([]string{"aaa", "ccc"})
+
+	if got := c.IDFor("aaa"); got != a {
+		t.Fatalf("仍在列表中的 hash ID 应保持稳定: want=%d got=%d", a, got)
+	}
+	if got := c.HashFor(b); got != "" {
+		t.Fatalf("已删除 hash 的反查映射应清除: got=%q", got)
+	}
+	if _, exists := c.hashToID["bbb"]; exists {
+		t.Fatal("已删除 hash 的前向映射应清除")
+	}
+	if _, exists := c.categories["bbb"]; exists {
+		t.Fatal("已删除 hash 的分类缓存应清除")
+	}
+	if c.CategoryOf("aaa") != "pt" || c.CategoryOf("ccc") != "old" {
+		t.Fatal("仍在列表中的 hash 分类缓存不应被误删")
+	}
+	if c.IDFor("ccc") == 0 {
+		t.Fatal("新增 hash 应完成 ID 分配")
+	}
+
+	// 局部 syncIDs（如新加单个种子）不能裁剪已有映射
+	c.syncIDs([]string{"ddd"})
+	if c.IDFor("aaa") != a || c.IDFor("ddd") == 0 {
+		t.Fatal("syncIDs 应只增不删")
+	}
+}
+
 func TestMapState(t *testing.T) {
 	cases := map[string]int64{
 		"downloading": 4, "forcedDL": 4, "stalledDL": 4, "metaDL": 4,

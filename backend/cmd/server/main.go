@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +47,16 @@ func main() {
 	} else {
 		slog.SetDefault(slog.New(applog.NewHandler(slog.Default().Handler(), logStore)))
 		defer func() { _ = logStore.Close() }()
+	}
+
+	// 内存软上限：未通过 GOMEMLIMIT 显式指定时给一个宽松默认值。
+	// Go 只在堆增长逼近上限时才更积极回收，正常工况不增加 CPU 开销；
+	// 它是软限制（存活数据超过上限时仍会继续分配，GC 会更频繁），不是硬上限。
+	// 需要调整或关闭：设置 GOMEMLIMIT（原生语法，如 GOMEMLIMIT=128MiB / off）即可覆盖。
+	if os.Getenv("GOMEMLIMIT") == "" {
+		const defaultMemoryLimit = 256 << 20
+		debug.SetMemoryLimit(defaultMemoryLimit)
+		slog.Info("已设置默认内存软上限（可用 GOMEMLIMIT 覆盖）", "limitMiB", defaultMemoryLimit>>20)
 	}
 
 	// 创建下载器管理器（支持运行期热更新连接与多服务器聚合）

@@ -311,7 +311,7 @@ func (c *Client) get(ctx context.Context, endpoint string, params url.Values, ou
 	if out == nil {
 		return nil
 	}
-	// app/version、app/webapiVersion 等端点返回纯文本（如 "v5.3.1"），
+	// app/version、app/webapiVersion 等端点返回纯文本（如 "v5.3.2"），
 	// 目标为 *string 时原样写入，其余场景仍要求 JSON
 	if s, ok := out.(*string); ok && !looksJSON(data) {
 		*s = string(data)
@@ -568,7 +568,7 @@ func (c *Client) HashFor(id int64) string {
 	return c.idToHash[id]
 }
 
-// syncIDs 列表刷新时同步映射表
+// syncIDs 列表刷新时同步映射表（只增不删；局部场景如「新增单个种子」使用）
 func (c *Client) syncIDs(hashes []string) {
 	c.idMu.Lock()
 	defer c.idMu.Unlock()
@@ -581,6 +581,47 @@ func (c *Client) syncIDs(hashes []string) {
 		}
 		c.assignIDLocked(h)
 	}
+}
+
+// syncIDList 全量列表刷新：同步 ID 映射与分类缓存，并剔除已不在列表中的历史 hash。
+//
+// hashToID/idToHash 与 categories 只按 hash 记账。刷流场景种子每天成百上千地上落，
+// 只增不删会让这三个 map 随运行时间无限增长（每条留着历史 hash 字符串与分类值）。
+// 只能传入「当前完整种子列表」的 hash；局部场景（如新加单个种子）必须用 syncIDs。
+func (c *Client) syncIDList(hashes []string) {
+	keep := make(map[string]struct{}, len(hashes))
+	for _, h := range hashes {
+		if h != "" {
+			keep[h] = struct{}{}
+		}
+	}
+
+	c.idMu.Lock()
+	for h, id := range c.hashToID {
+		if _, alive := keep[h]; alive {
+			continue
+		}
+		delete(c.hashToID, h)
+		delete(c.idToHash, id)
+	}
+	for _, h := range hashes {
+		if h == "" {
+			continue
+		}
+		if _, ok := c.hashToID[h]; ok {
+			continue
+		}
+		c.assignIDLocked(h)
+	}
+	c.idMu.Unlock()
+
+	c.catMu.Lock()
+	for h := range c.categories {
+		if _, alive := keep[h]; !alive {
+			delete(c.categories, h)
+		}
+	}
+	c.catMu.Unlock()
 }
 
 // assignIDLocked 为一个 hash 分配（或复用）面板 ID，需持有 idMu 写锁。

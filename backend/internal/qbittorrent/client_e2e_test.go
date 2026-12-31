@@ -112,7 +112,7 @@ func TestE2EListDerivesTrackerError(t *testing.T) {
 	}
 }
 
-// ---- 5.x（qBittorrent 5.3.1 / WebAPI v2.16.2）链路 ----
+// ---- 5.x（qBittorrent 5.3.2 / WebAPI v2.16.2）链路 ----
 
 // cookie 登录 + 版本握手
 func TestE2ECookieLoginAndPing(t *testing.T) {
@@ -127,8 +127,8 @@ func TestE2ECookieLoginAndPing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Ping: %v", err)
 	}
-	if ver != "5.3.1" { // Ping 会去掉 v 前缀
-		t.Errorf("Ping 版本 = %q, 期望 5.3.1", ver)
+	if ver != "5.3.2" { // Ping 会去掉 v 前缀
+		t.Errorf("Ping 版本 = %q, 期望 5.3.2", ver)
 	}
 	wv, err := c.WebAPIVersion(ctx)
 	if err != nil {

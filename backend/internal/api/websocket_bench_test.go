@@ -16,7 +16,7 @@ func benchmarkTorrentModels(n int) []*models.Torrent {
 	return out
 }
 
-// marshalTorrentBodiesBaseline is the pre-cache behavior: marshal every torrent
+// marshalTorrentBodiesBaseline is the pre-optimization behavior: marshal every torrent
 // on every broadcast. It is kept in the benchmark only.
 func marshalTorrentBodiesBaseline(torrents []*models.Torrent) ([][]byte, map[int64][]byte, error) {
 	bodies := make([][]byte, len(torrents))
@@ -32,35 +32,38 @@ func marshalTorrentBodiesBaseline(torrents []*models.Torrent) ([][]byte, map[int
 	return bodies, byID, nil
 }
 
+// BenchmarkMarshalTorrentBodies 模拟线上真实路径：每轮 Fresh 拉取得到的都是新对象
+// （内容不变时指针也不同）。两组内容相同的对象交替作为「本轮列表」，
+// 这样内容比较基线能与上一轮正确匹配，而指针每轮都不同。
 func BenchmarkMarshalTorrentBodies(b *testing.B) {
 	for _, n := range []int{10000, 50000} {
 		b.Run(fmt.Sprintf("unchanged/%d", n), func(b *testing.B) {
-			torrents := benchmarkTorrentModels(n)
-			_, byID, prev, err := marshalTorrentBodies(torrents, nil, nil)
+			batchA := benchmarkTorrentModels(n)
+			batchB := benchmarkTorrentModels(n)
+			_, prevModels, err := marshalTorrentBodies(batchA, nil)
 			if err != nil {
 				b.Fatal(err)
-			}
-			baselineBodies, baselineIDs, err := marshalTorrentBodiesBaseline(torrents)
-			if err != nil {
-				b.Fatal(err)
-			}
-			if len(baselineBodies) != len(torrents) || len(baselineIDs) != len(byID) {
-				b.Fatal("baseline and optimized result sizes differ")
 			}
 			b.Run("baseline-marshal-all", func(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					if _, _, err := marshalTorrentBodiesBaseline(torrents); err != nil {
+					if _, _, err := marshalTorrentBodiesBaseline(batchA); err != nil {
 						b.Fatal(err)
 					}
 				}
 			})
-			b.Run("optimized-reuse-unchanged", func(b *testing.B) {
+			b.Run("optimized-compare-and-skip", func(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
+				localPrev := prevModels
 				for i := 0; i < b.N; i++ {
-					_, byID, prev, err = marshalTorrentBodies(torrents, byID, prev)
+					batch := batchA
+					if i%2 == 1 {
+						batch = batchB
+					}
+					var err error
+					_, localPrev, err = marshalTorrentBodies(batch, localPrev)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -68,49 +71,42 @@ func BenchmarkMarshalTorrentBodies(b *testing.B) {
 			})
 		})
 		b.Run(fmt.Sprintf("one-percent-changed/%d", n), func(b *testing.B) {
-			torrents := benchmarkTorrentModels(n)
-			_, byID, prev, err := marshalTorrentBodies(torrents, nil, nil)
+			base := benchmarkTorrentModels(n)
+			batchA := benchmarkTorrentModels(n)
+			batchB := benchmarkTorrentModels(n)
+			_, prevModels, err := marshalTorrentBodies(base, nil)
 			if err != nil {
 				b.Fatal(err)
 			}
+			// 两个批次各自先把 1% 的种子改成不同内容：与上一轮基线交替比较时，
+			// 每轮恰好 1% 的种子发生变化（且每轮列表都是新对象）。
+			for j := 0; j < n/100; j++ {
+				batchA[j].Name = "changed-A"
+				batchB[j].Name = "changed-B"
+			}
 			b.Run("baseline-marshal-all", func(b *testing.B) {
-				current := append([]*models.Torrent(nil), torrents...)
-				names := make([][2]string, n/100)
-				for j := range names {
-					names[j] = [2]string{current[j].Name, current[j].Name + " updated"}
-				}
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					for j := 0; j < n/100; j++ {
-						old := current[j]
-						current[j] = &models.Torrent{ID: old.ID, Name: names[j][i%2], TotalSize: old.TotalSize}
-					}
-					if _, _, err := marshalTorrentBodiesBaseline(current); err != nil {
+					if _, _, err := marshalTorrentBodiesBaseline(batchA); err != nil {
 						b.Fatal(err)
 					}
 				}
 			})
-			b.Run("optimized-reuse-unchanged", func(b *testing.B) {
-				current := append([]*models.Torrent(nil), torrents...)
-				names := make([][2]string, n/100)
-				for j := range names {
-					names[j] = [2]string{current[j].Name, current[j].Name + " updated"}
-				}
-				localByID, localPrev := byID, prev
+			b.Run("optimized-compare-and-skip", func(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
+				localPrev := prevModels
 				for i := 0; i < b.N; i++ {
-					next := append([]*models.Torrent(nil), current...)
-					for j := 0; j < n/100; j++ {
-						old := next[j]
-						next[j] = &models.Torrent{ID: old.ID, Name: names[j][i%2], TotalSize: old.TotalSize}
+					batch := batchA
+					if i%2 == 1 {
+						batch = batchB
 					}
-					_, localByID, localPrev, err = marshalTorrentBodies(next, localByID, localPrev)
+					var err error
+					_, localPrev, err = marshalTorrentBodies(batch, localPrev)
 					if err != nil {
 						b.Fatal(err)
 					}
-					current = next
 				}
 			})
 		})

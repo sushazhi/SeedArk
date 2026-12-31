@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -863,22 +864,104 @@ func (s *Store) Get() State {
 	return *s.data.clone()
 }
 
-// clone 通过 JSON 往返复制状态（内部持有读锁时调用）
+// clone 深拷贝状态（内部持有读锁时调用）。
+//
+// 以前用 JSON 往返（Marshal→Unmarshal）复制，每次 Get 要对整个状态序列化再解析
+// （实测 200KB 状态单次分配 1.3MB、耗时近 2ms），而 Get 在引擎循环里每 10s 就要
+// 调用一次、每个 HTTP 读写接口也要调用。State 只由值类型、字符串（不可变，可共享）
+// 与少量切片 / map / 指针组成，按字段显式复制即可，语义与 JSON 往返一致且不做任何
+// 序列化。新增带引用语义的字段时必须在这里同步复制，TestCloneDoesNotShareNestedData 会兜底。
 func (st *State) clone() *State {
-	data, err := json.Marshal(st)
-	if err != nil {
-		// State 只包含 JSON 可编码字段；编码失败意味着模型发生了不兼容变更。
-		// 绝不能返回原指针，否则调用方会绕过 Store 的锁直接修改内部状态。
-		slog.Error("复制状态失败", "err", err)
-		panic(err)
+	cp := *st
+
+	cp.Servers = cloneSlice(st.Servers)
+
+	if st.AutoMoveRules != nil {
+		cp.AutoMoveRules = make([]AutoMoveRule, len(st.AutoMoveRules))
+		for i, r := range st.AutoMoveRules {
+			r.Sites = cloneSlice(r.Sites)
+			r.Labels = cloneSlice(r.Labels)
+			cp.AutoMoveRules[i] = r
+		}
 	}
-	var cp State
-	if err := json.Unmarshal(data, &cp); err != nil {
-		slog.Error("反序列化状态副本失败", "err", err)
-		panic(err)
+
+	if st.SeedPolicyRules != nil {
+		cp.SeedPolicyRules = make([]SeedPolicyRule, len(st.SeedPolicyRules))
+		for i, r := range st.SeedPolicyRules {
+			r.Sites = cloneSlice(r.Sites)
+			r.Labels = cloneSlice(r.Labels)
+			cp.SeedPolicyRules[i] = r
+		}
 	}
+
+	cp.SeedPolicyGuard.ExcludeSites = cloneSlice(st.SeedPolicyGuard.ExcludeSites)
+	cp.SeedPolicyGuard.ExcludeLabels = cloneSlice(st.SeedPolicyGuard.ExcludeLabels)
+
+	if st.SeedPolicyLogs != nil {
+		cp.SeedPolicyLogs = make([]SeedPolicyLog, len(st.SeedPolicyLogs))
+		for i, l := range st.SeedPolicyLogs {
+			l.Reason = cloneSlice(l.Reason)
+			cp.SeedPolicyLogs[i] = l
+		}
+	}
+
+	if st.SpeedPolicyRules != nil {
+		cp.SpeedPolicyRules = make([]SpeedPolicyRule, len(st.SpeedPolicyRules))
+		for i, r := range st.SpeedPolicyRules {
+			r.Sites = cloneSlice(r.Sites)
+			r.Labels = cloneSlice(r.Labels)
+			cp.SpeedPolicyRules[i] = r
+		}
+	}
+
+	if st.SiteProfiles != nil {
+		cp.SiteProfiles = make([]SiteProfile, len(st.SiteProfiles))
+		for i, p := range st.SiteProfiles {
+			p.Trackers = cloneSlice(p.Trackers)
+			p.Levels = cloneSiteLevels(p.Levels)
+			cp.SiteProfiles[i] = p
+		}
+	}
+
+	if st.SpeedPolicyApplied != nil {
+		cp.SpeedPolicyApplied = make(map[int64]SpeedApplied, len(st.SpeedPolicyApplied))
+		for id, a := range st.SpeedPolicyApplied {
+			if a.ServerIndex != nil {
+				idx := *a.ServerIndex
+				a.ServerIndex = &idx
+			}
+			cp.SpeedPolicyApplied[id] = a
+		}
+	}
+
+	cp.ProcessedMoves = maps.Clone(st.ProcessedMoves)
+	cp.ProcessedPolicy = maps.Clone(st.ProcessedPolicy)
+
 	cp.normalize()
 	return &cp
+}
+
+// cloneSlice 复制切片，保留 nil 与「非 nil 空切片」的区别（JSON 序列化形态不同）。
+func cloneSlice[T any](in []T) []T {
+	if in == nil {
+		return nil
+	}
+	out := make([]T, len(in))
+	copy(out, in)
+	return out
+}
+
+// cloneSiteLevels 复制等级阶梯；Alternatives 是嵌套切片，需要逐层复制。
+func cloneSiteLevels(in []SiteLevel) []SiteLevel {
+	if in == nil {
+		return nil
+	}
+	out := make([]SiteLevel, len(in))
+	for i, lv := range in {
+		lv.Alternatives = cloneSiteLevels(lv.Alternatives)
+		out[i] = lv
+	}
+	return out
 }
 
 // Update 在锁内修改状态并持久化

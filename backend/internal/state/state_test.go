@@ -1,9 +1,11 @@
 package state
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sync"
 	"testing"
@@ -303,5 +305,186 @@ func TestNormalizeReplacesDuplicateServerIDs(t *testing.T) {
 	if !st.normalize() { t.Fatal("重复 ID 应触发迁移") }
 	if st.Servers[0].ID == "" || st.Servers[1].ID == "" || st.Servers[0].ID == st.Servers[1].ID {
 		t.Fatalf("重复 ID 未修复: %+v", st.Servers)
+	}
+}
+
+// clone 必须把所有带引用语义的字段（切片、嵌套切片、map、指针）都复制一遍：
+// 漏掉任何一处，调用方修改 Get() 返回值就会污染 Store 内部状态。
+// 逐项修改副本里的每个嵌套元素，再确认原对象完全未受影响。
+func TestCloneDoesNotShareNestedData(t *testing.T) {
+	serverIdx := 1
+	orig := &State{
+		Servers:          []Server{{ID: "s1", Name: "orig"}},
+		AutoMoveRules:    []AutoMoveRule{{ID: "m1", Sites: []string{"s"}, Labels: []string{"l"}}},
+		SeedPolicyRules:  []SeedPolicyRule{{ID: "r1", Sites: []string{"s"}, Labels: []string{"l"}}},
+		SeedPolicyGuard:  SeedPolicyGuard{ExcludeSites: []string{"s"}, ExcludeLabels: []string{"l"}},
+		SeedPolicyLogs:   []SeedPolicyLog{{Rule: "r1", Reason: []SeedPolicyReasonPart{{Kind: "ratio"}}}},
+		SpeedPolicyRules: []SpeedPolicyRule{{ID: "sp1", Sites: []string{"s"}, Labels: []string{"l"}}},
+		SiteProfiles: []SiteProfile{{
+			ID:       "p1",
+			Name:     "profile",
+			Trackers: []string{"tracker.example"},
+			Levels: []SiteLevel{{
+				Name:         "L1",
+				Alternatives: []SiteLevel{{Name: "alt"}},
+			}},
+		}},
+		SpeedPolicyApplied: map[int64]SpeedApplied{1: {Down: 10, ServerIndex: &serverIdx}},
+		ProcessedMoves:     map[string]string{"k": "v"},
+		ProcessedPolicy:    map[string]string{"k": "v"},
+	}
+
+	cp := orig.clone()
+
+	cp.Servers[0].Name = "mutated"
+	cp.AutoMoveRules[0].Sites[0] = "mutated"
+	cp.AutoMoveRules[0].Labels[0] = "mutated"
+	cp.SeedPolicyRules[0].Sites[0] = "mutated"
+	cp.SeedPolicyRules[0].Labels[0] = "mutated"
+	cp.SeedPolicyGuard.ExcludeSites[0] = "mutated"
+	cp.SeedPolicyGuard.ExcludeLabels[0] = "mutated"
+	cp.SeedPolicyLogs[0].Reason[0].Kind = "mutated"
+	cp.SpeedPolicyRules[0].Sites[0] = "mutated"
+	cp.SpeedPolicyRules[0].Labels[0] = "mutated"
+	cp.SiteProfiles[0].Trackers[0] = "mutated"
+	cp.SiteProfiles[0].Levels[0].Name = "mutated"
+	cp.SiteProfiles[0].Levels[0].Alternatives[0].Name = "mutated"
+	applied := cp.SpeedPolicyApplied[1]
+	*applied.ServerIndex = 99
+	applied.Down = 99
+	cp.SpeedPolicyApplied[1] = applied
+	cp.ProcessedMoves["k"] = "mutated"
+	cp.ProcessedMoves["new"] = "x"
+	cp.ProcessedPolicy["k"] = "mutated"
+	cp.ProcessedPolicy["new"] = "x"
+
+	if orig.Servers[0].Name != "orig" ||
+		orig.AutoMoveRules[0].Sites[0] != "s" || orig.AutoMoveRules[0].Labels[0] != "l" ||
+		orig.SeedPolicyRules[0].Sites[0] != "s" || orig.SeedPolicyRules[0].Labels[0] != "l" ||
+		orig.SeedPolicyGuard.ExcludeSites[0] != "s" || orig.SeedPolicyGuard.ExcludeLabels[0] != "l" ||
+		orig.SeedPolicyLogs[0].Reason[0].Kind != "ratio" ||
+		orig.SpeedPolicyRules[0].Sites[0] != "s" || orig.SpeedPolicyRules[0].Labels[0] != "l" ||
+		orig.SiteProfiles[0].Trackers[0] != "tracker.example" ||
+		orig.SiteProfiles[0].Levels[0].Name != "L1" || orig.SiteProfiles[0].Levels[0].Alternatives[0].Name != "alt" {
+		t.Fatal("修改副本污染了原状态的切片字段")
+	}
+	if orig.SpeedPolicyApplied[1].Down != 10 || *orig.SpeedPolicyApplied[1].ServerIndex != 1 {
+		t.Fatal("修改副本污染了原状态的 map 或指针字段")
+	}
+	if orig.ProcessedMoves["k"] != "v" || len(orig.ProcessedMoves) != 1 ||
+		orig.ProcessedPolicy["k"] != "v" || len(orig.ProcessedPolicy) != 1 {
+		t.Fatal("修改副本污染了原状态的 map 字段")
+	}
+}
+
+// clone 不得与源共享任何可变引用（切片底层数组、map、指针目标）。
+// 递归比较两份对象图，不依赖手写字段清单：State 或其嵌套结构以后新增引用类型字段、
+// 而 clone 忘了复制时，这条测试会直接失败。
+func TestCloneSharesNoMutableReferences(t *testing.T) {
+	idx := 1
+	orig := &State{
+		Servers:            []Server{{ID: "s1", Name: "orig"}},
+		AutoMoveRules:      []AutoMoveRule{{ID: "m1", Sites: []string{"s"}, Labels: []string{"l"}}},
+		SeedPolicyRules:    []SeedPolicyRule{{ID: "r1", Sites: []string{"s"}, Labels: []string{"l"}}},
+		SeedPolicyGuard:    SeedPolicyGuard{ExcludeSites: []string{"s"}, ExcludeLabels: []string{"l"}},
+		SeedPolicyLogs:     []SeedPolicyLog{{Rule: "r1", Reason: []SeedPolicyReasonPart{{Kind: "ratio"}}}},
+		SpeedPolicyRules:   []SpeedPolicyRule{{ID: "sp1", Sites: []string{"s"}, Labels: []string{"l"}}},
+		SiteProfiles:       []SiteProfile{{ID: "p1", Name: "profile", Trackers: []string{"tracker.example"}, Levels: []SiteLevel{{Name: "L1", Alternatives: []SiteLevel{{Name: "alt"}}}}}},
+		SpeedPolicyApplied: map[int64]SpeedApplied{1: {Down: 10, ServerIndex: &idx}},
+		ProcessedMoves:     map[string]string{"k": "v"},
+		ProcessedPolicy:    map[string]string{"k": "v"},
+	}
+	cp := orig.clone()
+	if err := noSharedMutable(reflect.ValueOf(orig), reflect.ValueOf(cp), "State"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// noSharedMutable 递归检查克隆与源对象之间没有共享的可变引用。
+func noSharedMutable(a, b reflect.Value, path string) error {
+	if !a.IsValid() || !b.IsValid() || a.Type() != b.Type() {
+		return nil
+	}
+	switch a.Kind() {
+	case reflect.Pointer:
+		if a.IsNil() || b.IsNil() {
+			if a.IsNil() != b.IsNil() {
+				return fmt.Errorf("%s: 指针 nil 状态不一致", path)
+			}
+			return nil
+		}
+		if a.Pointer() == b.Pointer() {
+			return fmt.Errorf("%s: 克隆与原对象共享指针目标", path)
+		}
+		return noSharedMutable(a.Elem(), b.Elem(), path+".*")
+	case reflect.Interface:
+		if a.IsNil() || b.IsNil() {
+			return nil
+		}
+		return noSharedMutable(a.Elem(), b.Elem(), path)
+	case reflect.Slice:
+		if a.IsNil() || b.IsNil() {
+			return nil
+		}
+		if a.Len() > 0 && b.Len() > 0 && a.Index(0).Addr().Pointer() == b.Index(0).Addr().Pointer() {
+			return fmt.Errorf("%s: 克隆与原对象共享切片底层数组", path)
+		}
+		for i := 0; i < a.Len() && i < b.Len(); i++ {
+			if err := noSharedMutable(a.Index(i), b.Index(i), fmt.Sprintf("%s[%d]", path, i)); err != nil {
+				return err
+			}
+		}
+	case reflect.Map:
+		if a.IsNil() || b.IsNil() {
+			return nil
+		}
+		if a.UnsafePointer() == b.UnsafePointer() {
+			return fmt.Errorf("%s: 克隆与原对象共享 map", path)
+		}
+		iter := a.MapRange()
+		for iter.Next() {
+			bv := b.MapIndex(iter.Key())
+			if !bv.IsValid() {
+				continue
+			}
+			if err := noSharedMutable(iter.Value(), bv, fmt.Sprintf("%s[%v]", path, iter.Key().Interface())); err != nil {
+				return err
+			}
+		}
+	case reflect.Struct:
+		for i := 0; i < a.NumField(); i++ {
+			if err := noSharedMutable(a.Field(i), b.Field(i), path+"."+a.Type().Field(i).Name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// clone 出来的副本与 JSON 往返结果在可序列化内容上必须一致（未变化的字段原样保留）。
+func TestClonePreservesSerializableContent(t *testing.T) {
+	orig := &State{
+		Servers:          []Server{{ID: "s1", Name: "one", URL: "http://x", Enabled: true}},
+		AutoMoveRules:    []AutoMoveRule{{ID: "m1", Sites: []string{"a"}, TargetDir: "/d"}},
+		SeedPolicyRules:  []SeedPolicyRule{{ID: "r1", Action: PolicyActionPause, MinRatio: 1.5}},
+		SeedPolicyGuard:  SeedPolicyGuard{Enforce: true, ExcludeSites: []string{"x"}},
+		SeedPolicyLogs:   []SeedPolicyLog{{Rule: "r1", Reason: []SeedPolicyReasonPart{{Kind: "ratio", Actual: 2, Target: 1}}}},
+		SpeedPolicyRules: []SpeedPolicyRule{{ID: "sp1", DownLimit: 100, Sites: []string{"a"}}},
+		SiteProfiles:     []SiteProfile{{ID: "p1", Trackers: []string{"t"}, Levels: []SiteLevel{{Name: "L1", Alternatives: []SiteLevel{{Name: "alt"}}}}}},
+		SpeedPolicyApplied: map[int64]SpeedApplied{7: {Down: 5, Honors: true, ServerKey: "k", LocalID: 7}},
+		ProcessedMoves:     map[string]string{"a": "1"},
+		ProcessedPolicy:    map[string]string{"b": "2"},
+	}
+	orig.normalize()
+	want, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(orig.clone())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(want) != string(got) {
+		t.Fatalf("clone 改变了状态内容:\nwant=%s\ngot=%s", want, got)
 	}
 }

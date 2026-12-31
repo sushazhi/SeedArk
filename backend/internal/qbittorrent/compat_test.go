@@ -59,7 +59,7 @@ func newCountingServer(t *testing.T, handlers map[string]func() (int, string), c
 func TestPostFallbackChain(t *testing.T) {
 	var counts map[string]*atomic.Int64
 	ts := newCountingServer(t, map[string]func() (int, string){
-		"app/version":  func() (int, string) { return 0, "v5.3.1" },
+		"app/version":  func() (int, string) { return 0, "v5.3.2" },
 		"new/action":   func() (int, string) { return http.StatusNotFound, "banned" },
 		"old/action":   nil,
 		"other/action": func() (int, string) { return 0, "" },

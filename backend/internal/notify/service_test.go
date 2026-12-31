@@ -2,6 +2,7 @@ package notify
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -89,6 +90,32 @@ func TestDuplicateSuppressed(t *testing.T) {
 	}
 	if n4 := svc.Add(Notification{Title: "no window", DedupeKey: "k"}); n4 == nil {
 		t.Fatal("empty window should not suppress")
+	}
+}
+
+// 高基数 DedupeKey 必须受上限约束：只删 24h 前的条目时，一天内不断新增的 key
+// 一条也删不掉，去重表会无界增长。超限后应淘汰最旧条目，保留最新的 key 仍能去重。
+func TestDedupeMapIsBounded(t *testing.T) {
+	svc, _ := New("")
+	for i := 0; i < dedupeMaxEntries*3; i++ {
+		svc.Add(Notification{Title: "err", DedupeKey: fmt.Sprintf("torrent-error:%d", i), DedupeWindow: time.Hour})
+	}
+	svc.mu.Lock()
+	size := len(svc.dedupe)
+	svc.mu.Unlock()
+	if size > dedupeMaxEntries {
+		t.Fatalf("去重表超出上限: want<=%d got=%d", dedupeMaxEntries, size)
+	}
+	// 最新的 key 仍应处于去重窗口内
+	latest := fmt.Sprintf("torrent-error:%d", dedupeMaxEntries*3-1)
+	svc.mu.Lock()
+	_, kept := svc.dedupe[latest]
+	svc.mu.Unlock()
+	if !kept {
+		t.Fatal("最新 key 不应被淘汰")
+	}
+	if n := svc.Add(Notification{Title: "err again", DedupeKey: latest, DedupeWindow: time.Hour}); n != nil {
+		t.Fatal("最新 key 应仍在去重窗口内")
 	}
 }
 
