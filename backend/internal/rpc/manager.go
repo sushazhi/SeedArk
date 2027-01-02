@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,6 +89,7 @@ type Manager struct {
 
 // NewManager 创建 Manager 并初始化活动后端
 func NewManager(cred Credentials) (*Manager, error) {
+	cred.Type = driver.NormalizeKind(cred.Type.String())
 	c, err := newBackend(cred)
 	if err != nil {
 		return nil, err
@@ -105,15 +107,23 @@ func NewManager(cred Credentials) (*Manager, error) {
 
 // NewProbe 按凭据构造一个一次性后端，用于「保存前先探测连通性」。
 // 探测成功即可丢弃，不进入 Manager 的连接池。
+// 地址为空时同样返回占位后端（Ping 会报 ErrNotConfigured），调用方需保证非空或自行处理该错误。
 func NewProbe(cred Credentials) (driver.Backend, error) {
+	cred.Type = driver.NormalizeKind(cred.Type.String())
 	return newBackend(cred)
 }
 
-// newBackend 按类型构造驱动实例
+// newBackend 按类型构造驱动实例，调用方负责先把 cred.Type 归一化。
+// 地址为空表示尚未配置下载器，返回不发起任何网络请求的占位后端，
+// 等用户在界面中添加服务器后再通过 Reconfigure 换成真实驱动。
 func newBackend(cred Credentials) (driver.Backend, error) {
+	kind := cred.Type
+	if strings.TrimSpace(cred.URL) == "" {
+		return newDormantBackend(kind), nil
+	}
 	// 凭据在此登记，后续错误文本回传时按值抹除（见 SanitizeClientMsg）
 	RegisterSecret(cred.Pass)
-	switch driver.NormalizeKind(string(cred.Type)) {
+	switch kind {
 	case driver.KindQBittorrent:
 		return qbittorrent.New(cred.URL, cred.User, cred.Pass)
 	default:
@@ -130,6 +140,7 @@ func (m *Manager) Client() driver.Backend {
 
 // Reconfigure 使用新配置重建活动后端
 func (m *Manager) Reconfigure(cred Credentials) error {
+	cred.Type = driver.NormalizeKind(cred.Type.String())
 	c, err := newBackend(cred)
 	if err != nil {
 		return err
@@ -201,7 +212,12 @@ func (m *Manager) SetTargets(targets []Target) {
 			delete(m.lastErr, idx)
 			continue
 		}
-		b, err := newBackend(Credentials{Type: t.Kind, URL: t.URL, User: t.User, Pass: t.Pass})
+		b, err := newBackend(Credentials{
+			Type: driver.NormalizeKind(t.Kind.String()),
+			URL:  t.URL,
+			User: t.User,
+			Pass: t.Pass,
+		})
 		if err != nil {
 			// 单台不可达不影响其它成员：记下原因，聚合时跳过
 			m.lastErr[idx] = err.Error()

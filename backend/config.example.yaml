@@ -1,5 +1,6 @@
 # Transmission 连接配置
-sa_url: "http://localhost:9091/transmission/rpc"
+# sa_url 留空表示尚未配置下载器：以「未连接下载器」状态启动，可在界面中手动添加或确认自动检测弹窗
+sa_url: ""
 sa_user: "admin"
 sa_pass: "password"
 

@@ -87,6 +87,7 @@ export default function App() {
   }, [])
 
   const torrents = useAppStore((s) => s.torrents)
+  const session = useAppStore((s) => s.session)
   const filters = useAppStore((s) => s.filters)
   const theme = useAppStore((s) => s.theme)
   const themePreset = useAppStore((s) => s.themePreset)
@@ -135,6 +136,8 @@ export default function App() {
   const [seedPolicyOpen, setSeedPolicyOpen] = useState(false)
   const [mcpOpen, setMcpOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
+  // 首次会话读取是否已有结果：避免已配置部署在首屏请求返回前误闪「未连接」空态
+  const [sessionChecked, setSessionChecked] = useState(false)
   const settingsMounted = useEverOpened(settingsOpen)
   const createMounted = useEverOpened(createOpen)
   const ptMounted = useEverOpened(ptOpen)
@@ -337,11 +340,27 @@ export default function App() {
   }, [language])
 
   useEffect(() => {
+    let cancelled = false
     sessionApi
       .get()
-      .then(setSession)
-      .catch(() => setSession(null))
+      .then((s) => { if (!cancelled) setSession(s) })
+      .catch(() => { if (!cancelled) setSession(null) })
+      .finally(() => { if (!cancelled) setSessionChecked(true) })
+    return () => { cancelled = true }
   }, [setSession])
+
+  // WebSocket 连上后若会话仍为空（首屏会话请求偶发失败），补读一次：
+  // 避免已配置且暂时没有种子的部署一直停在「未连接下载器」空态。
+  // 未配置时接口仍返回 null，不改变状态也不会形成循环。
+  useEffect(() => {
+    if (wsStatus !== 'connected' || !sessionChecked || session) return
+    let cancelled = false
+    sessionApi
+      .get()
+      .then((s) => { if (!cancelled && s) setSession(s) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [wsStatus, sessionChecked, session, setSession])
 
   // 轮询间隔：后端 WS 推流节奏与前端 REST 兜底轮询共用，启动时读一次并同步到 store
   useEffect(() => {
@@ -488,9 +507,9 @@ export default function App() {
             </div>
           </div>
         )}
-        {wsStatus === 'disconnected' && torrents.length === 0 ? (
-          // 断线且库中无数据：列表空态会谎称「还没有添加任何任务」（首次连不上时库本来就是空的），
-          // 这里改说真实状态并给出下一步
+        {(wsStatus === 'disconnected' || (sessionChecked && !session)) && torrents.length === 0 ? (
+          // 断线/尚未配置下载器且库中无数据：列表空态会谎称「还没有添加任何任务」，
+          // 这里改说真实状态并给出下一步（全新安装未选择下载器时 session 为空）
           <DisconnectedList onOpenSettings={() => openSettings()} />
         ) : (
           <TorrentList

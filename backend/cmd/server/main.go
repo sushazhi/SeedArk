@@ -83,8 +83,10 @@ func main() {
 		}()
 	}
 
-	// 启动时检测连接
-	if version, err := manager.Ping(ctx); err != nil {
+	// 启动时检测连接；地址为空表示尚未配置下载器（等待用户在界面中添加），不算连接失败
+	if strings.TrimSpace(cfg.TransmissionURL) == "" {
+		slog.Info("尚未配置下载器，等待在界面中手动添加或确认自动检测结果")
+	} else if version, err := manager.Ping(ctx); err != nil {
 		slog.Warn("下载器连接失败，请检查 SA_TYPE/SA_URL/SA_USER/SA_PASS", "kind", kind, "err", err)
 	} else {
 		slog.Info("已连接下载器", "kind", kind, "version", version)

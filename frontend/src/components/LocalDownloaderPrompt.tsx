@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Download, Loader2, Lock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { serverApi } from '@/api/torrent'
+import { serverApi, sessionApi } from '@/api/torrent'
+import { useAppStore } from '@/stores/appStore'
 import { downloaderMeta } from '@/components/SettingsModal/downloaders'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -116,6 +117,8 @@ export function LocalDownloaderPrompt({ onOpenSettings }: { onOpenSettings: (pan
       if (!hadEnabled) {
         try {
           await serverApi.switch(newIndex)
+          // 首次添加即成为活动连接：刷新全局会话，否则状态栏/设置面板仍停留在未连接状态
+          await sessionApi.get().then((s) => useAppStore.getState().setSession(s)).catch(() => {})
           toast.success(t('session.detected.added'))
         } catch {
           // 切换失败（凭据不对或下载器拒绝连接）：拦截器已提示原因，转到设置里修正

@@ -46,8 +46,11 @@ func Load() (*Config, error) {
 	v.AddConfigPath("$HOME/.seedark")
 
 	// 默认值
+	// sa_url 默认留空：全新安装不应擅自连接本机默认的 Transmission（否则
+	// 一装好就自动连上，绕过「发现本机下载器 → 用户确认添加」的流程）。
+	// 显式配置 SA_URL / .env / config.yaml，或由界面添加服务器后再建立连接。
 	v.SetDefault("sa_type", "transmission")
-	v.SetDefault("sa_url", "http://localhost:9091/transmission/rpc")
+	v.SetDefault("sa_url", "")
 	v.SetDefault("sa_user", "")
 	v.SetDefault("sa_pass", "")
 	v.SetDefault("server_host", "127.0.0.1")

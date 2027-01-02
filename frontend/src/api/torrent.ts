@@ -180,7 +180,8 @@ export const systemApi = {
 
 // 会话相关接口
 export const sessionApi = {
-  get: () => request<Session>(client.get('/session')),
+  // 尚未配置下载器时后端返回 data: null，而不是报错
+  get: () => request<Session | null>(client.get('/session')),
   update: (body: Record<string, unknown>) => request(client.put('/session', body)),
   // 指定服务器的会话读写：设置面板在服务器标签之间切换时，各自读各自的那台，
   // 避免「改了一台却把值写进另一台」

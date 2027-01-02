@@ -47,8 +47,8 @@ export function DisconnectedList({ onOpenSettings }: { onOpenSettings: () => voi
       style={{ paddingTop: 'var(--pad-top)', paddingBottom: 'var(--pad-bottom)' }}
     >
       <WifiOff className="w-10 h-10 opacity-40" aria-hidden />
-      <span className="text-body">{t('common.disconnected')}</span>
-      <span className="max-w-xs text-center text-footnote text-gray-500 dark:text-subtle">{t('common.disconnectedHint')}</span>
+      <span className="text-body">{t('common.notConnected')}</span>
+      <span className="max-w-xs text-center text-footnote text-gray-500 dark:text-subtle">{t('common.notConnectedHint')}</span>
       <button
         type="button"
         onClick={onOpenSettings}

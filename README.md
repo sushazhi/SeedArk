@@ -95,6 +95,7 @@
   - **Transmission**：已开启 RPC（默认 `http://localhost:9091/transmission/rpc`）
   - **qBittorrent**：已开启 Web UI（默认 `http://localhost:8080`，支持 4.x / 5.x，5.2+ 可用 API Key 代替密码）
 - 与下载器网络互通（同机 / 局域网 / 容器网络皆可）
+- 也可以先不填下载器地址启动：界面会显示「未连接下载器」空态，可在设置中手动添加，或确认自动检测弹窗后建立连接
 
 ### 🐳 方式一：Docker 部署（推荐）
 
@@ -518,7 +519,7 @@ mcp_token: ""              # 接入令牌，留空 = 不启用鉴权
 | 变量 | 默认值 | 说明 |
 |:--|:--|:--|
 | `SA_TYPE` | `transmission` | 下载器类型：`transmission` / `qbittorrent`（qBittorrent 下 `SA_URL` 填 WebUI 根地址，密码可填 5.2+ API Key） |
-| `SA_URL` | `http://localhost:9091/transmission/rpc` | 下载器 RPC 端点 |
+| `SA_URL` | 空 | 下载器 RPC 端点；留空时以未连接状态启动，在界面添加服务器或通过自动检测弹窗配置 |
 | `SA_USER` | 空 | RPC 用户名 |
 | `SA_PASS` | 空 | RPC 密码 |
 | `SERVER_PORT` | `8200` | 本服务端口 |
