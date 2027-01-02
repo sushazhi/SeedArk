@@ -271,7 +271,7 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
               className="text-footnote"
             />
             <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-footnote text-gray-400">{t('seedPolicy.guardHint')}</span>
+              <span className="text-footnote text-subtle">{t('seedPolicy.guardHint')}</span>
               <Button size="sm" variant="outline" className="h-8 text-footnote shrink-0" onClick={saveGuard}>{t('seedPolicy.saveGuard')}</Button>
             </div>
           </div>
@@ -280,7 +280,7 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
           <div className="space-y-2">
             <div className={sectionTitle}>{t('seedPolicy.rules')}</div>
             {rules.length === 0 && (
-              <div className="py-6 text-center text-body text-gray-400">{t('seedPolicy.empty')}</div>
+              <div className="py-6 text-center text-body text-subtle">{t('seedPolicy.empty')}</div>
             )}
             {rules.map((rule) => (
               <div key={rule.id} className="rounded-xl glass-section p-3">
@@ -333,13 +333,13 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
                 <TagInput value={editing.sites} onChange={(v) => setEditing({ ...editing, sites: v })} suggestions={allSites} placeholder={t('seedPolicy.sites')} className="min-w-0 text-footnote" />
                 <TagInput value={editing.labels} onChange={(v) => setEditing({ ...editing, labels: v })} suggestions={allLabels} placeholder={t('seedPolicy.labels')} className="min-w-0 text-footnote" />
               </div>
-              <div className="text-footnote text-gray-400">{t('seedPolicy.sitesHint')}</div>
+              <div className="text-footnote text-subtle">{t('seedPolicy.sitesHint')}</div>
               {/* 站点要求只需在「保种台 → 站点规则」里配一次，这里开启继承即可，
                   避免两处各配一遍导致日历与策略互相矛盾。开关必须配一行说明（规范 §9.5） */}
               <div className={row}>
                 <div className="min-w-0">
                   <div className={label}>{t('seedPolicy.inheritSite')}</div>
-                  <div className="text-footnote text-gray-400">{t('seedPolicy.inheritSiteHint')}</div>
+                  <div className="text-footnote text-subtle">{t('seedPolicy.inheritSiteHint')}</div>
                 </div>
                 <Switch
                   checked={editing.inheritSite}
@@ -398,16 +398,16 @@ export function SeedPolicyManager({ open, onClose }: { open: boolean; onClose: (
               )}
             </div>
             {logs.length === 0 && (
-              <div className="py-4 text-center text-footnote text-gray-400">{t('seedPolicy.noLogs')}</div>
+              <div className="py-4 text-center text-footnote text-subtle">{t('seedPolicy.noLogs')}</div>
             )}
             <div className="space-y-1">
               {logs.map((l, i) => (
                 <div key={`${l.time}-${i}`} className="flex items-baseline gap-2 text-footnote border-b border-gray-100 dark:border-gray-700/40 pb-1">
-                  <span className="text-gray-400 shrink-0 tm-num">{new Date(l.time * 1000).toLocaleString(i18n.language)}</span>
+                  <span className="text-subtle shrink-0 tm-num">{new Date(l.time * 1000).toLocaleString(i18n.language)}</span>
                   {l.dryRun && <span className="text-amber-600 dark:text-amber-400 shrink-0">{t('seedPolicy.previewTag')}</span>}
                   <span className={isDelete(l.action) ? 'text-red-500 shrink-0' : 'shrink-0'}>{actionText(l.action)}</span>
                   <span className="min-w-0 flex-1 truncate" title={l.torrent}>{l.torrent}</span>
-                  <span className="min-w-0 text-gray-400 truncate max-w-[40%]" title={`${l.site} · ${l.rule}`}>{reasonText(l.reason ?? []) || l.site}</span>
+                  <span className="min-w-0 text-subtle truncate max-w-[40%]" title={`${l.site} · ${l.rule}`}>{reasonText(l.reason ?? []) || l.site}</span>
                 </div>
               ))}
             </div>

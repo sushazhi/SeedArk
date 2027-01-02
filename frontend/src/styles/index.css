@@ -55,6 +55,10 @@
   --color-secondary-foreground: #1d1d1f;
   --color-muted: #eef0f6;
   --color-muted-foreground: #5f5f66;
+  /* 次要文字（hint、计数、日期等）：浅色下原 gray-400（#aeaeb2）对白底仅约 2.2:1，
+     11–12px 小字发虚。单独收成一档：浅色 #71717a（≈4.9:1，达到 WCAG AA），
+     深色仍用 #aeaeb2（对深色底约 7:1）。全站原 text-gray-400 改为此 token */
+  --color-subtle: #71717a;
   --color-accent: rgba(0, 122, 255, 0.12);
   --color-accent-foreground: #0062d6;
   /* iOS system red：删除类等破坏性操作的语义底色（此前被引用但从未定义） */
@@ -376,6 +380,7 @@
   --color-secondary-foreground: #f5f5f7;
   --color-muted: #2a2a2e;
   --color-muted-foreground: #a1a1a7;
+  --color-subtle: #aeaeb2;
   --color-accent: rgba(0, 122, 255, 0.22);
   --color-accent-foreground: #66b2ff;
   --color-destructive: #ff453a;
@@ -1499,11 +1504,13 @@ html[data-a11y-contrast='more'] {
 }
 html[data-a11y-contrast='more'] .text-gray-300,
 html[data-a11y-contrast='more'] .text-gray-400,
+html[data-a11y-contrast='more'] .text-subtle,
 html[data-a11y-contrast='more'] .text-gray-500 {
   color: var(--color-gray-700) !important;
 }
 html[data-a11y-contrast='more'].dark .text-gray-300,
 html[data-a11y-contrast='more'].dark .text-gray-400,
+html[data-a11y-contrast='more'].dark .text-subtle,
 html[data-a11y-contrast='more'].dark .text-gray-500 {
   color: var(--color-gray-200) !important;
 }

@@ -40,7 +40,7 @@ export function SpeedHistory({ torrentId }: { torrentId?: number }) {
   }, [torrentId])
 
   if (points.length < 2) {
-    return <div className="text-footnote text-gray-400 py-6 text-center">{t('common.loading')}</div>
+    return <div className="text-footnote text-subtle py-6 text-center">{t('common.loading')}</div>
   }
 
   const max = Math.max(1, ...points.map((p) => Math.max(p.down, p.up)))

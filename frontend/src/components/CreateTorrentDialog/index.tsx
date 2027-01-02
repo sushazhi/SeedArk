@@ -199,7 +199,7 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
                 'flex-1 px-2.5 py-1 text-footnote rounded transition-colors',
                 mode === 'local'
                   ? 'bg-primary/12 text-primary font-medium shadow-sm'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200',
+                  : 'text-gray-500 dark:text-subtle hover:text-gray-700 dark:hover:text-gray-200',
               )}
             >
               {t('createTorrent.modeLocal')}
@@ -211,7 +211,7 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
                 'flex-1 px-2.5 py-1 text-footnote rounded transition-colors inline-flex items-center justify-center gap-1.5',
                 mode === 'server'
                   ? 'bg-primary/12 text-primary font-medium shadow-sm'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200',
+                  : 'text-gray-500 dark:text-subtle hover:text-gray-700 dark:hover:text-gray-200',
               )}
             >
               <Server className="w-3.5 h-3.5" />
@@ -226,7 +226,7 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
                 value={serverPath}
                 onChange={(e) => setServerPath(e.target.value)}
               />
-              <div className="text-footnote text-gray-400">{t('createTorrent.serverHint')}</div>
+              <div className="text-footnote text-subtle">{t('createTorrent.serverHint')}</div>
             </div>
           )}
 
@@ -272,18 +272,18 @@ export function CreateTorrentDialog({ open, onClose }: { open: boolean; onClose:
               {sources.slice(0, 50).map((s, i) => (
                 <div key={`${s.path}-${i}`} className="flex items-center gap-2 text-footnote text-gray-600 dark:text-gray-300">
                   <span className="truncate flex-1">{s.path}</span>
-                  <span className="text-gray-400 shrink-0">{formatBytes(s.file.size)}</span>
+                  <span className="text-subtle shrink-0">{formatBytes(s.file.size)}</span>
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 tm-hug shrink-0 text-gray-400 hover:text-red-500"
+                    className="h-8 w-8 tm-hug shrink-0 text-subtle hover:text-red-500"
                     onClick={() => setSources((prev) => prev.filter((_, idx) => idx !== i))}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </Button>
                 </div>
               ))}
-              {sources.length > 50 && <div className="text-footnote text-gray-400">{t('createTorrent.moreFiles', { count: sources.length - 50 })}</div>}
+              {sources.length > 50 && <div className="text-footnote text-subtle">{t('createTorrent.moreFiles', { count: sources.length - 50 })}</div>}
             </div>
           )}
           {mode === 'local' && sources.length > 0 && (

@@ -18,7 +18,7 @@ export function ClearDirHistory({ count, onClear }: { count: number; onClear: ()
         onClear()
         toast.success(t('toast.updated'))
       }}
-      className="tm-hug block w-fit py-1 text-caption1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+      className="tm-hug block w-fit py-1 text-caption1 text-subtle hover:text-gray-600 dark:hover:text-gray-300"
     >
       {t('common.clearDirHistory')}
     </button>

@@ -399,7 +399,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
                         ? 'text-primary'
                         : item.key === 'error' && count > 0
                           ? 'text-red-500'
-                          : 'text-gray-500 dark:text-gray-400',
+                          : 'text-gray-500 dark:text-subtle',
                     )}
                   />
                   {item.key === 'error' && count > 0 && (
@@ -416,7 +416,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
               onClick={onOpenDrawer}
               title={t('nav.filter')}
               aria-label={t('nav.filter')}
-              className="h-11 w-11 shrink-0 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/60 dark:hover:bg-white/8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              className="h-11 w-11 shrink-0 rounded-full flex items-center justify-center text-gray-500 dark:text-subtle hover:text-primary hover:bg-white/60 dark:hover:bg-white/8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             >
               <Filter className="w-5 h-5" strokeWidth={1.75} />
             </button>
@@ -429,7 +429,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
               onClick={onOpenSettings}
               title={t('common.settings')}
               aria-label={t('common.settings')}
-              className="mt-auto h-11 w-11 shrink-0 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/60 dark:hover:bg-white/8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              className="mt-auto h-11 w-11 shrink-0 rounded-full flex items-center justify-center text-gray-500 dark:text-subtle hover:text-primary hover:bg-white/60 dark:hover:bg-white/8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             >
               <Settings className="w-5 h-5" strokeWidth={1.75} />
             </button>
@@ -456,14 +456,14 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
           {/* LiveStats：大字号实时速度 */}
           <div className="shrink-0 grid grid-cols-2 gap-2">
             <div className="glass-subcard rounded-tile px-3 py-2.5 text-center">
-              <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-gray-400 mb-0.5">
+              <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-subtle mb-0.5">
                 <ArrowDown className="w-3.5 h-3.5 text-green-500" />
                 {t('sidebar.download')}
               </div>
               <SpeedValue text={formatSpeed(totals.down)} tone="text-green-500" />
             </div>
             <div className="glass-subcard rounded-tile px-3 py-2.5 text-center">
-              <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-gray-400 mb-0.5">
+              <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-subtle mb-0.5">
                 <ArrowUp className="w-3.5 h-3.5 text-blue-500" />
                 {t('sidebar.upload')}
               </div>
@@ -474,15 +474,15 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
               // 会被读成两行乱码。改成三列、每列标签在上数值在下，窄侧栏也不跳行
               <div className="col-span-2 glass-subcard rounded-tile px-2.5 py-2 grid grid-cols-3 gap-1 text-caption1">
                 <div className="min-w-0 text-center">
-                  <div className="text-gray-400 truncate">{t('sidebar.down')}</div>
+                  <div className="text-subtle truncate">{t('sidebar.down')}</div>
                   <div className="tm-mono text-green-600 dark:text-green-400 truncate">{formatBytes(totals.downloadedEver)}</div>
                 </div>
                 <div className="min-w-0 text-center">
-                  <div className="text-gray-400 truncate">{t('sidebar.up')}</div>
+                  <div className="text-subtle truncate">{t('sidebar.up')}</div>
                   <div className="tm-mono text-blue-600 dark:text-blue-400 truncate">{formatBytes(totals.uploadedEver)}</div>
                 </div>
                 <div className="min-w-0 text-center">
-                  <div className="text-gray-400 truncate">{t('sidebar.ratio')}</div>
+                  <div className="text-subtle truncate">{t('sidebar.ratio')}</div>
                   <div className="tm-mono text-amber-600 dark:text-amber-400 truncate">{formatRatio(totals.downloadedEver > 0 ? totals.uploadedEver / totals.downloadedEver : 0)}</div>
                 </div>
               </div>
@@ -525,19 +525,19 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
                             ? 'text-primary'
                             : item.key === 'error' && count > 0
                               ? 'text-red-500'
-                              : 'text-gray-500 dark:text-gray-400',
+                              : 'text-gray-500 dark:text-subtle',
                         )}
                       />
                       <span className="flex-1 text-left truncate">{t(item.label)}</span>
                       {groupShowSize && size > 0 && (
-                        <span className="text-caption1 tm-mono text-gray-400 tm-glass-label">{formatBytes(size)}</span>
+                        <span className="text-caption1 tm-mono text-subtle tm-glass-label">{formatBytes(size)}</span>
                       )}
                       <span
                         className={cn(
                           'min-w-5 h-5 px-1.5 rounded-full text-caption2 tm-mono flex items-center justify-center',
                           isActive
                             ? 'bg-primary/15 text-primary'
-                            : 'bg-white/70 dark:bg-white/10 text-gray-500 dark:text-gray-400',
+                            : 'bg-white/70 dark:bg-white/10 text-gray-500 dark:text-subtle',
                           item.key === 'error' && count > 0 && !isActive && 'bg-red-500 text-white',
                         )}
                       >
@@ -777,7 +777,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ displayWidth, ma
                   >
                     <Layers className="w-3.5 h-3.5 shrink-0 opacity-70" />
                     <span className="truncate flex-1 text-left">{t('nav.all')}</span>
-                    <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{torrents.length}</span>
+                    <span className="text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label">{torrents.length}</span>
                   </button>
                   {serverCounts.map(([name, count, size, kind]) => {
                     const isActive = filters.servers.includes(name)
@@ -899,7 +899,7 @@ function RowMeta({ size, count, showSize }: { size: number; count: number; showS
   const hasSize = showSize && size > 0
   if (!hasSize && count <= 0) return null
   return (
-    <span className="flex items-center gap-1 shrink-0 text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">
+    <span className="flex items-center gap-1 shrink-0 text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label">
       {hasSize && <span>{formatBytes(size)}</span>}
       {hasSize && count > 0 && <span aria-hidden>·</span>}
       {count > 0 && <span>{count}</span>}
@@ -924,17 +924,17 @@ function SectionHeader({
   const inner = (
     <>
       {onToggle && (
-        <ChevronDown className={cn('w-3 h-3 text-gray-400 transition-transform duration-200', collapsed && '-rotate-90')} />
+        <ChevronDown className={cn('w-3 h-3 text-subtle transition-transform duration-200', collapsed && '-rotate-90')} />
       )}
       <span className="text-primary">{icon}</span>
       <span className="text-footnote font-semibold">{title}</span>
       {typeof count === 'number' && (
-        <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label ml-auto">{count}</span>
+        <span className="text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label ml-auto">{count}</span>
       )}
     </>
   )
   // 命中区：移动 ≥44px，桌面 ≥32px；行内不折行，固定高标题由内容自然撑高
-  const cls = 'flex items-center gap-1.5 px-1 select-none text-gray-500 dark:text-gray-400 min-h-11 md:min-h-8'
+  const cls = 'flex items-center gap-1.5 px-1 select-none text-gray-500 dark:text-subtle min-h-11 md:min-h-8'
 
   // 可折叠的标题是一个真按钮：div + onClick 拿不到键盘焦点，也读不出展开状态
   if (!onToggle) return <div className={cls}>{inner}</div>
@@ -1018,7 +1018,7 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
       {!collapsed && (
         <>
           <div className="relative mt-1 mb-1.5">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-subtle" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -1109,7 +1109,7 @@ const SiteNav: React.FC<SiteNavProps> = ({ sites, siteStats, currentSiteIds, onS
             )}
 
             {filtered.length === 0 && search && (
-              <div className="text-footnote text-gray-400 text-center py-4">{t('common.noResults')}</div>
+              <div className="text-footnote text-subtle text-center py-4">{t('common.noResults')}</div>
             )}
           </div>
         </>
@@ -1349,7 +1349,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
               <span className="text-brand-foreground font-semibold text-footnote">SA</span>
             </span>
             <span className="text-primary">SeedArk</span>
-            {id === 'fnos' && <span className="text-gray-400 dark:text-gray-500 font-medium text-footnote"> for fnOS</span>}
+            {id === 'fnos' && <span className="text-subtle dark:text-gray-500 font-medium text-footnote"> for fnOS</span>}
           </SheetTitle>
         </SheetHeader>
 
@@ -1357,14 +1357,14 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
           {/* LiveStats */}
           <div className="grid grid-cols-2 gap-2">
             <div className="glass-subcard rounded-tile px-3 py-2.5 text-center">
-              <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-gray-400 mb-0.5">
+              <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-subtle mb-0.5">
                 <ArrowDown className="w-3.5 h-3.5 text-green-500" />
                 {t('sidebar.download')}
               </div>
               <SpeedValue text={formatSpeed(totals.down)} tone="text-green-500" />
             </div>
             <div className="glass-subcard rounded-tile px-3 py-2.5 text-center">
-              <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-gray-400 mb-0.5">
+              <div className="flex items-center justify-center gap-1 text-caption1 text-gray-500 dark:text-subtle mb-0.5">
                 <ArrowUp className="w-3.5 h-3.5 text-blue-500" />
                 {t('sidebar.upload')}
               </div>
@@ -1410,7 +1410,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                     <Icon
                       className={cn(
                         'w-4 h-4 shrink-0',
-                        isActive ? 'text-primary' : item.key === 'error' && count > 0 ? 'text-red-500' : 'text-gray-500 dark:text-gray-400',
+                        isActive ? 'text-primary' : item.key === 'error' && count > 0 ? 'text-red-500' : 'text-gray-500 dark:text-subtle',
                       )}
                     />
                     <span className="flex-1 text-left truncate">{t(item.label)}</span>
@@ -1419,7 +1419,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                         'min-w-5 h-5 px-1.5 rounded-full text-caption2 tm-mono flex items-center justify-center',
                         isActive
                           ? 'bg-primary/15 text-primary'
-                          : 'bg-white/70 dark:bg-white/10 text-gray-500 dark:text-gray-400',
+                          : 'bg-white/70 dark:bg-white/10 text-gray-500 dark:text-subtle',
                         item.key === 'error' && count > 0 && !isActive && 'bg-red-500 text-white',
                       )}
                     >
@@ -1471,7 +1471,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                       >
                         <FolderOpen className="w-3.5 h-3.5 shrink-0 opacity-70" />
                         <span className="truncate flex-1 text-left">{sem(dir)}</span>
-                        <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{count}</span>
+                        <span className="text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label">{count}</span>
                       </button>
                     )
                   })}
@@ -1527,7 +1527,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                           ? <AlertTriangle className="w-3.5 h-3.5 shrink-0 opacity-70 text-amber-500" />
                           : <AlertCircle className="w-3.5 h-3.5 shrink-0 opacity-70" />}
                         <span className="truncate flex-1 text-left">{label}</span>
-                        <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{count}</span>
+                        <span className="text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label">{count}</span>
                       </button>
                     )
                   })}
@@ -1560,7 +1560,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                   >
                     <Layers className="w-3.5 h-3.5 shrink-0 opacity-70" />
                     <span className="truncate flex-1 text-left">{t('nav.all')}</span>
-                    <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{torrents.length}</span>
+                    <span className="text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label">{torrents.length}</span>
                   </button>
                   {serverCounts.map(([name, count, kind]) => {
                     const isActive = filters.servers.includes(name)
@@ -1586,7 +1586,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                       >
                         <KindBadge kind={kind} />
                         <span className="truncate flex-1 text-left">{name}</span>
-                        <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{count}</span>
+                        <span className="text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label">{count}</span>
                       </button>
                     )
                   })}
@@ -1707,7 +1707,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                 >
                   <Globe className="w-3.5 h-3.5" />
                   <span className="truncate flex-1 text-left">{t('site.all')}</span>
-                  <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{mobileSiteTotal}</span>
+                  <span className="text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label">{mobileSiteTotal}</span>
                 </button>
                 {/* 站点名聚合去重：torrentSites 的 key 是种子 ID，
                     直接拿它当站点 ID 会导致计数恒为 0 且筛选永不命中 */}
@@ -1732,7 +1732,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                     >
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: isActive ? 'var(--color-primary)' : 'var(--color-gray-300)' }} />
                       <span className="truncate flex-1 text-left">{name}</span>
-                      <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{count}</span>
+                      <span className="text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label">{count}</span>
                     </button>
                   )
                 })}
@@ -1753,7 +1753,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ visible, onClose, on
                   >
                     <span className="w-2 h-2 rounded-full shrink-0 bg-gray-300" />
                     <span className="truncate flex-1 text-left">{t('site.other')}</span>
-                    <span className="text-caption2 tm-mono text-gray-500 dark:text-gray-400 tm-glass-label">{siteStats.other}</span>
+                    <span className="text-caption2 tm-mono text-gray-500 dark:text-subtle tm-glass-label">{siteStats.other}</span>
                   </button>
                 )}
                 </div>
@@ -1867,7 +1867,7 @@ function SidebarCtxMenu(props: SidebarCtxMenuProps) {
         <div className="w-full flex items-center gap-2 px-3 py-1.5 rounded-md text-footnote text-left cursor-pointer hover:bg-white/60 dark:hover:bg-white/10">
           <span className="w-3.5 shrink-0" />
           <span className="flex-1">{t('sidebar.statusFilter')}</span>
-          <ChevronDown className="w-3 h-3 -rotate-90 text-gray-400" />
+          <ChevronDown className="w-3 h-3 -rotate-90 text-subtle" />
         </div>
         {props.submenuOpen && (
           <div
@@ -1970,7 +1970,7 @@ function GroupCtxMenu({ pos, onClose, onGroupLimit }: {
       onPointerDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <div className="px-3 py-1.5 text-footnote text-gray-400 truncate max-w-[224px]" title={pos.value}>
+      <div className="px-3 py-1.5 text-footnote text-subtle truncate max-w-[224px]" title={pos.value}>
         {pos.kind === 'site' ? t('site.nav') : t('nav.labels')}: {pos.value}
       </div>
       <button

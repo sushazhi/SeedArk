@@ -562,7 +562,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile:
                   if (fs.length) setFiles((prev) => [...prev, ...fs])
                 }}
               >
-                <Inbox className="w-8 h-8 text-gray-400 mx-auto" />
+                <Inbox className="w-8 h-8 text-subtle mx-auto" />
                 <p className="mt-2 text-body text-gray-500">{t('addTorrent.dropHint')}</p>
               </div>
               {can('fs.pickFiles') && (
@@ -580,7 +580,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile:
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="h-6 w-6 text-gray-400 hover:text-red-500 shrink-0"
+                        className="h-6 w-6 text-subtle hover:text-red-500 shrink-0"
                         aria-label={`${t('common.remove')} ${f.name}`}
                         onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
                       >
@@ -601,7 +601,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile:
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="h-6 w-6 text-gray-400 hover:text-red-500 shrink-0"
+                        className="h-6 w-6 text-subtle hover:text-red-500 shrink-0"
                         aria-label={`${t('common.remove')} ${p.split('/').pop() || p}`}
                         onClick={() => setTorrentPaths((prev) => prev.filter((_, idx) => idx !== i))}
                       >
@@ -633,7 +633,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile:
                             aria-expanded={isOpen}
                             className="flex items-center gap-1.5 flex-1 min-w-0 text-left"
                           >
-                            <ChevronRight className={`w-3.5 h-3.5 shrink-0 text-gray-400 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+                            <ChevronRight className={`w-3.5 h-3.5 shrink-0 text-subtle transition-transform ${isOpen ? 'rotate-90' : ''}`} />
                             <span className="min-w-0 truncate text-footnote font-medium" title={p.name}>{p.name}</span>
                             {p.private && (
                               <span className="text-caption2 text-primary shrink-0">{t('addTorrent.private')}</span>
@@ -654,7 +654,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile:
                           <>
                             <div className="flex items-center gap-2">
                               <div className="relative flex-1 min-w-0">
-                                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+                                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-subtle" />
                                 <Input
                                   value={searches[pi] ?? ''}
                                   onChange={(e) => setSearches((prev) => {
@@ -677,7 +677,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile:
                             </div>
                             <div className="max-h-44 overflow-y-auto space-y-0.5 pr-1">
                               {shown.length === 0 && (
-                                <div className="text-footnote text-gray-400 text-center py-3">{t('addTorrent.noFiles')}</div>
+                                <div className="text-footnote text-subtle text-center py-3">{t('addTorrent.noFiles')}</div>
                               )}
                               {shown.map(({ f, fi }) => (
                                 <label
@@ -689,13 +689,13 @@ export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile:
                                     onCheckedChange={(v) => toggleFile(pi, fi, v === true)}
                                   />
                                   <span className="flex-1 min-w-0 truncate" title={f.name}>{f.name}</span>
-                                  <span className="text-gray-400 tm-mono text-caption2 shrink-0">{formatBytes(f.length)}</span>
+                                  <span className="text-subtle tm-mono text-caption2 shrink-0">{formatBytes(f.length)}</span>
                                 </label>
                               ))}
                             </div>
                           </>
                         )}
-                        <div className="flex items-center justify-between text-caption1 text-gray-400">
+                        <div className="flex items-center justify-between text-caption1 text-subtle">
                           <span>{t('addTorrent.selectedFiles', { n: wantedCount, total: p.files.length })}</span>
                           <span className="tm-mono">{formatBytes(wantedSize)} / {formatBytes(p.totalSize)}</span>
                         </div>
@@ -924,7 +924,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile:
               <details className="group border-t border-gray-100 dark:border-gray-700 pt-1.5">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-1.5 text-footnote font-medium text-gray-600 dark:text-gray-300 [&::-webkit-details-marker]:hidden">
                   <span>{t('addTorrent.limitsSection')}</span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-90" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-subtle transition-transform group-open:rotate-90" />
                 </summary>
                 <div className="space-y-3 pt-2">
                   {canAddSpeedLimit && (
@@ -997,7 +997,7 @@ export function AddTorrent({ open, onClose, initialFiles, initialText, isMobile:
                           />
                         </div>
                       </div>
-                      <p className="text-caption1 text-gray-400">{t('addTorrent.shareLimitHint')}</p>
+                      <p className="text-caption1 text-subtle">{t('addTorrent.shareLimitHint')}</p>
                     </div>
                   )}
                 </div>

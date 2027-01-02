@@ -272,7 +272,7 @@ export function TrackerHealthBanner() {
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 min-h-8 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 transition-colors hover:bg-white/60 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            className="inline-flex items-center gap-1 min-h-8 px-2 rounded-full text-caption1 text-gray-500 dark:text-subtle transition-colors hover:bg-white/60 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             {expanded
@@ -288,7 +288,7 @@ export function TrackerHealthBanner() {
             onClick={dismissAll}
             title={t('trackerHealth.dismissAllHint')}
             aria-label={t('trackerHealth.dismissAllHint')}
-            className="tm-press ml-auto inline-flex items-center gap-1 min-h-8 px-2 rounded-full text-caption1 text-gray-500 dark:text-gray-400 transition-colors hover:bg-white/60 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            className="tm-press ml-auto inline-flex items-center gap-1 min-h-8 px-2 rounded-full text-caption1 text-gray-500 dark:text-subtle transition-colors hover:bg-white/60 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             <X className="w-3.5 h-3.5" />
             {t('trackerHealth.dismissAll')}

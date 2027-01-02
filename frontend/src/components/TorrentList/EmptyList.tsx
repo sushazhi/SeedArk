@@ -17,7 +17,7 @@ export function EmptyList() {
 
   return (
     <div
-      className="flex flex-col items-center justify-center h-full gap-2 text-gray-400"
+      className="flex flex-col items-center justify-center h-full gap-2 text-subtle"
       style={{ paddingTop: 'var(--pad-top)', paddingBottom: 'var(--pad-bottom)' }}
     >
       <Icon className="w-10 h-10 opacity-40" aria-hidden />
@@ -43,12 +43,12 @@ export function DisconnectedList({ onOpenSettings }: { onOpenSettings: () => voi
   const { t } = useTranslation()
   return (
     <div
-      className="flex flex-col items-center justify-center h-full gap-2 text-gray-400"
+      className="flex flex-col items-center justify-center h-full gap-2 text-subtle"
       style={{ paddingTop: 'var(--pad-top)', paddingBottom: 'var(--pad-bottom)' }}
     >
       <WifiOff className="w-10 h-10 opacity-40" aria-hidden />
       <span className="text-body">{t('common.disconnected')}</span>
-      <span className="max-w-xs text-center text-footnote text-gray-500 dark:text-gray-400">{t('common.disconnectedHint')}</span>
+      <span className="max-w-xs text-center text-footnote text-gray-500 dark:text-subtle">{t('common.disconnectedHint')}</span>
       <button
         type="button"
         onClick={onOpenSettings}

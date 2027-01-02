@@ -76,7 +76,7 @@ function SettingsPanel() {
     <div className="glass-subcard rounded-panel p-3">
       <div className="mb-2 text-footnote font-medium">{t('pt.site.settings')}</div>
       <div className="space-y-2">
-        <label className="block text-caption1 text-gray-500 dark:text-gray-400">
+        <label className="block text-caption1 text-gray-500 dark:text-subtle">
           {t('pt.site.scarceThreshold')}
           <Input
             type="number"
@@ -86,8 +86,8 @@ function SettingsPanel() {
             className="mt-0.5 h-8 text-footnote"
           />
         </label>
-        <p className="text-caption2 text-gray-400 dark:text-gray-500">{t('pt.site.scarceHint')}</p>
-        <label className="block text-caption1 text-gray-500 dark:text-gray-400">
+        <p className="text-caption2 text-subtle dark:text-gray-500">{t('pt.site.scarceHint')}</p>
+        <label className="block text-caption1 text-gray-500 dark:text-subtle">
           {t('pt.site.releaseTarget')}
           <Input
             type="number"
@@ -199,14 +199,14 @@ function SourcePanel({ onSynced }: { onSynced?: () => void }) {
           </span>
         ) : null}
       </div>
-      <p className="mb-2 text-caption2 text-gray-400 dark:text-gray-500">{t('pt.source.hint')}</p>
+      <p className="mb-2 text-caption2 text-subtle dark:text-gray-500">{t('pt.source.hint')}</p>
 
       <label className="mb-1 flex cursor-pointer items-center gap-2 text-caption1 text-gray-600 dark:text-gray-300">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         {t('pt.source.enabled')}
       </label>
 
-      <div className="text-caption1 text-gray-500 dark:text-gray-400">
+      <div className="text-caption1 text-gray-500 dark:text-subtle">
         <div className="flex items-center justify-between gap-2">
           <span>{t('pt.source.baseUrl')}</span>
           {/* 一键填入示例：大多数人手上只有 MP 的 MCP 端点或首页地址，
@@ -227,7 +227,7 @@ function SourcePanel({ onSynced }: { onSynced?: () => void }) {
         />
       </div>
 
-      <label className="mt-1.5 block text-caption1 text-gray-500 dark:text-gray-400">
+      <label className="mt-1.5 block text-caption1 text-gray-500 dark:text-subtle">
         {t('pt.source.token')}
         <Input
           type="password"
@@ -237,9 +237,9 @@ function SourcePanel({ onSynced }: { onSynced?: () => void }) {
           className="mt-0.5 h-8 text-footnote"
         />
       </label>
-      <p className="mt-0.5 text-caption2 text-gray-400 dark:text-gray-500">{t('pt.source.tokenHint')}</p>
+      <p className="mt-0.5 text-caption2 text-subtle dark:text-gray-500">{t('pt.source.tokenHint')}</p>
 
-      <label className="mt-1.5 block text-caption1 text-gray-500 dark:text-gray-400">
+      <label className="mt-1.5 block text-caption1 text-gray-500 dark:text-subtle">
         {t('pt.source.interval')}
         <Input
           type="number"
@@ -270,10 +270,10 @@ function SourcePanel({ onSynced }: { onSynced?: () => void }) {
         </Button>
         {msg && <span className="text-caption1" style={{ color: 'var(--color-status-seeding)' }}>{msg}</span>}
       </div>
-      <p className="mt-1 text-caption2 text-gray-400 dark:text-gray-500">{t('pt.source.syncHint')}</p>
+      <p className="mt-1 text-caption2 text-subtle dark:text-gray-500">{t('pt.source.syncHint')}</p>
 
       {status && (
-        <div className="mt-2 space-y-0.5 text-caption2 text-gray-400 dark:text-gray-500">
+        <div className="mt-2 space-y-0.5 text-caption2 text-subtle dark:text-gray-500">
           <div>
             {status.lastSyncAt > 0
               ? t('pt.source.lastSync', { time: formatDate(status.lastSyncAt, 'YYYY-MM-DD HH:mm') })
@@ -624,12 +624,12 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
         </Button>
         {msg && <span className="text-caption1" style={{ color: 'var(--color-status-seeding)' }}>{msg}</span>}
         {sites.length > 0 && !editID && (
-          <span className="ml-auto text-caption2 text-gray-400 dark:text-gray-500">{t('pt.site.snapshotValidHint')}</span>
+          <span className="ml-auto text-caption2 text-subtle dark:text-gray-500">{t('pt.site.snapshotValidHint')}</span>
         )}
       </div>
 
       {loading ? null : items.length === 0 ? (
-        <p className="py-4 text-center text-caption1 text-gray-400 dark:text-gray-500">{t('pt.site.snapshotEmpty')}</p>
+        <p className="py-4 text-center text-caption1 text-subtle dark:text-gray-500">{t('pt.site.snapshotEmpty')}</p>
       ) : (
         <div className="max-h-[28vh] space-y-1 overflow-auto">
           {items.slice(0, 100).map((it, i) => {
@@ -652,22 +652,22 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                     数值没变就会被读成「MP 刚采的」，而真实情况可能是数据停在昨天 */}
                 {it.source === 'auto' && (it.sourceAt ?? 0) > 0 && (
                   <span
-                    className="shrink-0 text-caption2 text-gray-400 dark:text-gray-500"
+                    className="shrink-0 text-caption2 text-subtle dark:text-gray-500"
                     title={t('pt.source.rowDataTime', { time: formatDate(it.sourceAt as number, 'YYYY-MM-DD HH:mm') })}
                   >
                     {t('pt.source.rowDataShort', { time: formatDate(it.sourceAt as number, 'M-D HH:mm') })}
                   </span>
                 )}
-                {it.levelName && <span className="shrink-0 text-gray-500 dark:text-gray-400">{it.levelName}</span>}
+                {it.levelName && <span className="shrink-0 text-gray-500 dark:text-subtle">{it.levelName}</span>}
                 {(it.hasUploaded || (it.uploaded ?? 0) > 0) && (
-                  <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400" title={t('pt.site.snapshotUploaded')}>
+                  <span className="shrink-0 tm-num text-gray-500 dark:text-subtle" title={t('pt.site.snapshotUploaded')}>
                     ↑{((it.uploaded ?? 0) / GB).toFixed(2)}G
                   </span>
                 )}
-                {typeof it.bonus === 'number' && <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400">{it.bonus.toLocaleString()}</span>}
-                <span className="shrink-0 text-gray-400 dark:text-gray-500">{formatDate(it.at, 'M-D HH:mm')}</span>
+                {typeof it.bonus === 'number' && <span className="shrink-0 tm-num text-gray-500 dark:text-subtle">{it.bonus.toLocaleString()}</span>}
+                <span className="shrink-0 text-subtle dark:text-gray-500">{formatDate(it.at, 'M-D HH:mm')}</span>
                 {isLatest && d && d.localVsSiteRatio > 0 && (
-                  <span className="shrink-0 tm-num text-caption2 text-gray-500 dark:text-gray-400" title={t('pt.site.diffHint')}>
+                  <span className="shrink-0 tm-num text-caption2 text-gray-500 dark:text-subtle" title={t('pt.site.diffHint')}>
                     ×{d.localVsSiteRatio.toFixed(2)}
                   </span>
                 )}
@@ -688,7 +688,7 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                 )}
                 {isLatest && d && (d.bonusPerHourFormula ?? 0) > 0 && (
                   <span
-                    className="shrink-0 tm-num text-caption2 text-gray-500 dark:text-gray-400"
+                    className="shrink-0 tm-num text-caption2 text-gray-500 dark:text-subtle"
                     title={
                       (d.bonusAScale ?? 0) > 0
                         ? t('pt.site.bonusFormulaHintScaled', {
@@ -707,15 +707,15 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                     {d.bonusPerHourFormula!.toFixed(1)}/h
                   </span>
                 )}
-                <button type="button" className="shrink-0 text-gray-400 hover:text-sky-500" aria-label={t('pt.site.snapshotEdit')} onClick={() => beginEdit(it, id)}>
+                <button type="button" className="shrink-0 text-subtle hover:text-sky-500" aria-label={t('pt.site.snapshotEdit')} onClick={() => beginEdit(it, id)}>
                   <Pencil className="h-3 w-3" />
                 </button>
                 {isLatest && (
-                  <button type="button" className="shrink-0 text-gray-400 hover:text-amber-500" aria-label={t('pt.site.snapshotClearSite')} onClick={() => clearSite(it.site)}>
+                  <button type="button" className="shrink-0 text-subtle hover:text-amber-500" aria-label={t('pt.site.snapshotClearSite')} onClick={() => clearSite(it.site)}>
                     <Eraser className="h-3 w-3" />
                   </button>
                 )}
-                <button type="button" className="shrink-0 text-gray-400 hover:text-red-500" aria-label={t('pt.site.snapshotDelete')} onClick={() => removeOne(it, id)}>
+                <button type="button" className="shrink-0 text-subtle hover:text-red-500" aria-label={t('pt.site.snapshotDelete')} onClick={() => removeOne(it, id)}>
                   <Trash2 className="h-3 w-3" />
                 </button>
               </div>
@@ -723,7 +723,7 @@ function SnapshotPanel({ refreshKey = 0 }: { refreshKey?: number }) {
           })}
         </div>
       )}
-      <p className="mt-1.5 text-caption2 text-gray-400 dark:text-gray-500">{t('pt.site.diffHint')}</p>
+      <p className="mt-1.5 text-caption2 text-subtle dark:text-gray-500">{t('pt.site.diffHint')}</p>
     </div>
   )
 }
@@ -766,7 +766,7 @@ function ExamPanel() {
   return (
     <div className="glass-subcard rounded-panel p-3">
       <div className="mb-1 text-footnote font-medium">{t('pt.site.exam')}</div>
-      <p className="mb-2 text-caption1 text-gray-500 dark:text-gray-400">{t('pt.site.examIntro')}</p>
+      <p className="mb-2 text-caption1 text-gray-500 dark:text-subtle">{t('pt.site.examIntro')}</p>
       {alerts.length > 0 && (
         <div className="mb-2 space-y-1">
           {alerts.map((a, i) => (
@@ -802,7 +802,7 @@ function ExamPanel() {
       </Button>
 
       {loading ? null : items.length === 0 ? (
-        <p className="py-4 text-center text-caption1 text-gray-400 dark:text-gray-500">{t('pt.site.examEmpty')}</p>
+        <p className="py-4 text-center text-caption1 text-subtle dark:text-gray-500">{t('pt.site.examEmpty')}</p>
       ) : (
         <div className="space-y-1.5">
           {items.map((e) => {
@@ -818,7 +818,7 @@ function ExamPanel() {
                   )}
                   <button
                     type="button"
-                    className="shrink-0 text-gray-400 hover:text-red-500"
+                    className="shrink-0 text-subtle hover:text-red-500"
                     aria-label={t('common.delete')}
                     onClick={async () => {
                       const ok = await confirm({
@@ -853,7 +853,7 @@ function ExamPanel() {
         </div>
       )}
       {/* 「下界」这条口径必须常驻：否则用户会拿本地数字去对站点，然后不信整个面板 */}
-      <p className="mt-1.5 flex items-start gap-1 text-caption2 text-gray-400 dark:text-gray-500">
+      <p className="mt-1.5 flex items-start gap-1 text-caption2 text-subtle dark:text-gray-500">
         <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
         {t('pt.site.examLowerBound')}
       </p>
@@ -868,7 +868,7 @@ export function SiteDataTab() {
   return (
     <div className="space-y-3">
       <FarmPanel />
-      <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.site.intro')}</p>
+      <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.site.intro')}</p>
       {/* 站点对照排在最前：它是「一个站有几个域名」的唯一入口，下面快照与考核的站名
           都按它的归属对账——先让用户把归属理顺，再谈数字 */}
       <SiteRegistryPanel refreshKey={syncTick} />

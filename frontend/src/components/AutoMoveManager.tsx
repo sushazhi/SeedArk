@@ -107,7 +107,7 @@ export function AutoMoveManager({ open, onClose }: { open: boolean; onClose: () 
           {/* 规则列表 */}
           <div className="space-y-2">
             {rules.length === 0 && (
-              <div className="py-8 text-center text-body text-gray-400">{t('autoMove.empty')}</div>
+              <div className="py-8 text-center text-body text-subtle">{t('autoMove.empty')}</div>
             )}
             {rules.map((rule) => (
               <div key={rule.id} className="rounded-xl glass-section p-3">

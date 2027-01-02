@@ -250,11 +250,11 @@ export function FarmPanel() {
 
       {customOpen && (
         <div className="mb-2 flex flex-wrap items-end gap-1.5 rounded-md bg-gray-500/5 p-1.5">
-          <label className="text-caption2 text-gray-500 dark:text-gray-400">
+          <label className="text-caption2 text-gray-500 dark:text-subtle">
             {t('pt.farm.from')}
             <Input type="date" max={localDate()} value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="mt-0.5 h-7 w-36 text-caption1" />
           </label>
-          <label className="text-caption2 text-gray-500 dark:text-gray-400">
+          <label className="text-caption2 text-gray-500 dark:text-subtle">
             {t('pt.farm.to')}
             <Input type="date" max={localDate()} value={customTo} onChange={(e) => setCustomTo(e.target.value)} className="mt-0.5 h-7 w-36 text-caption1" />
           </label>
@@ -266,9 +266,9 @@ export function FarmPanel() {
       )}
 
       {error ? (
-        <p className="py-6 text-center text-caption1 text-gray-400 dark:text-gray-500">{t('pt.farm.error')}</p>
+        <p className="py-6 text-center text-caption1 text-subtle dark:text-gray-500">{t('pt.farm.error')}</p>
       ) : noSites ? (
-        <p className="py-6 text-center text-caption1 text-gray-400 dark:text-gray-500">
+        <p className="py-6 text-center text-caption1 text-subtle dark:text-gray-500">
           {data && data.coverage.days === 0 && data.coverage.from
             ? t('pt.farm.emptySince', { from: data.coverage.from })
             : t('pt.farm.empty')}
@@ -278,15 +278,15 @@ export function FarmPanel() {
           {/* KPI：这段上传/下载/日均——刷流第一眼看的就是「这些天出了多少量」 */}
           <div className="mb-2 grid grid-cols-3 gap-2 text-caption1">
             <div>
-              <div className="text-gray-400 dark:text-gray-500">{t('pt.farm.uploaded', { days: data?.days ?? days })}</div>
+              <div className="text-subtle dark:text-gray-500">{t('pt.farm.uploaded', { days: data?.days ?? days })}</div>
               <div className="tm-num">{formatBytes(data?.totals.uploaded ?? 0)}</div>
             </div>
             <div>
-              <div className="text-gray-400 dark:text-gray-500">{t('pt.farm.downloaded', { days: data?.days ?? days })}</div>
+              <div className="text-subtle dark:text-gray-500">{t('pt.farm.downloaded', { days: data?.days ?? days })}</div>
               <div className="tm-num">{formatBytes(data?.totals.downloaded ?? 0)}</div>
             </div>
             <div>
-              <div className="text-gray-400 dark:text-gray-500">{t('pt.farm.daily')}</div>
+              <div className="text-subtle dark:text-gray-500">{t('pt.farm.daily')}</div>
               <div className="tm-num">{formatBytes(data?.totals.dailyUpload ?? 0)}</div>
             </div>
           </div>
@@ -299,7 +299,7 @@ export function FarmPanel() {
                   type="button"
                   className={cn(
                     'rounded px-2 py-0.5 transition-colors',
-                    metric === m ? 'bg-background shadow-sm dark:bg-white/10' : 'text-gray-500 dark:text-gray-400',
+                    metric === m ? 'bg-background shadow-sm dark:bg-white/10' : 'text-gray-500 dark:text-subtle',
                   )}
                   onClick={() => setMetric(m)}
                 >
@@ -307,11 +307,11 @@ export function FarmPanel() {
                 </button>
               ))}
             </div>
-            <span className="truncate text-caption2 text-gray-400 dark:text-gray-500">{dateLabel}</span>
+            <span className="truncate text-caption2 text-subtle dark:text-gray-500">{dateLabel}</span>
           </div>
 
           {noTraffic ? (
-            <p className="py-3 text-center text-caption1 text-gray-400 dark:text-gray-500">
+            <p className="py-3 text-center text-caption1 text-subtle dark:text-gray-500">
               {metric === 'up' ? t('pt.farm.noTraffic') : t('pt.farm.noDownload')}
             </p>
           ) : (
@@ -353,7 +353,7 @@ export function FarmPanel() {
                 })}
               </div>
               {/* 悬停那天的明细：放在图下面而不是浮层里，窄屏也不会被裁 */}
-              <div className="mt-1 h-4 truncate text-caption2 tm-num text-gray-500 dark:text-gray-400">
+              <div className="mt-1 h-4 truncate text-caption2 tm-num text-gray-500 dark:text-subtle">
                 {hover !== null && data ? (
                   <>
                     <span className="text-gray-600 dark:text-gray-300">{data.series[hover]}</span>
@@ -371,7 +371,7 @@ export function FarmPanel() {
               </div>
               {/* 图例：只有图上真有多个站时才需要 */}
               {stacks.length > 1 && (
-                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-caption2 text-gray-500 dark:text-gray-400">
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-caption2 text-gray-500 dark:text-subtle">
                   {stacks.map((s) => (
                     <span key={s.key} className="flex items-center gap-1">
                       <span className={cn('h-2 w-2 rounded-sm', s.color)} />
@@ -395,7 +395,7 @@ export function FarmPanel() {
           {/* 站点表：一行一个站，点开看该站贡献最大的几颗种子与倍率明细 */}
           <div className="mt-2 overflow-x-auto">
             <table className="w-full min-w-[38rem] text-caption1">
-              <thead className="text-caption2 text-gray-500 dark:text-gray-400">
+              <thead className="text-caption2 text-gray-500 dark:text-subtle">
                 <tr className="border-b border-gray-200/60 dark:border-white/10">
                   <th className="px-1.5 py-1 text-left font-medium">{t('pt.farm.colSite')}</th>
                   <th className="px-1.5 py-1 text-right font-medium">{t('pt.farm.colUp')}</th>
@@ -418,7 +418,7 @@ export function FarmPanel() {
                         onClick={() => setOpen(expanded ? null : s.site)}
                       >
                         <td className="max-w-[10rem] truncate px-1.5 py-1">
-                          <ChevronRight className={cn('mr-0.5 inline h-3 w-3 text-gray-400 transition-transform', expanded && 'rotate-90')} />
+                          <ChevronRight className={cn('mr-0.5 inline h-3 w-3 text-subtle transition-transform', expanded && 'rotate-90')} />
                           {s.site}
                         </td>
                         <td className="whitespace-nowrap px-1.5 py-1 text-right tm-num">{formatBytes(s.uploaded)}</td>
@@ -439,7 +439,7 @@ export function FarmPanel() {
                               ×{s.promo.toFixed(2)}
                             </span>
                           ) : (
-                            <span className="text-gray-400 dark:text-gray-500" title={s.promoNote || t('pt.farm.promoNone')}>
+                            <span className="text-subtle dark:text-gray-500" title={s.promoNote || t('pt.farm.promoNone')}>
                               —
                             </span>
                           )}
@@ -450,7 +450,7 @@ export function FarmPanel() {
                               {formatBytes(s.siteUploaded ?? 0)}
                             </span>
                           ) : (
-                            <span className="text-gray-400 dark:text-gray-500">{t('pt.farm.noSnapshot')}</span>
+                            <span className="text-subtle dark:text-gray-500">{t('pt.farm.noSnapshot')}</span>
                           )}
                         </td>
                         <td className="whitespace-nowrap px-1.5 py-1 text-right tm-num">
@@ -474,10 +474,10 @@ export function FarmPanel() {
                                 </div>
                               </div>
                             ) : s.promoNote ? (
-                              <p className="text-caption2 text-gray-400 dark:text-gray-500">{s.promoNote}</p>
+                              <p className="text-caption2 text-subtle dark:text-gray-500">{s.promoNote}</p>
                             ) : null}
                             {s.top.length === 0 ? (
-                              <p className="text-caption2 text-gray-400 dark:text-gray-500">{t('pt.farm.topEmpty')}</p>
+                              <p className="text-caption2 text-subtle dark:text-gray-500">{t('pt.farm.topEmpty')}</p>
                             ) : (
                               <ul className="space-y-0.5 text-caption2">
                                 {s.top.map((it) => (
@@ -488,10 +488,10 @@ export function FarmPanel() {
                                     {it.deleted && (
                                       <span className="shrink-0 text-amber-600 dark:text-amber-300">{t('pt.farm.topDeleted')}</span>
                                     )}
-                                    <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400">
+                                    <span className="shrink-0 tm-num text-gray-500 dark:text-subtle">
                                       ↑{formatBytes(it.uploaded)}
                                     </span>
-                                    <span className="w-20 shrink-0 text-right tm-num text-gray-500 dark:text-gray-400">
+                                    <span className="w-20 shrink-0 text-right tm-num text-gray-500 dark:text-subtle">
                                       {it.size > 0 ? `×${it.efficiency.toFixed(2)}` : '—'}
                                     </span>
                                   </li>
@@ -507,7 +507,7 @@ export function FarmPanel() {
               </tbody>
             </table>
           </div>
-          <p className="mt-1.5 text-caption2 text-gray-400 dark:text-gray-500">{data?.note ?? t('pt.farm.hint')}</p>
+          <p className="mt-1.5 text-caption2 text-subtle dark:text-gray-500">{data?.note ?? t('pt.farm.hint')}</p>
           {/* 未归属的增量必须露出来：它说明「有些流量算不到站」，而不是这些流量没产生 */}
           {(data?.unattributedUploaded ?? 0) > 0 && (
             <p className="mt-0.5 text-caption2 text-amber-600 dark:text-amber-300">

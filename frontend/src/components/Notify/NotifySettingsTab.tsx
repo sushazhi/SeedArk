@@ -155,18 +155,18 @@ function BotQRLoginPanel({
                   'rounded-full px-1.5 py-0.5 text-caption2 font-medium leading-none',
                   connected
                     ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                    : 'bg-gray-500/10 text-gray-500 dark:text-gray-400',
+                    : 'bg-gray-500/10 text-gray-500 dark:text-subtle',
                 )}
               >
                 {connected ? t('notify.settings.clawbot.connected') : t('notify.settings.clawbot.notConnected')}
               </span>
             </div>
             {connected && accountId && (
-              <p className="mt-1 break-all text-caption1 text-gray-500 dark:text-gray-400">
+              <p className="mt-1 break-all text-caption1 text-gray-500 dark:text-subtle">
                 {t(accountLabelKey, { id: accountId })}
               </p>
             )}
-            <p className="mt-1 text-caption1 leading-relaxed text-gray-500 dark:text-gray-400">{hint}</p>
+            <p className="mt-1 text-caption1 leading-relaxed text-gray-500 dark:text-subtle">{hint}</p>
           </div>
         </div>
         {connected ? (
@@ -200,7 +200,7 @@ function BotQRLoginPanel({
           {qrImage ? (
             <img src={qrImage} alt={title} className="h-44 w-44" />
           ) : (
-            <div className="flex h-44 w-44 items-center justify-center px-3 text-center text-caption1 text-gray-400">
+            <div className="flex h-44 w-44 items-center justify-center px-3 text-center text-caption1 text-subtle">
               {t('notify.settings.clawbot.qrImageFailed')}
             </div>
           )}
@@ -652,7 +652,7 @@ export function NotifySettingsTab() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-16 text-gray-400">
+      <div className="flex flex-col items-center justify-center gap-2 py-16 text-subtle">
         <Loader2 className="h-6 w-6 animate-spin" />
         <span className="text-footnote">{t('common.loading')}</span>
       </div>
@@ -679,7 +679,7 @@ export function NotifySettingsTab() {
               {t('notify.settings.enabledCount', { count: enabledCount, total: CHANNEL_META.length })}
             </span>
           </div>
-          <p className="mt-1 text-caption1 leading-relaxed text-gray-500 dark:text-gray-400">{t('notify.settings.channelsHint')}</p>
+          <p className="mt-1 text-caption1 leading-relaxed text-gray-500 dark:text-subtle">{t('notify.settings.channelsHint')}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
@@ -731,7 +731,7 @@ export function NotifySettingsTab() {
                     'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
                     draft.enabled
                       ? 'bg-primary/12 text-primary'
-                      : 'bg-gray-500/10 text-gray-500 dark:text-gray-400',
+                      : 'bg-gray-500/10 text-gray-500 dark:text-subtle',
                   )}
                 >
                   <Icon className="h-4 w-4" />
@@ -752,7 +752,7 @@ export function NotifySettingsTab() {
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-caption1 leading-relaxed text-gray-500 dark:text-gray-400">
+                  <p className="mt-0.5 text-caption1 leading-relaxed text-gray-500 dark:text-subtle">
                     {t(`notify.channels.${meta.type}.desc`)}
                   </p>
                   {renderStatus(status)}
@@ -764,7 +764,7 @@ export function NotifySettingsTab() {
                 />
                 <button
                   type="button"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-500/10 hover:text-gray-600 dark:hover:text-gray-200"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-subtle transition-colors hover:bg-gray-500/10 hover:text-gray-600 dark:hover:text-gray-200"
                   onClick={() => toggleExpanded(meta.type)}
                   aria-label={t('notify.settings.toggleConfig')}
                   aria-expanded={isOpen}
@@ -835,7 +835,7 @@ export function NotifySettingsTab() {
                                 >
                                   <span className="min-w-0 truncate text-gray-600 dark:text-gray-300">
                                     {target.username || target.userId}
-                                    <span className="ml-1 text-gray-400">({target.userId})</span>
+                                    <span className="ml-1 text-subtle">({target.userId})</span>
                                   </span>
                                   <button
                                     type="button"
@@ -848,7 +848,7 @@ export function NotifySettingsTab() {
                               ))}
                             </div>
                           ) : (
-                            <p className="mt-1 text-caption1 text-gray-400 dark:text-gray-500">
+                            <p className="mt-1 text-caption1 text-subtle dark:text-gray-500">
                               {t('notify.settings.clawbot.noTargets')}
                             </p>
                           )}
@@ -876,7 +876,7 @@ export function NotifySettingsTab() {
                           className={cn('h-9 text-footnote', field.secret && 'font-mono')}
                         />
                         {field.hintKey && (
-                          <p className="text-caption1 leading-relaxed text-gray-400 dark:text-gray-500">{t(field.hintKey)}</p>
+                          <p className="text-caption1 leading-relaxed text-subtle dark:text-gray-500">{t(field.hintKey)}</p>
                         )}
                       </div>
                     ))}
@@ -914,7 +914,7 @@ export function NotifySettingsTab() {
                                 'rounded-full border px-2.5 py-1 text-caption1 transition-colors',
                                 active
                                   ? 'border-primary/40 bg-primary/12 text-primary'
-                                  : 'border-gray-200 bg-transparent text-gray-500 hover:border-gray-300 dark:border-white/10 dark:text-gray-400',
+                                  : 'border-gray-200 bg-transparent text-gray-500 hover:border-gray-300 dark:border-white/10 dark:text-subtle',
                               )}
                             >
                               {categoryLabel(cat, t, i18n)}
@@ -922,7 +922,7 @@ export function NotifySettingsTab() {
                           )
                         })}
                       </div>
-                      <p className="text-caption1 leading-relaxed text-gray-400 dark:text-gray-500">
+                      <p className="text-caption1 leading-relaxed text-subtle dark:text-gray-500">
                         {t('notify.settings.pushCategoriesHint')}
                       </p>
                     </div>
@@ -952,7 +952,7 @@ export function NotifySettingsTab() {
                           ))}
                         </SelectContent>
                       </Select>
-                      <p className="text-caption1 leading-relaxed text-gray-400 dark:text-gray-500">
+                      <p className="text-caption1 leading-relaxed text-subtle dark:text-gray-500">
                         {t('notify.settings.minLevelHint')}
                       </p>
                     </div>
@@ -973,7 +973,7 @@ export function NotifySettingsTab() {
                       )}
                       {t('notify.settings.channelTest')}
                     </Button>
-                    <span className="text-caption1 text-gray-400 dark:text-gray-500">{t('notify.settings.channelTestHint')}</span>
+                    <span className="text-caption1 text-subtle dark:text-gray-500">{t('notify.settings.channelTestHint')}</span>
                   </div>
                 </div>
               )}
@@ -991,7 +991,7 @@ export function NotifySettingsTab() {
             </span>
             <div>
               <h3 className="text-body font-semibold text-gray-900 dark:text-gray-100">{t('notify.settings.browserTitle')}</h3>
-              <p className="mt-0.5 text-footnote leading-relaxed text-gray-500 dark:text-gray-400">
+              <p className="mt-0.5 text-footnote leading-relaxed text-gray-500 dark:text-subtle">
                 {t('notify.settings.browserDesc')}
               </p>
               {supported && permission === 'denied' && (
@@ -1008,7 +1008,7 @@ export function NotifySettingsTab() {
                 </p>
               )}
               {!supported && (
-                <p className="mt-1 text-caption1 text-gray-400 dark:text-gray-500">{t('notify.settings.unsupported')}</p>
+                <p className="mt-1 text-caption1 text-subtle dark:text-gray-500">{t('notify.settings.unsupported')}</p>
               )}
             </div>
           </div>
@@ -1024,7 +1024,7 @@ export function NotifySettingsTab() {
             <span className="text-footnote font-medium text-gray-600 dark:text-gray-300">
               {t('notify.settings.browserMinLevel')}
             </span>
-            <p className="text-caption1 leading-relaxed text-gray-400 dark:text-gray-500">
+            <p className="text-caption1 leading-relaxed text-subtle dark:text-gray-500">
               {t('notify.settings.browserMinLevelHint')}
             </p>
           </div>
@@ -1046,7 +1046,7 @@ export function NotifySettingsTab() {
         </div>
       </section>
 
-      <p className="px-1 text-caption1 leading-relaxed text-gray-400 dark:text-gray-500">
+      <p className="px-1 text-caption1 leading-relaxed text-subtle dark:text-gray-500">
         {t('notify.settings.retentionHint')}
       </p>
     </div>

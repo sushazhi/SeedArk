@@ -65,8 +65,8 @@ function MiniIconBtn({
       className={cn(
         'tm-press flex h-8 w-8 items-center justify-center rounded-full transition-colors',
         danger
-          ? 'text-gray-400 hover:bg-red-500/10 hover:text-red-500'
-          : 'text-gray-400 hover:bg-primary/10 hover:text-primary',
+          ? 'text-subtle hover:bg-red-500/10 hover:text-red-500'
+          : 'text-subtle hover:bg-primary/10 hover:text-primary',
       )}
     >
       {children}
@@ -253,7 +253,7 @@ export function NotificationsTab() {
                 'inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-footnote font-medium transition-colors',
                 filter === key
                   ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-700 dark:text-white'
-                  : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
+                  : 'text-gray-500 hover:text-gray-700 dark:text-subtle dark:hover:text-gray-200',
               )}
             >
               {key === 'all' ? t('notify.filter.all') : t('notify.filter.unread')}
@@ -302,7 +302,7 @@ export function NotificationsTab() {
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 gap-1.5 px-2.5 text-footnote text-gray-500 hover:text-red-500 dark:text-gray-400"
+            className="h-8 gap-1.5 px-2.5 text-footnote text-gray-500 hover:text-red-500 dark:text-subtle"
             disabled={busy || total === 0}
             onClick={() => void handleClear('all')}
           >
@@ -325,16 +325,16 @@ export function NotificationsTab() {
       )}
 
       {loading && items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 py-16 text-gray-400">
+        <div className="flex flex-col items-center justify-center gap-2 py-16 text-subtle">
           <Loader2 className="h-6 w-6 animate-spin" />
           <span className="text-footnote">{t('common.loading')}</span>
         </div>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-gray-400 dark:text-gray-500">
+        <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-subtle dark:text-gray-500">
           <span className="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 dark:bg-white/[0.06]">
             <BellOff className="h-6 w-6" />
           </span>
-          <p className="text-body text-gray-500 dark:text-gray-400">
+          <p className="text-body text-gray-500 dark:text-subtle">
             {filter === 'unread' ? t('notify.emptyUnread') : t('notify.empty')}
           </p>
           <p className="text-footnote">{t('notify.emptyHint')}</p>
@@ -343,7 +343,7 @@ export function NotificationsTab() {
         <div className="flex flex-col gap-3">
           {groups.map((group) => (
             <div key={group.key}>
-              <div className="sticky top-0 z-[1] mb-1 flex items-center gap-2 bg-transparent px-1 py-1 text-caption1 font-medium text-gray-400 backdrop-blur-sm dark:text-gray-500">
+              <div className="sticky top-0 z-[1] mb-1 flex items-center gap-2 bg-transparent px-1 py-1 text-caption1 font-medium text-subtle backdrop-blur-sm dark:text-gray-500">
                 <span>{group.label}</span>
                 <span className="h-px flex-1 bg-gray-200/70 dark:bg-white/10" />
               </div>
@@ -381,10 +381,10 @@ export function NotificationsTab() {
                             {text.title}
                           </p>
                         </div>
-                        <p className="mt-1 break-words whitespace-pre-wrap text-footnote leading-relaxed text-gray-500 dark:text-gray-400">
+                        <p className="mt-1 break-words whitespace-pre-wrap text-footnote leading-relaxed text-gray-500 dark:text-subtle">
                           {text.message}
                         </p>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption1 text-gray-400 dark:text-gray-500">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption1 text-subtle dark:text-gray-500">
                           <span className="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-caption2 dark:bg-white/[0.08]">
                             {categoryLabel(n.category, t, i18n)}
                           </span>

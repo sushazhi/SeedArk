@@ -43,7 +43,7 @@ export function SessionPanel() {
     <div className="space-y-4">
       {/* 带宽控制 */}
       <div>
-        <div className="text-footnote font-semibold text-gray-400 mb-1">{t('session.bandwidth')}</div>
+        <div className="text-footnote font-semibold text-subtle mb-1">{t('session.bandwidth')}</div>
         <div className={row}>
           <span className={label}>{t('session.altSpeed')}</span>
           <Switch
@@ -99,7 +99,7 @@ export function SessionPanel() {
       {/* 会话统计 */}
       {stats && (
         <div>
-          <div className="text-footnote font-semibold text-gray-400 mb-1">{t('session.stats')}</div>
+          <div className="text-footnote font-semibold text-subtle mb-1">{t('session.stats')}</div>
           <div className={row}>
             <span className={label}>{t('session.downloaded')}</span>
             <span className={value}>{formatBytes(stats.cumulative.downloadedBytes)}</span>
@@ -163,9 +163,9 @@ function BandwidthGroupsPanel() {
 
   return (
     <div>
-      <div className="text-footnote font-semibold text-gray-400 mb-1">{t('session.groupsTitle')}</div>
+      <div className="text-footnote font-semibold text-subtle mb-1">{t('session.groupsTitle')}</div>
       {groups.length === 0 && (
-        <div className="text-footnote text-gray-400 py-1">{t('session.groupsEmpty')}</div>
+        <div className="text-footnote text-subtle py-1">{t('session.groupsEmpty')}</div>
       )}
       {groups.map((g) => (
         <div key={g.name} className="py-1.5 border-b border-gray-200/30 dark:border-gray-700/30 last:border-0">
@@ -177,7 +177,7 @@ function BandwidthGroupsPanel() {
             />
           </div>
           <div className="flex items-center gap-3 mt-1">
-            <span className="text-footnote text-gray-400 w-6">↓</span>
+            <span className="text-footnote text-subtle w-6">↓</span>
             <Input
               type="number"
               min={0}
@@ -194,7 +194,7 @@ function BandwidthGroupsPanel() {
               checked={g.downEnabled}
               onCheckedChange={(checked) => save({ name: g.name, downEnabled: checked })}
             />
-            <span className="text-footnote text-gray-400 w-6">↑</span>
+            <span className="text-footnote text-subtle w-6">↑</span>
             <Input
               type="number"
               min={0}
@@ -227,7 +227,7 @@ function BandwidthGroupsPanel() {
           {t('session.groupAdd')}
         </Button>
       </div>
-      <div className="text-footnote text-gray-400 mt-1">{t('session.groupsHint')}</div>
+      <div className="text-footnote text-subtle mt-1">{t('session.groupsHint')}</div>
     </div>
   )
 }

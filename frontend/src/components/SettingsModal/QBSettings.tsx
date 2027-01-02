@@ -76,7 +76,7 @@ function PathField({ label, value, disabled, onChange }: {
         )}
       </div>
       {semantic && semantic !== value && (
-        <p className="text-caption1 text-gray-400 truncate" title={semantic}>→ {semantic}</p>
+        <p className="text-caption1 text-subtle truncate" title={semantic}>→ {semantic}</p>
       )}
     </div>
   )
@@ -125,7 +125,7 @@ function QBField({ field, lang, value, changed, onChange }: QBFieldProps) {
               // 之前在这里塌成 null 提交，会被驱动的取值校验拒成 400
               onChange={onChange}
             />
-            {field.unit && <span className="text-caption1 text-gray-400 w-16">{field.unit}</span>}
+            {field.unit && <span className="text-caption1 text-subtle w-16">{field.unit}</span>}
           </div>
         )
       }

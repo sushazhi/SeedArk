@@ -177,7 +177,7 @@ export function McpManager({ open, onClose }: { open: boolean; onClose: () => vo
             {/* 接入信息只在「MCP 已启用且地址真的可用」时展示：未启用时是尚未开始配置，
                 网关部署缺端口时是注定连不上，两种情况都不该给出可照抄的地址与配置 */}
             {!enabled ? (
-              <p className="text-caption1 text-gray-400">{t('session.mcp.disabledHint')}</p>
+              <p className="text-caption1 text-subtle">{t('session.mcp.disabledHint')}</p>
             ) : needsDirectPort ? (
               <p className="text-caption1 text-amber-600 dark:text-amber-400">{t('session.mcp.gatewayNeedsPort')}</p>
             ) : (
@@ -187,20 +187,20 @@ export function McpManager({ open, onClose }: { open: boolean; onClose: () => vo
                     <span className="text-body text-gray-600 dark:text-gray-300">{t('session.mcp.endpoint')}</span>
                     <CopyButton label={t('session.mcp.endpointCopy')} onClick={() => copy(endpoint)} />
                   </div>
-                  <p className="tm-mono text-caption1 text-gray-500 dark:text-gray-400 break-all mt-1">{endpoint}</p>
+                  <p className="tm-mono text-caption1 text-gray-500 dark:text-subtle break-all mt-1">{endpoint}</p>
                 </div>
                 <div>
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-body text-gray-600 dark:text-gray-300">{t('session.mcp.configJson')}</span>
                     <CopyButton label={t('session.mcp.configJsonCopy')} onClick={() => copy(clientConfig)} />
                   </div>
-                  <pre className="tm-mono text-caption1 text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-lg p-2.5 break-all whitespace-pre-wrap mt-1.5">
+                  <pre className="tm-mono text-caption1 text-gray-500 dark:text-subtle bg-gray-100 dark:bg-gray-800 rounded-lg p-2.5 break-all whitespace-pre-wrap mt-1.5">
                     {clientConfig}
                   </pre>
                 </div>
-                <p className="text-caption1 text-gray-400">{t('session.mcp.configJsonHint')}</p>
+                <p className="text-caption1 text-subtle">{t('session.mcp.configJsonHint')}</p>
                 {/* gatewayHint 讲的是网关部署的接入方式：直连部署（Docker 等）下与用户无关，不展示 */}
-                {gatewayMode && <p className="text-caption1 text-gray-400">{t('session.mcp.gatewayHint')}</p>}
+                {gatewayMode && <p className="text-caption1 text-subtle">{t('session.mcp.gatewayHint')}</p>}
               </>
             )}
           </div>
@@ -215,7 +215,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-1.5">
       <div className="min-w-[10rem] max-w-full">
         <span className="text-body text-gray-600 dark:text-gray-300">{label}</span>
-        {hint && <p className="text-caption1 text-gray-400 mt-0.5">{hint}</p>}
+        {hint && <p className="text-caption1 text-subtle mt-0.5">{hint}</p>}
       </div>
       {children}
     </div>
@@ -229,7 +229,7 @@ function CopyButton({ label, onClick }: { label: string; onClick: () => void }) 
       aria-label={label}
       onClick={onClick}
       // 32px：规范里桌面最小命中区。此前 28px，与设置面板内其它图标按钮不同档
-      className="tm-hug w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-gray-400 hover:text-primary hover:bg-primary/10 active:bg-primary/10"
+      className="tm-hug w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-subtle hover:text-primary hover:bg-primary/10 active:bg-primary/10"
     >
       <Copy className="w-3.5 h-3.5" aria-hidden />
     </button>

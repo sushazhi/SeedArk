@@ -174,7 +174,7 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
             <div className={row}>
               <div>
                 <span className={label}>{t('speedPolicy.enforce')}</span>
-                <p className="text-caption1 text-gray-400 mt-0.5">{t('speedPolicy.enforceHint')}</p>
+                <p className="text-caption1 text-subtle mt-0.5">{t('speedPolicy.enforceHint')}</p>
               </div>
               <Switch checked={guard.enforce} onCheckedChange={(v) => void saveGuard(v)} />
             </div>
@@ -190,7 +190,7 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
           <div className="space-y-2">
             <div className={sectionTitle}>{t('speedPolicy.rules')}</div>
             {rules.length === 0 && (
-              <div className="py-6 text-center text-body text-gray-400">{t('speedPolicy.empty')}</div>
+              <div className="py-6 text-center text-body text-subtle">{t('speedPolicy.empty')}</div>
             )}
             {rules.map((rule) => (
               <div key={rule.id} className="rounded-xl glass-section p-3">
@@ -221,7 +221,7 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
                   {rule.labels.length > 0 && <span className="break-all">{t('speedPolicy.labels')}: {rule.labels.join(', ')}</span>}
                   {rule.nameMatch && <span className="break-all">{t('speedPolicy.nameMatch')}: {rule.nameMatch}</span>}
                   {rule.sites.length === 0 && rule.labels.length === 0 && !rule.nameMatch && (
-                    <span className="text-gray-400">{t('speedPolicy.allScope')}</span>
+                    <span className="text-subtle">{t('speedPolicy.allScope')}</span>
                   )}
                 </div>
               </div>
@@ -245,11 +245,11 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
                 <TagInput value={editing.sites} onChange={(v) => setEditing({ ...editing, sites: v })} suggestions={allSites} placeholder={t('speedPolicy.sites')} className="min-w-0 text-footnote" />
                 <TagInput value={editing.labels} onChange={(v) => setEditing({ ...editing, labels: v })} suggestions={allLabels} placeholder={t('speedPolicy.labels')} className="min-w-0 text-footnote" />
               </div>
-              <div className="text-footnote text-gray-400">{t('speedPolicy.scopeHint')}</div>
+              <div className="text-footnote text-subtle">{t('speedPolicy.scopeHint')}</div>
               <div className={row}>
                 <div>
                   <span className={label}>{t('speedPolicy.perTorrent')}</span>
-                  <p className="text-caption1 text-gray-400 mt-0.5">{t('speedPolicy.perTorrentHint')}</p>
+                  <p className="text-caption1 text-subtle mt-0.5">{t('speedPolicy.perTorrentHint')}</p>
                 </div>
                 <Switch checked={!!editing.perTorrent} onCheckedChange={(v) => setEditing({ ...editing, perTorrent: v })} />
               </div>
@@ -289,7 +289,7 @@ export function SpeedPolicyManager({ open, onClose, preset }: {
                   />
                 </div>
               </div>
-              <div className="text-footnote text-gray-400">
+              <div className="text-footnote text-subtle">
                 {editing.perTorrent ? t('speedPolicy.unlimitedHintNotePerTorrent') : t('speedPolicy.unlimitedHintNote')}
               </div>
               <div className={row}>

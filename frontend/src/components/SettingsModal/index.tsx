@@ -206,7 +206,7 @@ function DirInput({ field, session, onCommit, 'aria-label': ariaLabel }: {
         )}
       </div>
       {semantic && semantic !== draft && (
-        <p className="text-caption1 text-gray-400 truncate" title={semantic}>→ {semantic}</p>
+        <p className="text-caption1 text-subtle truncate" title={semantic}>→ {semantic}</p>
       )}
     </div>
   )
@@ -236,7 +236,7 @@ function AboutSection({ transmissionVersion, framed = true }: { transmissionVers
             SeedArk{hosted ? ' for fnOS' : ''}
           </span>
           {transmissionVersion && (
-            <p className="text-caption1 text-gray-400 mt-0.5">{`Transmission ${transmissionVersion}`}</p>
+            <p className="text-caption1 text-subtle mt-0.5">{`Transmission ${transmissionVersion}`}</p>
           )}
         </div>
       </div>
@@ -247,7 +247,7 @@ function AboutSection({ transmissionVersion, framed = true }: { transmissionVers
           <Bug className="w-3.5 h-3.5 text-primary" />
           {t('session.feedback')}
         </div>
-        <p className="text-caption1 text-gray-400">{t(hosted ? 'session.feedbackHint' : 'session.feedbackHintUi')}</p>
+        <p className="text-caption1 text-subtle">{t(hosted ? 'session.feedbackHint' : 'session.feedbackHintUi')}</p>
         <div className="space-y-1.5">
           <FeedbackLink href={UI_REPO_ISSUES} label={t('session.feedbackUi')} />
           {/* fpk 安装渠道仅在飞牛环境存在，渠道行随之显隐 */}
@@ -271,7 +271,7 @@ function FeedbackLink({ href, label }: { href: string; label: string }) {
       className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-footnote bg-white/60 dark:bg-white/5 border border-gray-200/60 dark:border-white/10 hover:bg-white/90 dark:hover:bg-white/10 transition-colors"
     >
       <span className="min-w-0 truncate">{label}</span>
-      <ExternalLink className="w-3 h-3 shrink-0 text-gray-400 ml-auto" />
+      <ExternalLink className="w-3 h-3 shrink-0 text-subtle ml-auto" />
     </a>
   )
 }
@@ -777,6 +777,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
       <Row label={t('session.downloaderType')} hint={t('session.typeHint')}>
         <SmallSelect
           value={kind}
+          className="w-36"
           onValueChange={(v) => {
             const next = v as DownloaderKind
             // 地址框是空的、或还留着"另一类的默认值"时，跟着换成新类型的默认地址；
@@ -834,7 +835,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
               ? <Badge className="bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">{t('session.portOpen')}</Badge>
               : <Badge className="bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">{t('session.portClosed')}</Badge>
           )}
-          <Button size="sm" className="h-8 text-footnote" disabled={testingPort} onClick={testPort}>
+          <Button size="sm" variant="outline" className="h-8 text-footnote" disabled={testingPort} onClick={testPort}>
             {testingPort ? t('common.loading') : t('session.portTest')}
           </Button>
         </div>
@@ -868,7 +869,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
       {/* 材质与无障碍降级：原「外观」一节并入此处。桌面端已是左导航 + 单节渲染，
           两组加起来 8 行并不长，为它单占一个导航项反而要多认一个入口 */}
       <div className="pt-2 mt-1 border-t border-gray-100 dark:border-gray-700 space-y-1">
-        <p className="text-caption1 text-gray-400">{t('session.a11yHint')}</p>
+        <p className="text-caption1 text-subtle">{t('session.a11yHint')}</p>
         <Row label={t('session.reduceGlass')} hint={t('session.reduceGlassHint')}>
           <Switch checked={reduceGlass} onCheckedChange={setReduceGlass} />
         </Row>
@@ -891,7 +892,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
               className="w-36 h-2 appearance-none disabled:opacity-40 cursor-pointer"
               aria-label={t('session.glassOpacity')}
             />
-            <span className="text-footnote text-gray-400 tm-mono w-10 text-right">{glassOpacity}%</span>
+            <span className="text-footnote text-subtle tm-mono w-10 text-right">{glassOpacity}%</span>
           </div>
         </Row>
         <Row label={t('session.wallpaper')} hint={t('session.wallpaperHint')}>
@@ -1050,7 +1051,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
                   <NumInput value={session.speedLimitUp} min={0} disabled={!session.speedLimitUpOn} onChange={(v) => v != null && patchSession({ speedLimitUp: v })} />
                 </div>
               </Row>
-              <div className="text-caption1 text-gray-400 pt-1">{t('session.altSpeed')}</div>
+              <div className="text-caption1 text-subtle pt-1">{t('session.altSpeed')}</div>
               <Row label={t('session.altSpeedDown')} hint={t('session.altSpeedDownHint')}>
                 <NumInput value={session.altSpeedDown} min={0} onChange={(v) => v != null && patchSession({ altSpeedDown: v })} />
               </Row>
@@ -1064,7 +1065,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-1.5">
                 <div className="min-w-[10rem] max-w-full">
                   <span className="text-body text-gray-600 dark:text-gray-300">{t('session.scheduleDays')}</span>
-                  <p className="text-caption1 text-gray-400 mt-0.5">{t('session.scheduleDaysHint')}</p>
+                  <p className="text-caption1 text-subtle mt-0.5">{t('session.scheduleDaysHint')}</p>
                 </div>
                 <div className="flex gap-1 shrink-0">
                   {DAY_BITS.map((d) => {
@@ -1114,7 +1115,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
                     options={TIME_OPTIONS}
                     className="flex-1"
                   />
-                  <span className="text-gray-400">-</span>
+                  <span className="text-subtle">-</span>
                   <SmallSelect
                     value={timeToStr(session.altSpeedTimeEnd)}
                     onValueChange={(v) => patchSession({ altSpeedTimeEnd: strToMin(v) })}
@@ -1141,7 +1142,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
               <Row label={t('session.upnp')}>
                 <Switch checked={session.portForwardingEnabled} onCheckedChange={(v) => patchSession({ portForwardingEnabled: v })} />
               </Row>
-              <p className="text-footnote text-gray-400 -mt-0.5 mb-1">{t('session.upnpHint')}</p>
+              <p className="text-footnote text-subtle -mt-0.5 mb-1">{t('session.upnpHint')}</p>
               <Row label={t('session.encryption')} hint={t('session.encryptionHint')}>
                 <SmallSelect
                   value={session.encryption || 'preferred'}
@@ -1163,14 +1164,14 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
                   <span className="text-body text-gray-600 dark:text-gray-300">{t('session.pexEnabled')}</span>
                   <Switch checked={session.pexEnabled} onCheckedChange={(v) => patchSession({ pexEnabled: v })} />
                 </div>
-                <p className="text-footnote text-gray-400 mt-0.5">{t('session.pexHint')}</p>
+                <p className="text-footnote text-subtle mt-0.5">{t('session.pexHint')}</p>
               </div>
               <div className="py-1">
                 <div className="flex items-center justify-between">
                   <span className="text-body text-gray-600 dark:text-gray-300">{t('session.dhtEnabled')}</span>
                   <Switch checked={session.dhtEnabled} onCheckedChange={(v) => patchSession({ dhtEnabled: v })} />
                 </div>
-                <p className="text-footnote text-gray-400 mt-0.5">{t('session.dhtHint')}</p>
+                <p className="text-footnote text-subtle mt-0.5">{t('session.dhtHint')}</p>
               </div>
               {caps?.utpToggle !== false && (
                 <div className="py-1">
@@ -1178,7 +1179,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
                     <span className="text-body text-gray-600 dark:text-gray-300">{t('session.utpEnabled')}</span>
                     <Switch checked={session.utpEnabled} onCheckedChange={(v) => patchSession({ utpEnabled: v })} />
                   </div>
-                  <p className="text-footnote text-gray-400 mt-0.5">{t('session.utpHint')}</p>
+                  <p className="text-footnote text-subtle mt-0.5">{t('session.utpHint')}</p>
                 </div>
               )}
               <div className="py-1">
@@ -1186,7 +1187,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
                   <span className="text-body text-gray-600 dark:text-gray-300">{t('session.lpdEnabled')}</span>
                   <Switch checked={session.lpdEnabled} onCheckedChange={(v) => patchSession({ lpdEnabled: v })} />
                 </div>
-                <p className="text-footnote text-gray-400 mt-0.5">{t('session.lpdHint')}</p>
+                <p className="text-footnote text-subtle mt-0.5">{t('session.lpdHint')}</p>
               </div>
             </div>
           ),
@@ -1322,7 +1323,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
             )}
           </div>
         ) : (
-          <div className="px-1 text-footnote text-gray-400">{t('common.loading')}</div>
+          <div className="px-1 text-footnote text-subtle">{t('common.loading')}</div>
         ), <SlidersHorizontal />),
     }] : schemaDriven ? (
       // 驱动自述的每一节各做一个导航项：qBittorrent 上百个偏好键分十节，
@@ -1438,7 +1439,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
                     saveServers(s)
                   }}
                 />
-                <span className="text-caption1 text-gray-400 min-w-0 truncate">{t('session.multiServer.diskTotalUnit')}</span>
+                <span className="text-caption1 text-subtle min-w-0 truncate">{t('session.multiServer.diskTotalUnit')}</span>
               </div>
             )}
           </div>
@@ -1564,7 +1565,8 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
                     targetTabRefs.current[next]?.focus()
                   }}
                   className={cn(
-                    'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-footnote transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                    'inline-flex h-8 shrink-0 items-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                    isMobile ? 'gap-1 px-2 text-caption1' : 'gap-1.5 px-2.5 text-footnote',
                     x.key === target.key
                       ? 'border-primary/45 bg-primary/14 text-primary font-medium'
                       : 'border-gray-200/80 bg-white/30 text-gray-600 hover:border-gray-300 dark:border-gray-700 dark:bg-white/5 dark:text-gray-300',
@@ -1580,7 +1582,10 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
               title={t('session.multiServer.addServer')}
               aria-label={t('session.multiServer.addServer')}
               onClick={addServerFromTabs}
-              className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-gray-300/80 bg-white/40 px-2.5 text-footnote text-gray-600 transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring dark:border-gray-600/70 dark:bg-white/5 dark:text-gray-300"
+              className={cn(
+                'inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-gray-300/80 bg-white/40 text-gray-600 transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring dark:border-gray-600/70 dark:bg-white/5 dark:text-gray-300',
+                isMobile ? 'px-2 text-caption1' : 'px-2.5 text-footnote',
+              )}
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{t('session.multiServer.addServer')}</span>
@@ -1598,7 +1603,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
     <>
       <SheetHeader className="shrink-0 space-y-0.5 px-4 pt-1 pb-2 pr-12 text-left">
         <SheetTitle>{t('session.title')}</SheetTitle>
-        <p className="text-footnote text-gray-500 dark:text-gray-400">{t('session.settingsIndexTitle')}</p>
+        <p className="text-footnote text-gray-500 dark:text-subtle">{t('session.settingsIndexTitle')}</p>
       </SheetHeader>
       {serverBar}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3" id="settings-index">
@@ -1612,7 +1617,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
             >
               <span className="shrink-0 text-primary/80 [&>svg]:h-5 [&>svg]:w-5">{p.icon}</span>
               <span className="min-w-0 flex-1 truncate font-medium">{p.label}</span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-subtle" />
             </button>
           ))}
         </div>
@@ -1664,7 +1669,7 @@ export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open:
         </Sheet>
       ) : (
         <Dialog open={open} onOpenChange={(o) => { if (!o) closeSettings() }}>
-          <DialogContent className="h-[78dvh] w-[min(94vw,960px)] max-w-none flex flex-col p-0 gap-0">
+          <DialogContent className="h-[min(76dvh,660px)] w-[min(94vw,960px)] max-w-none flex flex-col p-0 gap-0">
             <DialogHeader className="px-4 pt-4 pb-2 border-b border-gray-200/40 dark:border-gray-700/30">
               <DialogTitle className="pr-10">{t('session.title')}</DialogTitle>
             </DialogHeader>

@@ -107,7 +107,7 @@ export function ListControls({ compact, isMobile, allowTable = true }: { compact
               'flex items-center justify-center transition-colors',
               sortField !== 'name'
                 ? 'text-primary bg-primary/10'
-                : 'text-gray-500 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-white/10',
+                : 'text-gray-500 dark:text-subtle hover:bg-white/60 dark:hover:bg-white/10',
             )}
             title={sortHint}
             aria-label={sortHint}
@@ -147,7 +147,7 @@ export function ListControls({ compact, isMobile, allowTable = true }: { compact
           className={cn(
             iconBtn,
             focusRing,
-            'flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/60 dark:hover:bg-white/10 transition-colors',
+            'flex items-center justify-center text-gray-500 dark:text-subtle hover:text-primary hover:bg-white/60 dark:hover:bg-white/10 transition-colors',
           )}
           title={viewMode === 'grid' ? t('dashboard.viewTable') : t('dashboard.viewGrid')}
           aria-label={viewMode === 'grid' ? t('dashboard.viewTable') : t('dashboard.viewGrid')}
@@ -163,7 +163,7 @@ export function ListControls({ compact, isMobile, allowTable = true }: { compact
         className={cn(
           iconBtn,
           focusRing,
-          'flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/60 dark:hover:bg-white/10 transition-colors',
+          'flex items-center justify-center text-gray-500 dark:text-subtle hover:text-primary hover:bg-white/60 dark:hover:bg-white/10 transition-colors',
         )}
         title={t('common.refresh')}
         aria-label={t('common.refresh')}
@@ -216,7 +216,7 @@ export function ListHeader({ count, isMobile }: { count: number; isMobile?: bool
             {/* 文字基线对齐由内层负责：按钮自身 44pt 高，直接 baseline 会把文字锚到顶部而偏上 */}
             <span className="flex items-baseline gap-1.5 min-w-0">
               <span className="text-title1 font-semibold text-gray-800 dark:text-gray-100 whitespace-nowrap shrink-0">{t(titleKey)}</span>
-              <span className="text-footnote text-gray-400 tm-mono truncate min-w-0">{`(${count})`}</span>
+              <span className="text-footnote text-subtle tm-mono truncate min-w-0">{`(${count})`}</span>
             </span>
           </button>
         </PopoverTrigger>
@@ -244,7 +244,7 @@ export function ListHeader({ count, isMobile }: { count: number; isMobile?: bool
                         ? 'text-primary'
                         : item.key === 'error' && groupCount > 0
                           ? 'text-red-500'
-                          : 'text-gray-500 dark:text-gray-400',
+                          : 'text-gray-500 dark:text-subtle',
                     )}
                   />
                   <span className="flex-1 text-left truncate">{t(item.label)}</span>
@@ -253,7 +253,7 @@ export function ListHeader({ count, isMobile }: { count: number; isMobile?: bool
                       'min-w-5 min-h-5 h-auto py-0.5 px-1.5 rounded-full text-caption2 leading-none tm-mono flex items-center justify-center',
                       isActive
                         ? 'bg-primary/15 text-primary'
-                        : 'bg-white/70 dark:bg-white/10 text-gray-500 dark:text-gray-400',
+                        : 'bg-white/70 dark:bg-white/10 text-gray-500 dark:text-subtle',
                       item.key === 'error' && groupCount > 0 && !isActive && 'bg-red-500 text-white',
                     )}
                   >

@@ -23,7 +23,7 @@ function levelTextClass(level: string): string {
     case 'warn':
       return 'text-amber-600 dark:text-amber-400'
     case 'debug':
-      return 'text-gray-400 dark:text-gray-500'
+      return 'text-subtle dark:text-gray-500'
     default:
       return 'text-sky-600 dark:text-sky-400'
   }
@@ -209,7 +209,7 @@ export function LogsTab() {
               )}
             >
               <span className="uppercase">{lv === 'all' ? t('notify.logs.all') : lv}</span>
-              <span className={cn('tm-num', active ? 'text-primary-foreground/80' : 'text-gray-400 dark:text-gray-500')}>
+              <span className={cn('tm-num', active ? 'text-primary-foreground/80' : 'text-subtle dark:text-gray-500')}>
                 {count}
               </span>
             </button>
@@ -231,7 +231,7 @@ export function LogsTab() {
         </Select>
 
         <div className="relative min-w-[160px] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
           <Input
             value={searchDraft}
             onChange={(e) => setSearchDraft(e.target.value)}
@@ -241,7 +241,7 @@ export function LogsTab() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <label className="flex cursor-pointer select-none items-center gap-1.5 text-footnote text-gray-500 dark:text-gray-400">
+          <label className="flex cursor-pointer select-none items-center gap-1.5 text-footnote text-gray-500 dark:text-subtle">
             <Switch checked={autoRefresh} onCheckedChange={setAutoRefresh} aria-label={t('notify.logs.autoRefresh')} />
             <span className="hidden sm:inline">{t('notify.logs.autoRefresh')}</span>
           </label>
@@ -269,7 +269,7 @@ export function LogsTab() {
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 w-8 px-0 text-gray-500 hover:text-red-500 dark:text-gray-400"
+            className="h-8 w-8 px-0 text-gray-500 hover:text-red-500 dark:text-subtle"
             title={t('notify.logs.clear')}
             aria-label={t('notify.logs.clear')}
             onClick={() => void handleClear()}
@@ -289,16 +289,16 @@ export function LogsTab() {
       )}
 
       {loading && items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 py-16 text-gray-400">
+        <div className="flex flex-col items-center justify-center gap-2 py-16 text-subtle">
           <Loader2 className="h-6 w-6 animate-spin" />
           <span className="text-footnote">{t('common.loading')}</span>
         </div>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-gray-400 dark:text-gray-500">
+        <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-subtle dark:text-gray-500">
           <span className="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 dark:bg-white/[0.06]">
             <ScrollText className="h-6 w-6" />
           </span>
-          <p className="text-body text-gray-500 dark:text-gray-400">{t('notify.logs.empty')}</p>
+          <p className="text-body text-gray-500 dark:text-subtle">{t('notify.logs.empty')}</p>
         </div>
       ) : (
         <>
@@ -310,13 +310,13 @@ export function LogsTab() {
                   key={`${e.time}-${idx}`}
                   className="flex flex-col gap-0.5 border-b border-gray-100 px-3 py-1.5 font-mono text-caption1 leading-relaxed last:border-b-0 hover:bg-gray-50 sm:flex-row sm:items-baseline sm:gap-2.5 dark:border-white/[0.06] dark:hover:bg-white/[0.03]"
                 >
-                  <span className="shrink-0 tm-num text-gray-400 dark:text-gray-500">
+                  <span className="shrink-0 tm-num text-subtle dark:text-gray-500">
                     {dayjs(e.time).format('MM-DD HH:mm:ss.SSS')}
                   </span>
                   <span className={cn('w-[42px] shrink-0 font-semibold uppercase', levelTextClass(e.level))}>
                     {e.level}
                   </span>
-                  <span className="shrink-0 rounded bg-gray-100 px-1 text-caption2 text-gray-500 dark:bg-white/[0.08] dark:text-gray-400">
+                  <span className="shrink-0 rounded bg-gray-100 px-1 text-caption2 text-gray-500 dark:bg-white/[0.08] dark:text-subtle">
                     {sourceLabel(e.source)}
                   </span>
                   <div
@@ -324,14 +324,14 @@ export function LogsTab() {
                     title={`${e.message}${fields ? ` ${fields}` : ''}`}
                   >
                     {e.message}
-                    {fields && <span className="ml-1.5 text-gray-400 dark:text-gray-500">{fields}</span>}
+                    {fields && <span className="ml-1.5 text-subtle dark:text-gray-500">{fields}</span>}
                   </div>
                 </div>
               )
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-caption1 text-gray-400 dark:text-gray-500">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-caption1 text-subtle dark:text-gray-500">
             <span>{t('notify.logs.summary', { shown: items.length, total, capacity })}</span>
             {items.length < total && (
               <Button

@@ -96,7 +96,7 @@ export function ServerInline({ torrent }: { torrent: Torrent }) {
   return (
     <span className="flex items-center gap-1 min-w-0">
       <KindBadge kind={torrent.kind} />
-      {name && <span className="truncate text-caption1 text-gray-500 dark:text-gray-400">{name}</span>}
+      {name && <span className="truncate text-caption1 text-gray-500 dark:text-subtle">{name}</span>}
     </span>
   )
 }

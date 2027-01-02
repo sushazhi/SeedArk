@@ -82,7 +82,7 @@ export function StatsTab() {
       {/* 标签分布 */}
       <BarList title={t('dashboard.byLabel')} data={stats.byLabel} />
 
-      <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.statsNote')}</p>
+      <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.statsNote')}</p>
     </div>
   )
 }
@@ -96,7 +96,7 @@ function Panel({ children }: { children: ReactNode }) {
 function Card({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
     <div className="glass-subcard rounded-tile px-3 py-2">
-      <p className="truncate text-caption1 text-gray-500 dark:text-gray-400">{label}</p>
+      <p className="truncate text-caption1 text-gray-500 dark:text-subtle">{label}</p>
       <p className={cn('mt-0.5 truncate text-title2 font-semibold tm-num', tone)}>{value}</p>
     </div>
   )
@@ -110,7 +110,7 @@ function StatusDonut({ byStatus }: { byStatus: Record<number, number> }) {
     .sort((a, b) => b.count - a.count)
   const total = entries.reduce((sum, e) => sum + e.count, 0)
   if (total === 0) {
-    return <div className="py-8 text-center text-footnote text-gray-400">{t('common.empty')}</div>
+    return <div className="py-8 text-center text-footnote text-subtle">{t('common.empty')}</div>
   }
   const R = 40
   const CIRC = 2 * Math.PI * R
@@ -174,7 +174,7 @@ function BarList({ title, data }: { title: string; data: Record<string, { count:
     return (
       <Panel>
         <div className="mb-2 text-body font-medium">{title}</div>
-        <div className="py-6 text-center text-footnote text-gray-400">{t('common.empty')}</div>
+        <div className="py-6 text-center text-footnote text-subtle">{t('common.empty')}</div>
       </Panel>
     )
   }

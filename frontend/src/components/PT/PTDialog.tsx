@@ -113,7 +113,7 @@ function useLoader<T>(fn: () => Promise<T>, deps: unknown[]): LoadState<T> & { r
 function Loading() {
   const { t } = useTranslation()
   return (
-    <div className="flex items-center justify-center gap-2 py-10 text-footnote text-gray-500 dark:text-gray-400">
+    <div className="flex items-center justify-center gap-2 py-10 text-footnote text-gray-500 dark:text-subtle">
       <Loader2 className="h-4 w-4 animate-spin" />
       {t('pt.loading')}
     </div>
@@ -125,7 +125,7 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="flex flex-col items-center gap-3 py-10 text-center">
       <AlertTriangle className="h-6 w-6" style={{ color: 'var(--color-status-error)' }} />
-      <p className="text-footnote text-gray-500 dark:text-gray-400">{t('pt.loadFailed')}</p>
+      <p className="text-footnote text-gray-500 dark:text-subtle">{t('pt.loadFailed')}</p>
       <Button variant="outline" size="sm" onClick={onRetry} className="gap-1.5">
         <RefreshCw className="h-3.5 w-3.5" />
         {t('pt.retry')}
@@ -135,7 +135,7 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
 }
 
 function Empty({ label }: { label: string }) {
-  return <p className="py-6 text-center text-footnote text-gray-400 dark:text-gray-500">{label}</p>
+  return <p className="py-6 text-center text-footnote text-subtle dark:text-gray-500">{label}</p>
 }
 
 function Panel({ children, className }: { children: ReactNode; className?: string }) {
@@ -157,14 +157,14 @@ function SectionTitle({ icon: Icon, text }: { icon: typeof Sprout; text: string 
 function StatCard({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'warn' | 'good' }) {
   return (
     <div className="glass-subcard rounded-tile px-3 py-2">
-      <p className="truncate text-caption1 text-gray-500 dark:text-gray-400">{label}</p>
+      <p className="truncate text-caption1 text-gray-500 dark:text-subtle">{label}</p>
       <p
         className={cn('mt-0.5 truncate text-title2 font-semibold tm-num')}
         style={tone ? { color: tone === 'warn' ? 'var(--color-status-error)' : 'var(--color-status-seeding)' } : undefined}
       >
         {value}
       </p>
-      {hint && <p className="truncate text-caption2 text-gray-400 dark:text-gray-500">{hint}</p>}
+      {hint && <p className="truncate text-caption2 text-subtle dark:text-gray-500">{hint}</p>}
     </div>
   )
 }
@@ -428,7 +428,7 @@ function OverviewTab() {
       </div>
       {/* ② 采样覆盖：上传量统计了几天，就写几天（不做折算，所以这里必须说清天数） */}
       {coverage && (
-        <p className="text-caption1 text-gray-500 dark:text-gray-400">
+        <p className="text-caption1 text-gray-500 dark:text-subtle">
           {t('pt.coverage.label')}：
           {coverage.days === 0
             ? t('pt.coverage.none')
@@ -440,7 +440,7 @@ function OverviewTab() {
       )}
       {/* ② 今日增量的口径：为什么是这个数、可不可比 */}
       {o.todayNote && (
-        <p className="text-caption1 text-gray-500 dark:text-gray-400">
+        <p className="text-caption1 text-gray-500 dark:text-subtle">
           {t('pt.card.uploadedToday')}：{o.todayNote}
         </p>
       )}
@@ -470,7 +470,7 @@ function OverviewTab() {
               aria-label={t('pt.card.sites')}
             >
               <table className="w-full min-w-[26rem] border-collapse text-footnote">
-                <thead className="sticky top-0 z-10 bg-white/95 text-caption1 text-gray-500 backdrop-blur dark:bg-gray-900/95 dark:text-gray-400">
+                <thead className="sticky top-0 z-10 bg-white/95 text-caption1 text-gray-500 backdrop-blur dark:bg-gray-900/95 dark:text-subtle">
                   <tr>
                     {/* 表头必须 nowrap：首列是吃掉剩余宽度的那一列，数字列会被压到内容最小
                         宽度，表头文字（「种子数」「今日上传」）就会逐字换行 */}
@@ -510,7 +510,7 @@ function OverviewTab() {
                               用户没法判断该把预算和规则填在哪一行。 */}
                           {(s.trackers?.length ?? 0) > 0 && (
                             <span
-                              className="mt-0.5 truncate text-caption2 text-gray-400 dark:text-gray-500"
+                              className="mt-0.5 truncate text-caption2 text-subtle dark:text-gray-500"
                               title={t('pt.sites.trackersTitle', { hosts: (s.trackers ?? []).join('、') })}
                             >
                               {(s.trackers ?? []).join(' · ')}
@@ -518,7 +518,7 @@ function OverviewTab() {
                           )}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-1.5 text-right tm-num text-gray-500 dark:text-gray-400">{s.count}</td>
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right tm-num text-gray-500 dark:text-subtle">{s.count}</td>
                       {/* 今日上传增量：非 exact 时挂 ≈ 并把口径放进 title，避免把它读成精确值 */}
                       <td
                         className="whitespace-nowrap px-3 py-1.5 text-right tm-num text-green-600 dark:text-green-400"
@@ -530,13 +530,13 @@ function OverviewTab() {
                             {s.todayQuality !== 'exact' && <span className="ml-0.5 text-caption2">≈</span>}
                           </>
                         ) : (
-                          <span className="text-gray-400 dark:text-gray-500">—</span>
+                          <span className="text-subtle dark:text-gray-500">—</span>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-1.5 text-right tm-num">
                         {formatBytes(s.size)}
                         {s.budgetBytes > 0 && (
-                          <span className="ml-1 text-caption2 text-gray-400">/ {formatBytes(s.budgetBytes)}</span>
+                          <span className="ml-1 text-caption2 text-subtle">/ {formatBytes(s.budgetBytes)}</span>
                         )}
                       </td>
                       {/* v3.1 时魔列：与概览时魔卡片同一个实现（bonusForSite），两处数字不同就是 bug。
@@ -546,20 +546,20 @@ function OverviewTab() {
                         {s.bonusSet ? (
                           <span title={bonusCellTitle(s, t)}>
                             {s.bonusEngine === 'measured' && (
-                              <span className="mr-0.5 text-caption2 text-gray-400">{t('pt.sites.bonusMeasuredTag')}</span>
+                              <span className="mr-0.5 text-caption2 text-subtle">{t('pt.sites.bonusMeasuredTag')}</span>
                             )}
                             {s.bonusPerHour ? (
                               <>
                                 {bonusNum(s.bonusPerHour)}
-                                <span className="ml-0.5 text-caption2 text-gray-400">/h</span>
+                                <span className="ml-0.5 text-caption2 text-subtle">/h</span>
                               </>
                             ) : (
-                              <span className="text-gray-400 dark:text-gray-500">0/h</span>
+                              <span className="text-subtle dark:text-gray-500">0/h</span>
                             )}
                           </span>
                         ) : (
                           <span
-                            className="text-gray-400 dark:text-gray-500"
+                            className="text-subtle dark:text-gray-500"
                             title={s.bonusPendingReason ? bonusPendingText(s, t) : undefined}
                           >
                             —
@@ -581,7 +581,7 @@ function OverviewTab() {
             // 与上面「站点分布」同理：表格自己横向滚动，不把宽度推给 grid
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-footnote">
-                <thead className="text-caption1 text-gray-500 dark:text-gray-400">
+                <thead className="text-caption1 text-gray-500 dark:text-subtle">
                   <tr>
                     <th className="whitespace-nowrap py-1 pr-2 text-left font-medium">{t('pt.upcoming.colDate')}</th>
                     <th className="whitespace-nowrap py-1 px-2 text-right font-medium">{t('pt.upcoming.colCount')}</th>
@@ -592,7 +592,7 @@ function OverviewTab() {
                   {upcoming.map((d) => (
                     <tr key={d.date} className="border-t border-gray-200/60 dark:border-white/10">
                       <td className="py-1.5 pr-2 tm-num">{d.date}</td>
-                      <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num text-gray-500 dark:text-gray-400">{d.count}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num text-gray-500 dark:text-subtle">{d.count}</td>
                       <td className="whitespace-nowrap pl-2 py-1.5 text-right tm-num">{formatBytes(d.bytes)}</td>
                     </tr>
                   ))}
@@ -602,8 +602,8 @@ function OverviewTab() {
           )}
         </Panel>
       </div>
-      <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.estimateNote')}</p>
-      <p className="text-caption1 text-gray-400 dark:text-gray-500">
+      <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.estimateNote')}</p>
+      <p className="text-caption1 text-subtle dark:text-gray-500">
         {t('pt.generatedAt', { time: formatDate(o.generatedAt) })}
       </p>
     </div>
@@ -648,7 +648,7 @@ function CalendarTab() {
         <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => shift(1)} aria-label={t('pt.calendar.next')}>
           <ChevronRight className="h-4 w-4" />
         </Button>
-        <div className="ml-auto flex flex-wrap gap-2 text-caption1 text-gray-500 dark:text-gray-400">
+        <div className="ml-auto flex flex-wrap gap-2 text-caption1 text-gray-500 dark:text-subtle">
           <span>{t('pt.calendar.today')} {formatBytes(data?.summary.todayBytes ?? 0)}</span>
           <span>{t('pt.calendar.week')} {formatBytes(data?.summary.weekBytes ?? 0)}</span>
           <span>{t('pt.calendar.month')} {formatBytes(data?.summary.monthBytes ?? 0)}</span>
@@ -669,7 +669,7 @@ function CalendarTab() {
         <LoadError onRetry={reload} />
       ) : (
         <>
-          <div className="grid grid-cols-7 gap-1 text-center text-caption1 text-gray-500 dark:text-gray-400">
+          <div className="grid grid-cols-7 gap-1 text-center text-caption1 text-gray-500 dark:text-subtle">
             {weekLabels.map((w) => (
               <div key={w} className="py-1">
                 {w}
@@ -699,11 +699,11 @@ function CalendarTab() {
                     isToday && !active && 'border-primary/40',
                   )}
                 >
-                  <span className="text-caption1 tm-num text-gray-500 dark:text-gray-400">{day}</span>
+                  <span className="text-caption1 tm-num text-gray-500 dark:text-subtle">{day}</span>
                   {entry && (
                     <>
                       <span className="text-caption1 font-semibold tm-num">{formatBytes(entry.bytes)}</span>
-                      <span className="flex items-center gap-1 text-caption2 text-gray-500 dark:text-gray-400">
+                      <span className="flex items-center gap-1 text-caption2 text-gray-500 dark:text-subtle">
                         {entry.count}
                         {entry.ready && (
                           <span className="rounded-full px-1" style={{ background: 'color-mix(in srgb, var(--color-status-seeding) 18%, transparent)', color: 'var(--color-status-seeding)' }}>
@@ -726,7 +726,7 @@ function CalendarTab() {
             })}
           </div>
           {data.unknown.count > 0 && (
-            <p className="text-caption1 text-gray-500 dark:text-gray-400">
+            <p className="text-caption1 text-gray-500 dark:text-subtle">
               {t('pt.calendar.unknown', { count: data.unknown.count, size: formatBytes(data.unknown.bytes) })}
             </p>
           )}
@@ -735,7 +735,7 @@ function CalendarTab() {
               <SectionTitle icon={CalendarDays} text={`${byDay.get(selected)!.date} · ${t('pt.calendar.dayList')}`} />
               {byDay.get(selected)!.torrents.length === 0 && (
                 // 契约到期日可以与「可释放」不同天，因此存在只有契约到期的日子
-                <p className="mb-1.5 text-caption1 text-gray-500 dark:text-gray-400">
+                <p className="mb-1.5 text-caption1 text-gray-500 dark:text-subtle">
                   {t('pt.calendar.dayContractOnly', { count: byDay.get(selected)!.contractDue })}
                 </p>
               )}
@@ -749,9 +749,9 @@ function CalendarTab() {
                     <span className="min-w-0 flex-1 truncate" title={tor.name}>
                       {tor.name}
                     </span>
-                    <span className="hidden shrink-0 text-gray-500 dark:text-gray-400 sm:inline">{tor.site || t('pt.unknownSite')}</span>
+                    <span className="hidden shrink-0 text-gray-500 dark:text-subtle sm:inline">{tor.site || t('pt.unknownSite')}</span>
                     <span className="w-20 shrink-0 text-right tm-num">{formatBytes(tor.size)}</span>
-                    <span className="hidden w-24 shrink-0 text-right text-caption1 text-gray-500 dark:text-gray-400 sm:inline">
+                    <span className="hidden w-24 shrink-0 text-right text-caption1 text-gray-500 dark:text-subtle sm:inline">
                       {t(`pt.reason.${tor.reason}`)}
                     </span>
                   </div>
@@ -833,12 +833,12 @@ function ContractDialog({
         </DialogHeader>
         <div className="space-y-3">
           <div className="rounded-lg bg-gray-100/70 px-3 py-2 text-footnote dark:bg-white/5">
-            <div className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.contract.name')}</div>
+            <div className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.contract.name')}</div>
             <div className="truncate" title={row?.name}>
               {row?.name}
             </div>
             {row?.hasContract && (
-              <div className={cn('mt-1 text-caption1', row.contractBreach ? 'text-amber-600 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400')}>
+              <div className={cn('mt-1 text-caption1', row.contractBreach ? 'text-amber-600 dark:text-amber-300' : 'text-gray-500 dark:text-subtle')}>
                 {row.contractBreach
                   ? t('pt.contract.breach', { days: Math.abs(row.contractDaysLeft) })
                   : t('pt.contract.remaining', { days: row.contractDaysLeft })}
@@ -853,7 +853,7 @@ function ContractDialog({
             <label className="text-footnote text-gray-600 dark:text-gray-300">{t('pt.contract.note')}</label>
             <Input value={note} onChange={(e) => setNote(e.target.value)} className="h-8 text-footnote" />
           </div>
-          <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.contract.intro')}</p>
+          <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.contract.intro')}</p>
           <div className="flex items-center justify-end gap-2">
             {row?.hasContract && (
               <Button variant="ghost" size="sm" disabled={busy} onClick={clear}>
@@ -951,7 +951,7 @@ function LedgerTab() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[12rem] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('pt.ledger.search')} className="h-8 pl-8 text-footnote" />
         </div>
         <select
@@ -966,7 +966,7 @@ function LedgerTab() {
             </option>
           ))}
         </select>
-        <span className="text-caption1 text-gray-500 dark:text-gray-400">
+        <span className="text-caption1 text-gray-500 dark:text-subtle">
           {/* 上传量只统计实测天数，标题里的天数随采样走，不能写死 30 */}
           {ledger.totals.windowDays > 0
             ? t('pt.ledger.summary', {
@@ -1003,7 +1003,7 @@ function LedgerTab() {
         >
           <table className="w-full min-w-[1040px] border-collapse text-footnote">
             {/* 表头要盖住从底下滚过去的行，所以背景接近不透明；backdrop-blur 让它在玻璃面板上不显突兀 */}
-            <thead className="sticky top-0 z-10 bg-white/95 text-caption1 text-gray-500 backdrop-blur dark:bg-gray-900/95 dark:text-gray-400">
+            <thead className="sticky top-0 z-10 bg-white/95 text-caption1 text-gray-500 backdrop-blur dark:bg-gray-900/95 dark:text-subtle">
               <tr>
                 {header('name', t('pt.ledger.name'), 'min-w-[16rem]')}
                 <th className="px-2 py-1.5 text-left font-medium">{t('pt.ledger.site')}</th>
@@ -1037,7 +1037,7 @@ function LedgerTab() {
                   <td className="max-w-[22rem] truncate px-2 py-1.5" title={r.name}>
                     {r.name}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-gray-500 dark:text-gray-400">{r.site || t('pt.unknownSite')}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-gray-500 dark:text-subtle">{r.site || t('pt.unknownSite')}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{formatBytes(r.size)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{r.seedDays.toFixed(1)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{formatRatio(r.ratio)}</td>
@@ -1053,7 +1053,7 @@ function LedgerTab() {
                           : undefined
                     }
                   >
-                    {r.windowDays > 0 ? formatBytes(r.uploaded30d) : <span className="text-gray-400 dark:text-gray-500">—</span>}
+                    {r.windowDays > 0 ? formatBytes(r.uploaded30d) : <span className="text-subtle dark:text-gray-500">—</span>}
                   </td>
                   {/* 今日增量：非 exact 时挂 ≈ 并给出原因 */}
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num" title={t(`pt.today.${r.todayQuality}`)}>
@@ -1063,7 +1063,7 @@ function LedgerTab() {
                         {r.todayQuality !== 'exact' && <span className="ml-0.5 text-caption2">≈</span>}
                       </span>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">—</span>
+                      <span className="text-subtle dark:text-gray-500">—</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num">{r.efficiency.toFixed(1)}</td>
@@ -1072,7 +1072,7 @@ function LedgerTab() {
                     {r.seeders > 0 ? (
                       <span className="inline-flex items-center gap-1">
                         <span>{r.seeders}</span>
-                        <span className="text-gray-400 dark:text-gray-500">/ {r.leechers}</span>
+                        <span className="text-subtle dark:text-gray-500">/ {r.leechers}</span>
                         <span
                           className="rounded px-1 text-caption2"
                           style={{ color: SWARM_VAR[r.swarm], background: `${SWARM_VAR[r.swarm]}1a` }}
@@ -1081,7 +1081,7 @@ function LedgerTab() {
                         </span>
                       </span>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">{t('pt.swarmTag.unknown')}</span>
+                      <span className="text-subtle dark:text-gray-500">{t('pt.swarmTag.unknown')}</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right tm-num" title={t('pt.ledger.scarcityHint')}>
@@ -1098,15 +1098,15 @@ function LedgerTab() {
                         </span>
                       </span>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">—</span>
+                      <span className="text-subtle dark:text-gray-500">—</span>
                     )}
                   </td>
                   <td
                     className="whitespace-nowrap px-2 py-1.5 text-right tm-num"
                     title={r.ageSource === 'created' ? t('pt.ledger.ageCreated') : t('pt.ledger.ageClient')}
                   >
-                    {r.ageDays > 0 ? Math.round(r.ageDays) : <span className="text-gray-400 dark:text-gray-500">—</span>}
-                    {r.ageSource === 'client' && <span className="ml-0.5 text-caption2 text-gray-400">*</span>}
+                    {r.ageDays > 0 ? Math.round(r.ageDays) : <span className="text-subtle dark:text-gray-500">—</span>}
+                    {r.ageSource === 'client' && <span className="ml-0.5 text-caption2 text-subtle">*</span>}
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5">
                     <div className="flex items-center gap-1.5">
@@ -1128,13 +1128,13 @@ function LedgerTab() {
                         {r.safeToRelease ? (
                           <span className="ml-1 text-caption2" style={{ color: 'var(--color-status-seeding)' }}>✓</span>
                         ) : (
-                          <span className="ml-1 text-caption2 text-gray-400" title={r.releaseNote}>
+                          <span className="ml-1 text-caption2 text-subtle" title={r.releaseNote}>
                             {t('pt.ledger.releaseUnsafe')}
                           </span>
                         )}
                       </span>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">{t('pt.reason.unknown')}</span>
+                      <span className="text-subtle dark:text-gray-500">{t('pt.reason.unknown')}</span>
                     )}
                   </td>
                   {/* ② 连续无上传天数；0 表示还没有足够的采样数据，不判断 */}
@@ -1142,7 +1142,7 @@ function LedgerTab() {
                     {r.idleDays > 0 ? (
                       <span className={cn(r.idleDays >= 7 && 'text-amber-600 dark:text-amber-300')}>{r.idleDays}</span>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">—</span>
+                      <span className="text-subtle dark:text-gray-500">—</span>
                     )}
                   </td>
                   {/* ③ 站点已删种 */}
@@ -1156,7 +1156,7 @@ function LedgerTab() {
                         {t('pt.ledger.invalid')}
                       </span>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">—</span>
+                      <span className="text-subtle dark:text-gray-500">—</span>
                     )}
                   </td>
                   {/* ① 保种契约：点击设置/修改 */}
@@ -1173,7 +1173,7 @@ function LedgerTab() {
                             : t('pt.contract.remaining', { days: r.contractDaysLeft })}
                         </span>
                       ) : (
-                        <span className="text-gray-400 dark:text-gray-500">{t('pt.contract.set')}</span>
+                        <span className="text-subtle dark:text-gray-500">{t('pt.contract.set')}</span>
                       )}
                     </button>
                   </td>
@@ -1183,7 +1183,7 @@ function LedgerTab() {
           </table>
         </div>
       )}
-      <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.estimateNote')}</p>
+      <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.estimateNote')}</p>
       <ContractDialog row={contractRow} onClose={() => setContractRow(null)} onSaved={reload} />
     </div>
   )
@@ -1268,17 +1268,17 @@ function VaultTab() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[12rem] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('pt.vault.search')} className="h-8 pl-8 text-footnote" />
         </div>
-        <span className="text-caption1 text-gray-500 dark:text-gray-400">
+        <span className="text-caption1 text-gray-500 dark:text-subtle">
           {t('pt.vault.summary', { total: data.total, size: formatBytes(data.bytes) })}
         </span>
         <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={reload} aria-label={t('pt.refresh')}>
           <RefreshCw className="h-3.5 w-3.5" />
         </Button>
       </div>
-      <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.vault.intro')}</p>
+      <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.vault.intro')}</p>
 
       {entries.length === 0 ? (
         <Empty label={t('pt.vault.empty')} />
@@ -1291,7 +1291,7 @@ function VaultTab() {
                   <span className="block truncate text-footnote font-medium" title={e.name}>
                     {e.name || e.hash}
                   </span>
-                  <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption1 text-gray-500 dark:text-gray-400">
+                  <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption1 text-gray-500 dark:text-subtle">
                     <span>{e.site || t('pt.unknownSite')}</span>
                     <span>{formatBytes(e.size)}</span>
                     <span>{t('pt.vault.deletedAt', { time: formatDate(e.deletedAt, 'YYYY-MM-DD HH:mm') })}</span>
@@ -1336,7 +1336,7 @@ function VaultTab() {
               {e.labels.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {e.labels.map((l) => (
-                    <span key={l} className="rounded-full bg-gray-500/10 px-1.5 py-0.5 text-caption2 text-gray-500 dark:text-gray-400">
+                    <span key={l} className="rounded-full bg-gray-500/10 px-1.5 py-0.5 text-caption2 text-gray-500 dark:text-subtle">
                       {l}
                     </span>
                   ))}
@@ -1345,9 +1345,9 @@ function VaultTab() {
               {expanded === e.id && (
                 <div className="mt-2 border-t border-gray-200/60 pt-2 dark:border-white/10">
                   {!detail ? (
-                    <p className="py-2 text-center text-caption1 text-gray-400">{t('pt.loading')}</p>
+                    <p className="py-2 text-center text-caption1 text-subtle">{t('pt.loading')}</p>
                   ) : detail.files.length === 0 ? (
-                    <p className="py-2 text-caption1 text-gray-400">{t('pt.vault.noFiles')}</p>
+                    <p className="py-2 text-caption1 text-subtle">{t('pt.vault.noFiles')}</p>
                   ) : (
                     <div className="max-h-48 space-y-1 overflow-y-auto">
                       {detail.files.map((f) => (
@@ -1355,12 +1355,12 @@ function VaultTab() {
                           <span className="min-w-0 flex-1 truncate" title={f.name}>
                             {f.name}
                           </span>
-                          <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400">{formatBytes(f.size)}</span>
+                          <span className="shrink-0 tm-num text-gray-500 dark:text-subtle">{formatBytes(f.size)}</span>
                         </div>
                       ))}
                     </div>
                   )}
-                  <p className="mt-1 text-caption2 text-gray-400 dark:text-gray-500">
+                  <p className="mt-1 text-caption2 text-subtle dark:text-gray-500">
                     {e.savePath ? t('pt.vault.savePath', { path: e.savePath }) : ''}
                   </p>
                 </div>
@@ -1369,7 +1369,7 @@ function VaultTab() {
           ))}
         </div>
       )}
-      <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.vault.disclaimer')}</p>
+      <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.vault.disclaimer')}</p>
     </div>
   )
 }
@@ -1387,14 +1387,14 @@ function MatrixTab() {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-3">
-        <span className="text-footnote text-gray-500 dark:text-gray-400">
+        <span className="text-footnote text-gray-500 dark:text-subtle">
           {t('pt.matrix.summary', { groups: data.summary.groups, shared: data.summary.sharedGroups })}
         </span>
         <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={reload} aria-label={t('pt.refresh')}>
           <RefreshCw className="h-3.5 w-3.5" />
         </Button>
       </div>
-      <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.matrix.intro')}</p>
+      <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.matrix.intro')}</p>
       {data.groups.length === 0 ? (
         <Empty label={t('pt.matrix.empty')} />
       ) : (
@@ -1423,8 +1423,8 @@ function MatrixTab() {
                     {t('pt.matrix.reclaimable', { size: formatBytes(g.reclaimableBytes) })}
                   </span>
                 )}
-                <span className="shrink-0 text-caption1 text-gray-500 dark:text-gray-400">{t('pt.matrix.sites', { count: g.sites.length })}</span>
-                <span className="shrink-0 text-caption1 text-gray-500 dark:text-gray-400">
+                <span className="shrink-0 text-caption1 text-gray-500 dark:text-subtle">{t('pt.matrix.sites', { count: g.sites.length })}</span>
+                <span className="shrink-0 text-caption1 text-gray-500 dark:text-subtle">
                   {t('pt.matrix.copies', { count: g.copies.length })}
                 </span>
                 <span className="shrink-0 text-caption1 tm-num">{formatBytes(g.totalBytes)}</span>
@@ -1432,19 +1432,19 @@ function MatrixTab() {
               {openKey === g.key && (
                 <div className="mt-2 space-y-1.5 border-t border-gray-200/60 pt-2 dark:border-white/10">
                   {g.sites.length > 0 && (
-                    <div className="text-caption1 text-gray-500 dark:text-gray-400">
+                    <div className="text-caption1 text-gray-500 dark:text-subtle">
                       {t('pt.matrix.riskTitle')}：{g.sites.join(' · ')}
                     </div>
                   )}
                   {g.copies.map((c) => (
                     <div key={`${c.id}-${c.serverName}-${c.kind}`} className="flex flex-wrap items-center gap-2 text-caption1">
-                      <span className="hidden shrink-0 text-gray-500 dark:text-gray-400 sm:inline">
+                      <span className="hidden shrink-0 text-gray-500 dark:text-subtle sm:inline">
                         {c.serverName || c.kind || '-'}
                       </span>
                       <span className="min-w-0 flex-1 truncate">{c.site || t('pt.unknownSite')}</span>
                       <StatusChip status={c.status} />
                       <span className="shrink-0 tm-num">{formatBytes(c.size)}</span>
-                      <span className="shrink-0 tm-num text-gray-500 dark:text-gray-400">↑{formatBytes(c.uploaded)}</span>
+                      <span className="shrink-0 tm-num text-gray-500 dark:text-subtle">↑{formatBytes(c.uploaded)}</span>
                     </div>
                   ))}
                 </div>
@@ -1453,7 +1453,7 @@ function MatrixTab() {
           ))}
         </div>
       )}
-      <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.matrix.disclaimer')}</p>
+      <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.matrix.disclaimer')}</p>
     </div>
   )
 }
@@ -1553,7 +1553,7 @@ function SitesTab() {
   // 都是「空 = 没配 / 0 = 不设」的语义，用同一个输入框渲染，免得两处对不上。
   const draftNum = (key: keyof PTSiteProfile, label: string, hint?: string) => (
     <label className="block space-y-1">
-      <span className="text-caption1 text-gray-500 dark:text-gray-400">{label}</span>
+      <span className="text-caption1 text-gray-500 dark:text-subtle">{label}</span>
       <Input
         type="number"
         min={0}
@@ -1562,7 +1562,7 @@ function SitesTab() {
         onChange={(e) => setDraft((d) => ({ ...d, [key]: Number(e.target.value) || 0 }))}
         className="h-8 text-footnote"
       />
-      {hint && <span className="block text-caption2 text-gray-400 dark:text-gray-500">{hint}</span>}
+      {hint && <span className="block text-caption2 text-subtle dark:text-gray-500">{hint}</span>}
     </label>
   )
 
@@ -1590,24 +1590,24 @@ function SitesTab() {
 
   return (
     <div className="space-y-3">
-      <p className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.sites.intro')}</p>
+      <p className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.sites.intro')}</p>
 
       <Panel>
         <SectionTitle icon={ShieldAlert} text={draft.id ? t('pt.sites.editTitle') : t('pt.sites.addTitle')} />
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           <label className="block space-y-1">
-            <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.sites.name')}</span>
+            <span className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.sites.name')}</span>
             <Input value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} placeholder={t('pt.sites.namePh')} className="h-8 text-footnote" />
           </label>
           <label className="block space-y-1">
-            <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.sites.match')}</span>
+            <span className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.sites.match')}</span>
             <Input value={draft.match} onChange={(e) => setDraft((d) => ({ ...d, match: e.target.value }))} placeholder={t('pt.sites.matchPh')} className="h-8 text-footnote" />
           </label>
           {/* 对照表：一个站的 announce 域常常不止一个（主域 / 备用域 / 各地区子域），
               match 只能表达一个模糊串，这里给的是一份明确清单。按后缀比较，
               `m-team.cc` 认 `tracker.m-team.cc`，不认 `m-teambition.com`。 */}
           <label className="block space-y-1 sm:col-span-2 lg:col-span-1">
-            <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.sites.trackers')}</span>
+            <span className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.sites.trackers')}</span>
             <Input
               value={(draft.trackers ?? []).join(', ')}
               onChange={(e) =>
@@ -1622,7 +1622,7 @@ function SitesTab() {
               placeholder={t('pt.sites.trackersPh')}
               className="h-8 font-mono text-footnote"
             />
-            <span className="block text-caption2 text-gray-400 dark:text-gray-500">{t('pt.sites.trackersHint')}</span>
+            <span className="block text-caption2 text-subtle dark:text-gray-500">{t('pt.sites.trackersHint')}</span>
           </label>
           {num('minSeedDays', t('pt.sites.minSeedDays'))}
           {num('minRatio', t('pt.sites.minRatio'))}
@@ -1636,10 +1636,10 @@ function SitesTab() {
         </div>
         <div className="mt-3 border-t border-gray-200/60 pt-2 dark:border-white/10">
           <SectionTitle icon={Sparkles} text={t('pt.site.bonusParams')} />
-          <p className="mb-2 text-caption2 text-gray-500 dark:text-gray-400">{t('pt.site.bonusEngineIntro')}</p>
+          <p className="mb-2 text-caption2 text-gray-500 dark:text-subtle">{t('pt.site.bonusEngineIntro')}</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <label className="block space-y-1">
-              <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.site.bonusEngine')}</span>
+              <span className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.site.bonusEngine')}</span>
               <Select
                 value={draft.bonusEngine ?? 'nexusphp'}
                 onValueChange={(v) => setDraft((d) => ({ ...d, bonusEngine: v as PTSiteProfile['bonusEngine'] }))}
@@ -1658,7 +1658,7 @@ function SitesTab() {
             </label>
             {(draft.bonusEngine ?? 'nexusphp') === 'manual' && (
               <label className="block space-y-1">
-                <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.site.bonusManual')}</span>
+                <span className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.site.bonusManual')}</span>
                 <Input
                   type="number"
                   min={0}
@@ -1667,7 +1667,7 @@ function SitesTab() {
                   onChange={(e) => setDraft((d) => ({ ...d, bonusManualPerHour: Number(e.target.value) || 0 }))}
                   className="h-8 text-footnote"
                 />
-                <span className="block text-caption2 text-gray-400 dark:text-gray-500">{t('pt.site.bonusManualHint')}</span>
+                <span className="block text-caption2 text-subtle dark:text-gray-500">{t('pt.site.bonusManualHint')}</span>
               </label>
             )}
             {(draft.bonusEngine ?? 'nexusphp') === 'nexusphp' && (
@@ -1675,7 +1675,7 @@ function SitesTab() {
                 {/* 曲线形态：常数不同是换参数，曲线不同是换函数。Springsunday 把 atan 换成了
                     log，改 B0/L 永远凑不出页面上的 B 值——所以这一项必须能单独选。 */}
                 <label className="block space-y-1">
-                  <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.site.bonusCurve')}</span>
+                  <span className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.site.bonusCurve')}</span>
                   <Select
                     value={draft.bonusCurve ?? 'atan'}
                     onValueChange={(v) => setDraft((d) => ({ ...d, bonusCurve: v as PTSiteProfile['bonusCurve'] }))}
@@ -1691,12 +1691,12 @@ function SitesTab() {
                       ))}
                     </SelectContent>
                   </Select>
-                  <span className="block text-caption2 text-gray-400 dark:text-gray-500">{t('pt.site.bonusCurveHint')}</span>
+                  <span className="block text-caption2 text-subtle dark:text-gray-500">{t('pt.site.bonusCurveHint')}</span>
                 </label>
                 {/* A 值形态：曲线管 A 怎么变成 B，这一项管 A 怎么由体积/周龄/做种人数算出来。
                     Springsunday 两层都换过——只选曲线时页面上的 (A = xx.x) 永远对不上。 */}
                 <label className="block space-y-1">
-                  <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.site.bonusAModel')}</span>
+                  <span className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.site.bonusAModel')}</span>
                   <Select
                     value={aModel}
                     onValueChange={(v) => setDraft((d) => ({ ...d, bonusAModel: v as PTSiteProfile['bonusAModel'] }))}
@@ -1712,7 +1712,7 @@ function SitesTab() {
                       ))}
                     </SelectContent>
                   </Select>
-                  <span className="block text-caption2 text-gray-400 dark:text-gray-500">{t('pt.site.bonusAModelHint')}</span>
+                  <span className="block text-caption2 text-subtle dark:text-gray-500">{t('pt.site.bonusAModelHint')}</span>
                 </label>
                 {/* 六个常数逐个给「站点页上长什么样」：页面上它们是裸字母（T0/N0/B0/L），
                     L 还常常连值都没渲染出来——只写参数名的输入框等于让用户去猜。
@@ -1736,14 +1736,14 @@ function SitesTab() {
                 {/* 数量项口径：站点若只数官种、或限体积（Springsunday 的「不小于 3GB 的官种」），
                     不录这两项就会把「每种加成」算高——实测那站 24 颗做种里只有 22 颗被计入 */}
                 <label className="block space-y-1">
-                  <span className="text-caption1 text-gray-500 dark:text-gray-400">{t('pt.site.bonusOfficial')}</span>
+                  <span className="text-caption1 text-gray-500 dark:text-subtle">{t('pt.site.bonusOfficial')}</span>
                   <Input
                     value={draft.bonusOfficialPattern ?? ''}
                     onChange={(e) => setDraft((d) => ({ ...d, bonusOfficialPattern: e.target.value }))}
                     placeholder={t('pt.site.bonusOfficialPh')}
                     className="h-8 font-mono text-footnote"
                   />
-                  <span className="block text-caption2 text-gray-400 dark:text-gray-500">{t('pt.site.bonusOfficialHint')}</span>
+                  <span className="block text-caption2 text-subtle dark:text-gray-500">{t('pt.site.bonusOfficialHint')}</span>
                 </label>
                 {num('bonusOfficialMinGb', t('pt.site.bonusOfficialMin'), t('pt.site.bonusOfficialMinHint'))}
                 {num('bonusExtraPct', t('pt.site.bonusExtraPct'), t('pt.site.bonusExtraPctHint'))}
@@ -1758,7 +1758,7 @@ function SitesTab() {
               用户照抄页面必然一路错；这里给一份能照读的写法与「差了查哪里」。 */}
           {(draft.bonusEngine ?? 'nexusphp') === 'nexusphp' && (
             <div className="mt-2 rounded-md bg-gray-500/5 px-2 py-1.5">
-              <p className="text-caption2 text-gray-400 dark:text-gray-500">{t('pt.site.bonusFormulaCaption')}</p>
+              <p className="text-caption2 text-subtle dark:text-gray-500">{t('pt.site.bonusFormulaCaption')}</p>
               <pre className="mt-1 whitespace-pre-wrap font-mono text-caption2 leading-relaxed text-gray-600 dark:text-gray-300">
                 {curve === 'log'
                   ? aModel === 'log'
@@ -1768,12 +1768,12 @@ function SitesTab() {
                     ? t('pt.site.bonusFormulaLogA')
                     : t('pt.site.bonusFormula')}
               </pre>
-              <p className="mt-1 text-caption2 text-gray-400 dark:text-gray-500">
+              <p className="mt-1 text-caption2 text-subtle dark:text-gray-500">
                 {curve === 'log' ? t('pt.site.bonusReconHintLog') : t('pt.site.bonusReconHint')}
               </p>
             </div>
           )}
-          <p className="mt-1 text-caption2 text-gray-500 dark:text-gray-400">{t('pt.site.bonusHint')}</p>
+          <p className="mt-1 text-caption2 text-gray-500 dark:text-subtle">{t('pt.site.bonusHint')}</p>
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button size="sm" className="gap-1.5" disabled={busy} onClick={() => void save()}>
@@ -1785,11 +1785,11 @@ function SitesTab() {
             {t('pt.sites.new')}
           </Button>
         </div>
-        <p className="mt-1 text-caption2 text-gray-500 dark:text-gray-400">{t('pt.sites.hint')}</p>
+        <p className="mt-1 text-caption2 text-gray-500 dark:text-subtle">{t('pt.sites.hint')}</p>
       </Panel>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-footnote text-gray-500 dark:text-gray-400">
+        <span className="text-footnote text-gray-500 dark:text-subtle">
           {t('pt.sites.detected', { count: data.detected.length })}
         </span>
         <Button variant="outline" size="sm" className="h-7 gap-1 px-2 text-caption1" disabled={busy || data.detected.length === 0} onClick={() => void seed()}>
@@ -1808,7 +1808,7 @@ function SitesTab() {
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-footnote">
-            <thead className="text-caption1 text-gray-500 dark:text-gray-400">
+            <thead className="text-caption1 text-gray-500 dark:text-subtle">
               <tr>
                 <th className="px-2 py-1.5 text-left font-medium">{t('pt.sites.name')}</th>
                 <th className="px-2 py-1.5 text-left font-medium">{t('pt.sites.match')}</th>
@@ -1824,12 +1824,12 @@ function SitesTab() {
               {data.profiles.map((p) => (
                 <tr key={p.id} className="border-t border-gray-200/60 dark:border-white/10">
                   <td className="px-2 py-1.5">{p.name}</td>
-                  <td className="px-2 py-1.5 text-gray-500 dark:text-gray-400">
+                  <td className="px-2 py-1.5 text-gray-500 dark:text-subtle">
                     {p.match}
                     {/* 域名清单跟在同一格：匹配串回答「像不像」，清单回答「归不归」，
                         两者放在一起才能看出这个站到底认了哪些域 */}
                     {(p.trackers?.length ?? 0) > 0 && (
-                      <span className="mt-0.5 block font-mono text-caption2 text-gray-400 dark:text-gray-500">
+                      <span className="mt-0.5 block font-mono text-caption2 text-subtle dark:text-gray-500">
                         {p.trackers!.join(' · ')}
                       </span>
                     )}
@@ -1839,10 +1839,10 @@ function SitesTab() {
                   <td className="px-2 py-1.5 text-right tm-num">{p.hrSeedHours}</td>
                   {/* 时魔口径列：一眼看出哪些站还没配（会显示「—」）、它是哪一档、以及
                       公式估算用的是哪条曲线（log 站的时魔没有上限，混在一个列表里必须能分出来） */}
-                  <td className="px-2 py-1.5 text-gray-500 dark:text-gray-400">
+                  <td className="px-2 py-1.5 text-gray-500 dark:text-subtle">
                     {t(`pt.bonusEngine.${p.bonusEngine ?? 'nexusphp'}`)}
                     {(p.bonusEngine ?? 'nexusphp') === 'nexusphp' && (
-                      <span className="ml-1 text-caption2 text-gray-400 dark:text-gray-500">
+                      <span className="ml-1 text-caption2 text-subtle dark:text-gray-500">
                         · {t(`pt.bonusCurve.${p.bonusCurve ?? 'atan'}Short`)}
                       </span>
                     )}

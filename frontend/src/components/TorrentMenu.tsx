@@ -524,7 +524,7 @@ function Segmented<T extends string | number>({ value, options, onChange }: {
             'px-2.5 py-1 text-footnote rounded transition-colors',
             value === o.value
               ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200',
+              : 'text-gray-500 dark:text-subtle hover:text-gray-700 dark:hover:text-gray-200',
           )}
         >
           {o.label}
@@ -749,13 +749,13 @@ export function EditModals({ target, onClose }: { target: EditTarget | null; onC
                 placeholder="http://tracker1/announce"
                 className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-body shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               />
-              <div className="text-footnote text-gray-400">{fetching ? t('common.loading') : t('common.eachLineTier')}</div>
+              <div className="text-footnote text-subtle">{fetching ? t('common.loading') : t('common.eachLineTier')}</div>
             </div>
           )}
           {mode === 'rename' && (
             <div className="space-y-2">
               <Input value={renameName} onChange={(e) => setRenameName(e.target.value)} placeholder={t('action.rename')} />
-              <div className="text-footnote text-gray-400">{t('rename.hint')}</div>
+              <div className="text-footnote text-subtle">{t('rename.hint')}</div>
             </div>
           )}
           {mode === 'other' && (
@@ -799,7 +799,7 @@ export function EditModals({ target, onClose }: { target: EditTarget | null; onC
                             'px-2 py-0.5 text-footnote rounded-full border transition-colors',
                             active
                               ? 'bg-primary text-primary-foreground border-primary'
-                              : 'text-gray-500 dark:text-gray-400 border-input hover:border-gray-400',
+                              : 'text-gray-500 dark:text-subtle border-input hover:border-gray-400',
                           )}
                         >
                           {g}
@@ -864,7 +864,7 @@ export function EditModals({ target, onClose }: { target: EditTarget | null; onC
                   <NumInput value={seedIdleLimit} min={0} disabled={seedIdleMode !== 1} placeholder="min" onChange={(v) => setSeedIdleLimit(v ?? null)} />
                 </div>
               </div>
-              <div className="text-footnote text-gray-400">{t('limits.tip')}</div>
+              <div className="text-footnote text-subtle">{t('limits.tip')}</div>
             </div>
           )}
         </div>

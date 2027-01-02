@@ -76,7 +76,7 @@ export function StatusIndicator({ className }: { className?: string }) {
         {stats && (
           <>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-gray-500 dark:text-gray-400">{t('status.sessionTraffic')}</span>
+              <span className="text-gray-500 dark:text-subtle">{t('status.sessionTraffic')}</span>
               <span className="tm-mono flex items-center gap-2 shrink-0">
                 <span className="text-green-600 dark:text-green-400">↓{formatBytes(stats.current.downloadedBytes)}</span>
                 <span className="text-blue-600 dark:text-blue-400">↑{formatBytes(stats.current.uploadedBytes)}</span>
@@ -84,15 +84,15 @@ export function StatusIndicator({ className }: { className?: string }) {
             </div>
             <div className="border-t border-white/60 dark:border-white/10 pt-2 space-y-1.5">
               <div className="flex justify-between gap-2">
-                <span className="text-gray-500 dark:text-gray-400">{t('session.downloaded')}</span>
+                <span className="text-gray-500 dark:text-subtle">{t('session.downloaded')}</span>
                 <span className="tm-mono text-green-600 dark:text-green-400">{formatBytes(stats.cumulative.downloadedBytes)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-gray-500 dark:text-gray-400">{t('session.uploaded')}</span>
+                <span className="text-gray-500 dark:text-subtle">{t('session.uploaded')}</span>
                 <span className="tm-mono text-blue-600 dark:text-blue-400">{formatBytes(stats.cumulative.uploadedBytes)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-gray-500 dark:text-gray-400">{t('session.sessionCount')}</span>
+                <span className="text-gray-500 dark:text-subtle">{t('session.sessionCount')}</span>
                 <span className="tm-mono">{stats.cumulative.sessionCount}</span>
               </div>
             </div>
@@ -100,7 +100,7 @@ export function StatusIndicator({ className }: { className?: string }) {
         )}
         {disk.single && (
           <div className="flex justify-between gap-2 border-t border-white/60 dark:border-white/10 pt-2">
-            <span className="text-gray-500 dark:text-gray-400">{t('statusBar.freeSpace')}</span>
+            <span className="text-gray-500 dark:text-subtle">{t('statusBar.freeSpace')}</span>
             <span className="tm-mono">
               {formatBytes(disk.single.freeSpace)}
               {disk.single.totalSize > 0 && ` / ${formatBytes(disk.single.totalSize)}`}
@@ -192,7 +192,7 @@ export const StatusBar: React.FC<Props> = ({ isMobile }) => {
       : ''
 
   return (
-    <div className="tm-dock glass-panel rounded-dock h-9 flex items-center gap-2 px-4 text-footnote text-gray-500 dark:text-gray-400 tm-glass-label">
+    <div className="tm-dock glass-panel rounded-dock h-9 flex items-center gap-2 px-4 text-footnote text-gray-500 dark:text-subtle tm-glass-label">
       {/* 左侧：连接状态 + 会话流量。流量紧跟在「已连接」之后——右侧那组统计由
           ml-auto 顶到右边，中间正是可利用的空档，不必把流量整块藏起来。
           窄屏只省掉「本次会话」这个文字标签，两个数字（↓/↑）始终保留。 */}
@@ -201,7 +201,7 @@ export const StatusBar: React.FC<Props> = ({ isMobile }) => {
         <span
           role="status"
           aria-live="polite"
-          className={cn('flex items-center gap-1.5 shrink-0', wsStatus === 'connected' ? 'text-green-600 dark:text-green-400' : 'text-gray-400')}
+          className={cn('flex items-center gap-1.5 shrink-0', wsStatus === 'connected' ? 'text-green-600 dark:text-green-400' : 'text-subtle')}
         >
           <span className={cn('w-1.5 h-1.5 rounded-full', wsStatus === 'connected' ? 'bg-green-500' : 'bg-gray-400 animate-pulse')} />
           {statusText}
@@ -218,7 +218,7 @@ export const StatusBar: React.FC<Props> = ({ isMobile }) => {
         {/* 本次会话流量：窄屏保留数字、只隐藏文字标签 */}
         {stats && (
           <span className="flex items-center gap-2 shrink-0 tm-mono">
-            <span className="text-gray-400 hidden sm:inline">{t('status.sessionTraffic')}</span>
+            <span className="text-subtle hidden sm:inline">{t('status.sessionTraffic')}</span>
             <span className="text-green-600 dark:text-green-400">↓{formatBytes(stats.current.downloadedBytes)}</span>
             <span className="text-blue-600 dark:text-blue-400">↑{formatBytes(stats.current.uploadedBytes)}</span>
           </span>
@@ -237,14 +237,14 @@ export const StatusBar: React.FC<Props> = ({ isMobile }) => {
           任何新增内容都会把左侧挤到换行甚至被裁掉（WebView 下尤其明显） */}
       <div className="ml-auto flex items-center gap-3 shrink-0">
         <span className="hidden md:flex items-center gap-1 shrink-0">
-          <span className="text-gray-400">{t('common.torrentCount')}</span>
+          <span className="text-subtle">{t('common.torrentCount')}</span>
           <span className="tm-mono">{torrents.length}</span>
         </span>
         <span className="hidden md:flex items-center gap-1 shrink-0 text-primary">
           {t('status.activeShort', { count: activeCount })}
         </span>
         {pausedCount > 0 && (
-          <span className="hidden md:flex items-center gap-1 shrink-0 text-gray-400">
+          <span className="hidden md:flex items-center gap-1 shrink-0 text-subtle">
             {t('status.pausedShort', { count: pausedCount })}
           </span>
         )}
@@ -258,11 +258,11 @@ export const StatusBar: React.FC<Props> = ({ isMobile }) => {
             单台窄屏同样降级为纯图标，数字收进 title 与详情弹层 */}
         {disk.aggregate ? (
           <span className="flex items-center gap-1 shrink-0" title={diskTitle}>
-            <HardDrive className="w-3 h-3 text-gray-400" />
+            <HardDrive className="w-3 h-3 text-subtle" />
           </span>
         ) : disk.single ? (
           <span className="flex items-center gap-1 shrink-0" title={diskTitle}>
-            <HardDrive className="w-3 h-3 text-gray-400" />
+            <HardDrive className="w-3 h-3 text-subtle" />
             <span className="tm-mono hidden md:inline">{formatBytes(disk.single.freeSpace)}</span>
           </span>
         ) : null}
@@ -290,7 +290,7 @@ export const StatusBar: React.FC<Props> = ({ isMobile }) => {
                       <span className="tm-mono shrink-0">
                         {r.ok ? formatBytes(r.freeSpace) : '--'}
                         {r.ok && r.totalSize > 0 && (
-                          <span className="text-gray-400"> / {formatBytes(r.totalSize)}</span>
+                          <span className="text-subtle"> / {formatBytes(r.totalSize)}</span>
                         )}
                       </span>
                     </div>
@@ -356,7 +356,7 @@ export const StatusBar: React.FC<Props> = ({ isMobile }) => {
                         <Icon
                           className={cn(
                             'w-3 h-3',
-                            item.key === 'error' && count > 0 ? 'text-red-500' : 'text-gray-400',
+                            item.key === 'error' && count > 0 ? 'text-red-500' : 'text-subtle',
                           )}
                         />
                         <span className="text-gray-600 dark:text-gray-300">{t(item.label)}</span>

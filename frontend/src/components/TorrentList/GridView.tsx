@@ -315,7 +315,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, s
                               title={labels.slice(2).join(', ')}
                               aria-expanded={false}
                               aria-label={`${t('card.expandLabels')}: ${labels.slice(2).join(', ')}`}
-                              className="tm-mono px-2 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer"
+                              className="tm-mono px-2 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-subtle hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer"
                             >
                               +{labels.length - 2}
                             </button>
@@ -333,7 +333,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, s
                             checked={selected}
                             aria-label={torrent.name}
                             onCheckedChange={() => { toggleSelect(torrent.id); setSelectAnchor(torrent.id) }}
-                            className={(isMobile || isCoarse) ? 'rounded-full' : undefined}
+                            className={cn('border-gray-300 hover:border-gray-400 dark:border-white/25 dark:hover:border-white/40', (isMobile || isCoarse) && 'rounded-full')}
                           />
                         </span>
                       )}
@@ -349,7 +349,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, s
                           trigger="click"
                           triggerAriaLabel={t('common.moreActions')}
                         >
-                          <span className="tm-hug w-8 h-8 rounded-full flex items-center justify-center text-gray-400 active:text-primary active:bg-primary/10">
+                          <span className="tm-hug w-8 h-8 rounded-full flex items-center justify-center text-subtle active:text-primary active:bg-primary/10">
                             <MoreVertical className="w-4 h-4" aria-hidden />
                           </span>
                         </TorrentMenuDropdown>
@@ -391,7 +391,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, s
                         {seedingFor && (
                           <>
                             <Sep />
-                            <span className="text-gray-400 dark:text-gray-500 truncate min-w-0">{seedingFor}</span>
+                            <span className="text-subtle dark:text-gray-500 truncate min-w-0">{seedingFor}</span>
                           </>
                         )}
                         {eta && (
@@ -437,7 +437,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, s
                               title={labels.slice(2).join(', ')}
                               aria-expanded={false}
                               aria-label={`${t('card.expandLabels')}: ${labels.slice(2).join(', ')}`}
-                              className="tm-mono shrink-0 px-1.5 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 cursor-pointer"
+                              className="tm-mono shrink-0 px-1.5 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-subtle cursor-pointer"
                             >
                               +{labels.length - 2}
                             </button>
@@ -472,7 +472,7 @@ export function GridView({ torrents, onOpenDetail, isMobile, onOpenBatchClean, s
                             setLabelsOpenId(null)
                           }}
                           aria-expanded={true}
-                          className="tm-mono px-2 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer"
+                          className="tm-mono px-2 py-0.5 rounded-full text-caption1 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-subtle hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer"
                         >
                           {t('card.collapseLabels')}
                         </button>

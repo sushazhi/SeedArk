@@ -112,7 +112,7 @@ export function ReplaceTrackerDialog({ open, onClose }: { open: boolean; onClose
         </>
       }
     >
-          <p className="text-footnote text-gray-400">{t('replaceTracker.description')}</p>
+          <p className="text-footnote text-subtle">{t('replaceTracker.description')}</p>
 
           {/* 搜索 Tracker */}
           <div className="space-y-1">
@@ -150,7 +150,7 @@ export function ReplaceTrackerDialog({ open, onClose }: { open: boolean; onClose
                   ))}
                 </div>
               ) : (
-                <div className="text-footnote text-gray-400 py-1">{t('replaceTracker.noMatchedTorrents')}</div>
+                <div className="text-footnote text-subtle py-1">{t('replaceTracker.noMatchedTorrents')}</div>
               )}
             </div>
           )}
@@ -401,8 +401,8 @@ export function BatchLimitDialog({ open, ids, onClose }: { open: boolean; ids: n
               <Switch checked={peerOn} onCheckedChange={setPeerOn} aria-label={t('limits.peersToggle')} />
             </div>
           </div>
-          <div className="text-footnote text-gray-400">{t('batch.limitHint')}</div>
-          <div className="text-footnote text-gray-400">{t('limits.tip')}</div>
+          <div className="text-footnote text-subtle">{t('batch.limitHint')}</div>
+          <div className="text-footnote text-subtle">{t('limits.tip')}</div>
     </ModalShell>
   )
 }
@@ -494,7 +494,7 @@ export function BatchMoveDialog({ open, ids, onClose }: { open: boolean; ids: nu
             <span className={label}>{t('action.moveData')}</span>
             <Switch checked={moveData} onCheckedChange={setMoveData} aria-label={t('action.moveData')} />
           </div>
-          <div className="text-footnote text-gray-400">
+          <div className="text-footnote text-subtle">
             {moveData ? t('batch.moveAllHint') : t('batch.moveCompletedOnlyHint')}
           </div>
     </ModalShell>
@@ -559,7 +559,7 @@ export function RemoveTorrentDialog({ open, ids, onClose }: { open: boolean; ids
         <div className="space-y-3">
           <div className="text-body">{t('confirm.removeContent')}</div>
           {selected.length > 0 && (
-            <div className="text-footnote text-gray-500 dark:text-gray-400">
+            <div className="text-footnote text-gray-500 dark:text-subtle">
               {t('confirm.selectedCount')}: {selected.length} · {t('confirm.seedingCount')}: {seedingCount}
             </div>
           )}
@@ -569,7 +569,7 @@ export function RemoveTorrentDialog({ open, ids, onClose }: { open: boolean; ids
             <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-2 space-y-1.5">
               <div className="flex items-center justify-between text-footnote text-gray-600 dark:text-gray-300">
                 <span>{t('confirm.removeProgress', { done: removeJob.done, total: removeJob.total })}</span>
-                <span className="tm-mono text-caption1 text-gray-400">
+                <span className="tm-mono text-caption1 text-subtle">
                   {Math.round((removeJob.done / Math.max(1, removeJob.total)) * 100)}%
                 </span>
               </div>
@@ -580,7 +580,7 @@ export function RemoveTorrentDialog({ open, ids, onClose }: { open: boolean; ids
                 />
               </div>
               {running && removeJob.activeId != null && (
-                <div className="text-caption1 text-gray-500 dark:text-gray-400 truncate">
+                <div className="text-caption1 text-gray-500 dark:text-subtle truncate">
                   {t('confirm.removingOne', {
                     name: torrents.find((x) => x.id === removeJob.activeId)?.name ?? `#${removeJob.activeId}`,
                   })}

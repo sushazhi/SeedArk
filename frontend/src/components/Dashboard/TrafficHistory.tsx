@@ -71,7 +71,7 @@ export function TrafficHistory() {
                 'tm-press h-9 rounded-md px-2.5 text-footnote font-medium transition-colors',
                 range === r
                   ? 'bg-white text-primary shadow-sm dark:bg-gray-700'
-                  : 'text-gray-500 hover:text-gray-700 dark:text-gray-400',
+                  : 'text-gray-500 hover:text-gray-700 dark:text-subtle',
               )}
             >
               {t(`traffic.range.${r}`)}
@@ -81,14 +81,14 @@ export function TrafficHistory() {
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center gap-2 py-10 text-footnote text-gray-500 dark:text-gray-400">
+        <div className="flex items-center justify-center gap-2 py-10 text-footnote text-gray-500 dark:text-subtle">
           <Loader2 className="h-4 w-4 animate-spin" />
           {t('traffic.loading')}
         </div>
       ) : error || !data ? (
         <div className="flex flex-col items-center gap-3 py-8 text-center">
           <AlertTriangle className="h-6 w-6" style={{ color: 'var(--color-status-error)' }} />
-          <p className="text-footnote text-gray-500 dark:text-gray-400">{t('traffic.loadFailed')}</p>
+          <p className="text-footnote text-gray-500 dark:text-subtle">{t('traffic.loadFailed')}</p>
           <Button variant="outline" size="sm" onClick={reload} className="gap-1.5">
             <RefreshCw className="h-3.5 w-3.5" />
             {t('traffic.retry')}
@@ -195,7 +195,7 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
 
   // 覆盖不全时把「从什么时候才有记录」摆在图下，而不是让人把前面的空桶当成没流量
   const coverageNote = coverage.since > data.start && (
-    <p className="mt-1 text-caption1 text-gray-400 dark:text-gray-500">
+    <p className="mt-1 text-caption1 text-subtle dark:text-gray-500">
       {t('traffic.coverage', { time: formatDate(coverage.since, EXACT_FMT[range]) })}
     </p>
   )
@@ -203,7 +203,7 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
   if (!hasData) {
     return (
       <div>
-        <p className="py-8 text-center text-footnote text-gray-400 dark:text-gray-500">{t('traffic.empty')}</p>
+        <p className="py-8 text-center text-footnote text-subtle dark:text-gray-500">{t('traffic.empty')}</p>
         {/* 空态更要说明起点：否则「没采到数据」与「这段时间真没流量」分不开 */}
         {coverageNote}
       </div>
@@ -238,7 +238,7 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
       <div className="flex gap-1.5">
         {/* y 轴刻度用 HTML 而不是 SVG <text>：SVG 会随容器整体缩放，
             桌面端弹窗里文字会被放大到 20px 以上 */}
-        <div className="flex shrink-0 flex-col justify-between text-caption2 leading-none tm-num text-gray-400 dark:text-gray-500">
+        <div className="flex shrink-0 flex-col justify-between text-caption2 leading-none tm-num text-subtle dark:text-gray-500">
           <span className="-translate-y-1/2">{formatBytes(yMax)}</span>
           <span>{formatBytes(yMax / 2)}</span>
           <span className="translate-y-1/2">{formatBytes(0)}</span>
@@ -301,7 +301,7 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
                 className="pointer-events-none absolute z-10 rounded-lg border border-gray-200/70 bg-white/95 px-2 py-1 text-caption1 shadow-lg backdrop-blur dark:border-white/10 dark:bg-gray-900/95"
                 style={{ left: `${cursorX}%`, top: `${cursorY}%`, transform: `translate(${tooltipX}, ${tooltipY})` }}
               >
-                <div className="whitespace-nowrap tm-num text-gray-500 dark:text-gray-400">
+                <div className="whitespace-nowrap tm-num text-gray-500 dark:text-subtle">
                   {formatDate(cursor.t, EXACT_FMT[range])}
                 </div>
                 <div className="mt-0.5 flex gap-2 whitespace-nowrap tm-num">
@@ -318,7 +318,7 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
           {/* 屏读用户看不到悬停，用方向键也能逐点走 */}
           <span className="sr-only">{t('traffic.keyboardHint')}</span>
           {/* x 轴刻度与图同宽同一列：不靠左内边距猜 y 轴标签的宽度 */}
-          <div className="mt-0.5 flex justify-between text-caption2 tm-num text-gray-400 dark:text-gray-500">
+          <div className="mt-0.5 flex justify-between text-caption2 tm-num text-subtle dark:text-gray-500">
             {ticks.map((tk) => (
               <span key={tk.idx}>{formatDate(tk.t, AXIS_FMT[range])}</span>
             ))}
@@ -333,7 +333,7 @@ function Chart({ data, range }: { data: TrafficHistory; range: TrafficRange }) {
         <span className="text-blue-600 dark:text-blue-400">
           ↑ {t('traffic.up')} {formatBytes(totals.up)}
         </span>
-        <span className="text-gray-500 dark:text-gray-400">
+        <span className="text-gray-500 dark:text-subtle">
           {t('traffic.peak')} {formatBytes(Math.max(peak.down, peak.up))} · {formatDate(peakPoint.t, EXACT_FMT[range])}
         </span>
       </div>

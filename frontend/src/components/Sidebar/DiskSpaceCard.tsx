@@ -16,7 +16,7 @@ export function DiskSpaceCard({ disk, ringSize = 58 }: { disk: DiskSpaces; ringS
   if (disk.aggregate) {
     return (
       <div className="shrink-0 glass-subcard rounded-tile px-3 py-2.5">
-        <div className="text-caption1 text-gray-400 flex items-center gap-1 mb-1">
+        <div className="text-caption1 text-subtle flex items-center gap-1 mb-1">
           <HardDrive className="w-3 h-3" />
           {t('statusBar.freeSpace')}
         </div>
@@ -28,7 +28,7 @@ export function DiskSpaceCard({ disk, ringSize = 58 }: { disk: DiskSpaces; ringS
               <span className="tm-mono text-caption1 text-gray-700 dark:text-gray-200 shrink-0">
                 {r.ok ? formatBytes(r.freeSpace) : '--'}
                 {r.ok && r.totalSize > 0 && (
-                  <span className="text-gray-400"> / {formatBytes(r.totalSize)}</span>
+                  <span className="text-subtle"> / {formatBytes(r.totalSize)}</span>
                 )}
               </span>
             </div>
@@ -61,11 +61,11 @@ export function DiskSpaceCard({ disk, ringSize = 58 }: { disk: DiskSpaces; ringS
           className="rounded-full grid place-items-center shrink-0"
           style={{ width: ringSize, height: ringSize, background: 'var(--color-track)' }}
         >
-          <HardDrive className="w-6 h-6 text-gray-400" />
+          <HardDrive className="w-6 h-6 text-subtle" />
         </div>
       )}
       <div className="min-w-0">
-        <div className="text-caption1 text-gray-400 flex items-center gap-1">
+        <div className="text-caption1 text-subtle flex items-center gap-1">
           <HardDrive className="w-3 h-3" />
           {t('statusBar.freeSpace')}
         </div>
@@ -73,7 +73,7 @@ export function DiskSpaceCard({ disk, ringSize = 58 }: { disk: DiskSpaces; ringS
           <span className="text-subhead font-semibold text-gray-700 dark:text-gray-200">
             {fs ? formatBytes(fs.freeSpace) : '--'}
           </span>
-          {total > 0 && <span className="text-caption1 text-gray-400"> / {formatBytes(total)}</span>}
+          {total > 0 && <span className="text-caption1 text-subtle"> / {formatBytes(total)}</span>}
         </div>
       </div>
     </div>

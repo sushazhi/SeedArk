@@ -75,7 +75,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
 
   if (loading) {
     return (
-      <div className="glass-subcard flex items-center justify-center gap-2 rounded-panel p-3 text-footnote text-gray-500 dark:text-gray-400">
+      <div className="glass-subcard flex items-center justify-center gap-2 rounded-panel p-3 text-footnote text-gray-500 dark:text-subtle">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
         {t('pt.loading')}
       </div>
@@ -83,7 +83,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   }
   if (error || !data) {
     return (
-      <div className="glass-subcard flex items-center justify-between gap-2 rounded-panel p-3 text-footnote text-gray-500 dark:text-gray-400">
+      <div className="glass-subcard flex items-center justify-between gap-2 rounded-panel p-3 text-footnote text-gray-500 dark:text-subtle">
         <span>{t('pt.loadFailed')}</span>
         <Button variant="outline" size="sm" className="h-7 text-caption1" onClick={reload}>
           {t('pt.retry')}
@@ -131,18 +131,18 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
       <div className="mb-1 flex items-center gap-1.5 text-footnote font-semibold">
         <Network className="h-4 w-4 text-primary" />
         {t('pt.registry.title')}
-        <span className="ml-auto text-caption2 font-normal text-gray-400 dark:text-gray-500">
+        <span className="ml-auto text-caption2 font-normal text-subtle dark:text-gray-500">
           {t('pt.registry.summary', { sites: sites.length, trackers: hostTotal, pending: unassigned.length })}
         </span>
       </div>
-      <p className="mb-2 text-caption2 text-gray-400 dark:text-gray-500">{t('pt.registry.hint')}</p>
+      <p className="mb-2 text-caption2 text-subtle dark:text-gray-500">{t('pt.registry.hint')}</p>
 
       {sites.length === 0 ? (
-        <p className="py-4 text-center text-footnote text-gray-400 dark:text-gray-500">{t('pt.registry.empty')}</p>
+        <p className="py-4 text-center text-footnote text-subtle dark:text-gray-500">{t('pt.registry.empty')}</p>
       ) : (
         <div className="max-h-[40vh] overflow-auto rounded-lg" tabIndex={0} role="region" aria-label={t('pt.registry.title')}>
           <table className="w-full min-w-[34rem] border-collapse text-footnote">
-            <thead className="sticky top-0 z-10 bg-white/95 text-caption1 text-gray-500 backdrop-blur dark:bg-gray-900/95 dark:text-gray-400">
+            <thead className="sticky top-0 z-10 bg-white/95 text-caption1 text-gray-500 backdrop-blur dark:bg-gray-900/95 dark:text-subtle">
               <tr>
                 <th className="whitespace-nowrap py-1 pr-2 text-left font-medium">{t('pt.registry.colSite')}</th>
                 <th className="whitespace-nowrap py-1 px-2 text-left font-medium">{t('pt.registry.colTrackers')}</th>
@@ -166,14 +166,14 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                     {/* 有规则的站把匹配串挂在名字下面：归属是靠 Trackers 还是靠这个模糊串，
                         决定了「解绑」按钮点下去有没有用 */}
                     {row.hasRule && row.match && (
-                      <span className="mt-0.5 block truncate text-caption2 text-gray-400 dark:text-gray-500">
+                      <span className="mt-0.5 block truncate text-caption2 text-subtle dark:text-gray-500">
                         {t('pt.registry.matchLine', { match: row.match })}
                       </span>
                     )}
                   </td>
                   <td className="px-2 py-1.5">
                     {row.trackers.length === 0 ? (
-                      <span className="text-gray-400 dark:text-gray-500">—</span>
+                      <span className="text-subtle dark:text-gray-500">—</span>
                     ) : (
                       <div className="flex flex-wrap gap-1">
                         {row.trackers.map((tr) => (
@@ -183,7 +183,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                               'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-caption1',
                               tr.count > 0
                                 ? 'bg-gray-500/10 text-gray-700 dark:text-gray-200'
-                                : 'bg-gray-500/5 text-gray-400 dark:text-gray-500',
+                                : 'bg-gray-500/5 text-subtle dark:text-gray-500',
                             )}
                             title={t(sourceLabelKey(tr.source))}
                           >
@@ -194,7 +194,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                             {(tr.source === 'rule' || tr.source === 'both') && (
                               <button
                                 type="button"
-                                className="text-gray-400 hover:text-red-500 disabled:opacity-50"
+                                className="text-subtle hover:text-red-500 disabled:opacity-50"
                                 aria-label={t('pt.registry.unbindAria', { host: tr.host })}
                                 disabled={busy}
                                 onClick={() => void unbind(row.site, tr.host)}
@@ -207,7 +207,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                             {tr.source === 'observed' && (
                               <button
                                 type="button"
-                                className="text-gray-400 hover:text-primary disabled:opacity-50"
+                                className="text-subtle hover:text-primary disabled:opacity-50"
                                 aria-label={t('pt.registry.pinAria', { host: tr.host })}
                                 disabled={busy}
                                 onClick={() => void bind(row.site, tr.host)}
@@ -220,7 +220,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                       </div>
                     )}
                   </td>
-                  <td className="whitespace-nowrap py-1.5 pl-2 text-right tm-num text-gray-500 dark:text-gray-400">
+                  <td className="whitespace-nowrap py-1.5 pl-2 text-right tm-num text-gray-500 dark:text-subtle">
                     {row.count}
                   </td>
                 </tr>
@@ -245,7 +245,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
             {unassigned.map((tr) => (
               <div key={`${tr.site}|${tr.host}`} className="flex flex-wrap items-center gap-1.5">
                 <span className="font-mono text-caption1 text-gray-600 dark:text-gray-300">{tr.host}</span>
-                <span className="text-caption2 tm-num text-gray-400 dark:text-gray-500">×{tr.count}</span>
+                <span className="text-caption2 tm-num text-subtle dark:text-gray-500">×{tr.count}</span>
                 <Input
                   list={SITE_LIST_ID}
                   value={drafts[tr.host] ?? ''}
@@ -269,7 +269,7 @@ export function SiteRegistryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
           </div>
         </div>
       )}
-      <p className="mt-1.5 text-caption2 text-gray-400 dark:text-gray-500">{t('pt.registry.note')}</p>
+      <p className="mt-1.5 text-caption2 text-subtle dark:text-gray-500">{t('pt.registry.note')}</p>
     </div>
   )
 }

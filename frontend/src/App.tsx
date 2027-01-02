@@ -469,10 +469,10 @@ export default function App() {
               </span>
               <p className="text-subhead font-semibold text-gray-800 dark:text-gray-100">{t('common.dragToAdd')}</p>
               {dragFiles.current.length > 0 && (
-                <p className="text-footnote mt-1.5 text-gray-500 dark:text-gray-400 break-all">{dragFiles.current.join(', ')}</p>
+                <p className="text-footnote mt-1.5 text-gray-500 dark:text-subtle break-all">{dragFiles.current.join(', ')}</p>
               )}
               {dragText.current && dragText.current.startsWith('magnet:') && (
-                <p className="text-footnote mt-1 text-gray-500 dark:text-gray-400 truncate">{dragText.current}</p>
+                <p className="text-footnote mt-1 text-gray-500 dark:text-subtle truncate">{dragText.current}</p>
               )}
             </div>
           </div>
@@ -657,7 +657,7 @@ export default function App() {
                   'h-8 rounded-md text-footnote font-medium transition-colors',
                   labelMode === mode
                     ? 'bg-white dark:bg-gray-700 text-primary shadow-sm'
-                    : 'text-gray-500 hover:text-gray-700 dark:text-gray-400',
+                    : 'text-gray-500 hover:text-gray-700 dark:text-subtle',
                 )}
               >
                 {label}

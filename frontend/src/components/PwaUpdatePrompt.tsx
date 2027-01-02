@@ -66,7 +66,7 @@ export function PwaUpdatePrompt() {
       </button>
       <button
         type="button"
-        className="tm-hug grid h-6 w-6 place-items-center rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="tm-hug grid h-6 w-6 place-items-center rounded-full text-subtle hover:text-gray-600 dark:hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={t('common.close')}
         onClick={() => setShow(false)}
       >

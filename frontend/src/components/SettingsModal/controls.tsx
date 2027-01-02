@@ -40,7 +40,7 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
     <Tag className={cn('flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-1.5', singleToggle && 'cursor-pointer')}>
       <div className="min-w-[10rem] max-w-full">
         <span className="text-body text-gray-600 dark:text-gray-300">{label}</span>
-        {hint && <p className="text-caption1 text-gray-400 mt-0.5">{hint}</p>}
+        {hint && <p className="text-caption1 text-subtle mt-0.5">{hint}</p>}
       </div>
       {labelled}
     </Tag>
@@ -130,9 +130,9 @@ export function Section({ id, title, children, defaultOpen, collapsible = true, 
           collapsible ? 'cursor-pointer' : 'cursor-default',
         )}
       >
-        {icon && <span className="shrink-0 text-gray-400 [&>svg]:w-4 [&>svg]:h-4">{icon}</span>}
+        {icon && <span className="shrink-0 text-subtle [&>svg]:w-4 [&>svg]:h-4">{icon}</span>}
         <span className="flex-1 min-w-0 truncate">{title}</span>
-        {collapsible && <ChevronRight className="w-4 h-4 shrink-0 transition-transform group-open:rotate-90 text-gray-400" />}
+        {collapsible && <ChevronRight className="w-4 h-4 shrink-0 transition-transform group-open:rotate-90 text-subtle" />}
       </summary>
       <div className="px-4 pb-4 space-y-1 border-t border-gray-100 dark:border-gray-700/40 pt-2">{children}</div>
     </details>
@@ -154,7 +154,7 @@ export function Group({ title, children }: { title: string; children: ReactNode 
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(next) }
         }}
-        className="w-full flex items-center gap-1.5 py-1.5 text-footnote font-medium text-gray-500 dark:text-gray-400 hover:text-primary dark:hover:text-primary rounded-md px-1 -mx-1 cursor-pointer select-none transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="w-full flex items-center gap-1.5 py-1.5 text-footnote font-medium text-gray-500 dark:text-subtle hover:text-primary dark:hover:text-primary rounded-md px-1 -mx-1 cursor-pointer select-none transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         {open ? <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden />}
         <span className="truncate">{title}</span>

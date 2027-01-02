@@ -98,8 +98,8 @@ function ToolBtn({ icon: Icon, title, onClick, danger, disabled, large }: {
         disabled
           ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
           : danger
-            ? 'text-gray-500 dark:text-gray-400 hover:text-red-500 hover:bg-red-500/10'
-            : 'text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10',
+            ? 'text-gray-500 dark:text-subtle hover:text-red-500 hover:bg-red-500/10'
+            : 'text-gray-500 dark:text-subtle hover:text-primary hover:bg-primary/10',
       )}
     >
       <Icon className="w-5 h-5" strokeWidth={1.75} />
@@ -178,7 +178,7 @@ function SpeedLimitPopover() {
             'tm-press relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
             !session
               ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-              : 'text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10',
+              : 'text-gray-500 dark:text-subtle hover:text-primary hover:bg-primary/10',
           )}
         >
           <Gauge className="w-5 h-5" strokeWidth={1.75} />
@@ -188,7 +188,7 @@ function SpeedLimitPopover() {
       <PopoverContent className="glass-panel-strong w-80 p-3" align="end">
         {session && (
           <div className="space-y-2 text-footnote">
-            <div className="text-caption1 font-medium text-gray-400">{t('session.bandwidth')}</div>
+            <div className="text-caption1 font-medium text-subtle">{t('session.bandwidth')}</div>
             <div className={row}>
               <span className="text-gray-600 dark:text-gray-300">{t('session.speedLimitDown')}</span>
               <div className="flex items-center gap-1.5">
@@ -408,7 +408,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
           <div className="hidden lg:flex leading-tight items-center gap-2">
             <span className="font-semibold text-subhead text-gray-800 dark:text-gray-100">
               <span className="text-primary">SeedArk</span>
-              {id === 'fnos' && <span className="text-gray-400 dark:text-gray-500 font-medium text-body"> for fnOS</span>}
+              {id === 'fnos' && <span className="text-subtle dark:text-gray-500 font-medium text-body"> for fnOS</span>}
             </span>
             {DEMO_MODE && (
               <span
@@ -438,7 +438,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
             {searchParsed.isRegex ? (
               <Regex className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary" aria-hidden />
             ) : (
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" aria-hidden />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-subtle" aria-hidden />
             )}
             <Input
               id="search-input"
@@ -544,7 +544,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="tm-press h-9 w-9 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  className="tm-press h-9 w-9 rounded-full flex items-center justify-center text-gray-500 dark:text-subtle hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   aria-label={t('common.moreActions')}
                   title={t('common.moreActions')}
                 >
@@ -640,7 +640,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
               title={t('notify.bellTitle')}
               aria-label={notifyUnread > 0 ? `${t('notify.bellTitle')} (${notifyUnread})` : t('notify.bellTitle')}
               className={cn(
-                'tm-press relative flex shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-gray-400',
+                'tm-press relative flex shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-subtle',
                 isMobile ? 'h-11 w-11' : 'h-11 w-11 sm:h-9 sm:w-9',
               )}
             >
@@ -669,7 +669,7 @@ export const TopBar: React.FC<Props> = ({ onOpenSettings, onOpenAdd, onOpenCreat
             <PopoverContent className="glass-panel-strong w-64 p-1.5" align="end">
               {/* 主题：浅色/深色 + 预设色板（选择不关闭弹层，便于实时预览） */}
               <div className="px-3 pt-2.5 pb-2">
-                <p className="text-caption1 font-medium text-gray-400 mb-1.5">{t('theme.title')}</p>
+                <p className="text-caption1 font-medium text-subtle mb-1.5">{t('theme.title')}</p>
                 <div className="flex rounded-lg bg-gray-100 dark:bg-gray-800/80 p-0.5 mb-2.5">
                   {(['light', 'dark'] as const).map((m) => (
                     <button

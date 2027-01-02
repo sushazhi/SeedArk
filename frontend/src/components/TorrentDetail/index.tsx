@@ -83,7 +83,7 @@ function InfoGrid({ items, twoCols = true }: { items: { key: string; label: stri
             twoCols && '[&:nth-child(even)]:border-l [&:nth-child(even)]:border-gray-200/60 [&:nth-child(even)]:pl-6 dark:[&:nth-child(even)]:border-white/10',
           )}
         >
-          <span className="text-gray-500 dark:text-gray-400 text-footnote shrink-0 pt-0.5">{item.label}</span>
+          <span className="text-gray-500 dark:text-subtle text-footnote shrink-0 pt-0.5">{item.label}</span>
           <span className="text-body text-right break-all min-w-0">{item.children}</span>
         </div>
       ))}
@@ -141,7 +141,7 @@ function FileRow({ node, depth, wanted, priorities, selectedRows, onToggleFile, 
             onClick={() => setOpen(!open)}
             aria-expanded={open}
             aria-label={`${t('detail.files')}: ${node.name}`}
-            className="w-8 h-8 -m-2 flex items-center justify-center text-gray-400 shrink-0 rounded-md hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="w-8 h-8 -m-2 flex items-center justify-center text-subtle shrink-0 rounded-md hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             <ChevronRight className={cn('w-3.5 h-3.5 transition-transform', open && 'rotate-90')} />
           </button>
@@ -150,13 +150,13 @@ function FileRow({ node, depth, wanted, priorities, selectedRows, onToggleFile, 
         )}
         {isDir
           ? (open ? <FolderOpen className="w-3.5 h-3.5 text-primary/70 shrink-0" /> : <Folder className="w-3.5 h-3.5 text-primary/70 shrink-0" />)
-          : <File className="w-3.5 h-3.5 text-gray-400 shrink-0" />}
+          : <File className="w-3.5 h-3.5 text-subtle shrink-0" />}
         {/* min-w：flex-1(basis 0) 在定宽列挤占下会塌缩到 0，真机上文件名因此不可见 */}
         <span className="min-w-[8rem] flex-1 truncate" title={node.path}>{node.name}</span>
         <button
           type="button"
           onClick={() => onRename(node)}
-          className="tm-reveal-hover p-2 -m-2 rounded-md text-gray-400 hover:text-primary shrink-0 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="tm-reveal-hover p-2 -m-2 rounded-md text-subtle hover:text-primary shrink-0 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           title={t('detail.rename')}
           aria-label={`${t('detail.rename')} ${node.name}`}
         >
@@ -242,7 +242,7 @@ function SimpleTable<T>({ columns, data, emptyText }: { columns: TableColumn<T>[
   }, [data, columns, sort])
 
   if (data.length === 0) {
-    return <div className="text-center text-gray-400 text-body py-8">{emptyText ?? t('common.empty')}</div>
+    return <div className="text-center text-subtle text-body py-8">{emptyText ?? t('common.empty')}</div>
   }
 
   const toggleSort = (key: string) =>
@@ -262,7 +262,7 @@ function SimpleTable<T>({ columns, data, emptyText }: { columns: TableColumn<T>[
     <div className="overflow-x-auto">
       <table className="w-full text-footnote">
         <thead>
-          <tr className="border-b border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400">
+          <tr className="border-b border-gray-200 dark:border-gray-700 text-gray-500 dark:text-subtle">
             {columns.map((c) => {
               const active = sort?.key === c.key
               const ariaSort = c.sortValue
@@ -420,7 +420,7 @@ function PiecesView({ torrent }: { torrent: Torrent }) {
           />
         </div>
       ) : (
-        <div className="text-body text-gray-400 py-4 text-center">{t('detail.piecesUnavailable')}</div>
+        <div className="text-body text-subtle py-4 text-center">{t('detail.piecesUnavailable')}</div>
       )}
       {hover >= 0 && bits && (
         <div className="text-footnote text-gray-500">
@@ -782,7 +782,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
       render: (p) => {
         const code = (geoMap[p.address as string]?.country || '').toUpperCase()
         // 无归属地（常见于内网出口 / 私有 IP）：与参考实现一致，地球占位
-        if (!/^[A-Z]{2}$/.test(code)) return <span className="text-gray-400">🌐</span>
+        if (!/^[A-Z]{2}$/.test(code)) return <span className="text-subtle">🌐</span>
         const name = countryName(code, i18n.language)
         // 自托管 SVG 国旗：Windows 无彩色国旗字体，emoji 会退化成字母
         return (
@@ -807,7 +807,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
         if (downloading && uploading) return <span className="text-green-600 dark:text-green-400">{t('detail.peerBoth')}</span>
         if (downloading) return <span className="text-green-600 dark:text-green-400">{t('detail.peerDownloading')}</span>
         if (uploading) return <span className="text-blue-600 dark:text-blue-400">{t('detail.peerUploading')}</span>
-        return <span className="text-gray-400">{t('detail.peerIdle')}</span>
+        return <span className="text-subtle">{t('detail.peerIdle')}</span>
       },
       // 排序顺序：双向 → 下载中 → 上传中 → 空闲
       sortValue: (p) => {
@@ -828,11 +828,11 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
   // stopped 收尾宣告的失败），不能按红色「失败」展示，避免误以为暂停后还在报错。
   const renderTrackerStatus = (r: Record<string, unknown>) => {
     if (detail?.status === 0) {
-      return <span className="text-gray-500 dark:text-gray-400" title={t('detail.trackerPausedHint')}>{t('detail.trackerStatusPaused')}</span>
+      return <span className="text-gray-500 dark:text-subtle" title={t('detail.trackerPausedHint')}>{t('detail.trackerStatusPaused')}</span>
     }
     if (r.lastAnnounceTimedOut) return <span className="text-amber-700 dark:text-amber-300">{t('detail.trackerStatusTimeout')}</span>
     if (r.lastAnnounceSucceeded) return <span className="text-green-600 dark:text-green-400">{t('detail.trackerStatusOk')}</span>
-    if (!(r.lastAnnounceTime as number)) return <span className="text-gray-400">{t('detail.trackerStatusPending')}</span>
+    if (!(r.lastAnnounceTime as number)) return <span className="text-subtle">{t('detail.trackerStatusPending')}</span>
     return <span className="text-red-500">{t('detail.trackerStatusFailed')}</span>
   }
 
@@ -856,8 +856,11 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
   ]
 
   const closeDetail = () => { onClose(); onOpenChange?.(false) }
-  // 测量就绪前按容器形态取保守默认宽度（右栏 420、弹窗/Sheet 600）
-  const wideContent = (bodyWidth ?? (resolvedVariant === 'pane' ? 420 : 600)) >= 560
+  // 测量就绪前按容器形态取保守默认宽度（右栏 420、弹窗 600）；底部 Sheet 恒为窄容器，
+  // 不依赖测量值——此前在移动端实测值滞后时 fallback 600 会让信息网格挤成两列、页签溢出
+  const wideContent = resolvedVariant === 'sheet'
+    ? false
+    : (bodyWidth ?? (resolvedVariant === 'pane' ? 420 : 600)) >= 560
 
   const body = (
     <div ref={bodyRef}>
@@ -871,20 +874,20 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
               </Button>
             </div>
           )}
-          <InfoGrid items={infoItems} twoCols={wideContent} />
+          <InfoGrid items={infoItems} twoCols={wideContent && resolvedVariant !== 'sheet'} />
           <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="w-full justify-start h-auto flex-nowrap overflow-x-auto bg-transparent border-b border-gray-200/40 dark:border-gray-700/30 rounded-none gap-1">
-          <TabsTrigger value="files" className="shrink-0">{t('detail.files')} ({detail.files?.length ?? 0})</TabsTrigger>
-          <TabsTrigger value="peers" className="shrink-0">{t('detail.peersWithCount', { count: detail.peers?.length ?? 0 })}</TabsTrigger>
-          <TabsTrigger value="trackers" className="shrink-0">{t('detail.trackers')} ({detail.trackerStats?.length ?? 0})</TabsTrigger>
-          <TabsTrigger value="pieces" className="shrink-0">{t('detail.pieces')}</TabsTrigger>
-          <TabsTrigger value="history" className="shrink-0">{t('detail.speedHistory')}</TabsTrigger>
+          <TabsTrigger value="files" className={cn('shrink-0', !wideContent && 'px-2 text-footnote')}>{t('detail.files')} ({detail.files?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="peers" className={cn('shrink-0', !wideContent && 'px-2 text-footnote')}>{t('detail.peersWithCount', { count: detail.peers?.length ?? 0 })}</TabsTrigger>
+          <TabsTrigger value="trackers" className={cn('shrink-0', !wideContent && 'px-2 text-footnote')}>{t('detail.trackers')} ({detail.trackerStats?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="pieces" className={cn('shrink-0', !wideContent && 'px-2 text-footnote')}>{t('detail.pieces')}</TabsTrigger>
+          <TabsTrigger value="history" className={cn('shrink-0', !wideContent && 'px-2 text-footnote')}>{t('detail.speedHistory')}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="files" className="pt-2">
-          <div className="flex items-center gap-2 mb-2 flex-wrap">
-            <div className="relative max-w-48">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+          <div className={cn('flex gap-2 mb-2', wideContent ? 'items-center flex-wrap' : 'flex-col items-stretch')}>
+            <div className={cn('relative', wideContent ? 'max-w-48' : 'w-full')}>
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-subtle" />
               <Input
                 value={fileQuery}
                 onChange={(e) => setFileQuery(e.target.value)}
@@ -893,35 +896,37 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
                 className="h-8 pl-8 text-footnote"
               />
             </div>
-            <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setAllWanted(true)}>{t('detail.selectAllFiles')}</Button>
-            <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setAllWanted(false)}>{t('detail.deselectAllFiles')}</Button>
-            <Select onValueChange={(v) => setPriorities((p) => p.map(() => Number(v)))}>
-              <SelectTrigger className="h-8 w-28 text-footnote" aria-label={t('detail.setAllPriority')}>
-                <SelectValue placeholder={t('detail.setAllPriority')} />
-              </SelectTrigger>
-              <SelectContent className="glass-panel-solid">
-                {prioOptions.map((o) => (
-                  <SelectItem key={o.value} value={String(o.value)}>{o.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setAllWanted(true)}>{t('detail.selectAllFiles')}</Button>
+              <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => setAllWanted(false)}>{t('detail.deselectAllFiles')}</Button>
+              <Select onValueChange={(v) => setPriorities((p) => p.map(() => Number(v)))}>
+                <SelectTrigger className="h-8 w-36 text-footnote" aria-label={t('detail.setAllPriority')}>
+                  <SelectValue placeholder={t('detail.setAllPriority')} />
+                </SelectTrigger>
+                <SelectContent className="glass-panel-solid">
+                  {prioOptions.map((o) => (
+                    <SelectItem key={o.value} value={String(o.value)}>{o.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             {selectedRows.size > 0 && (
-              <>
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-footnote text-blue-500">{`${t('detail.selectedFiles')} ${selectedRows.size}`}</span>
                 {prioOptions.map((o) => (
                   <Button key={o.value} size="sm" variant="outline" className="h-8 text-footnote" onClick={() => batchChangePriority(o.value)}>{o.label}</Button>
                 ))}
                 <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => batchChangeWanted(true)}>{t('detail.download')}</Button>
                 <Button size="sm" variant="outline" className="h-8 text-footnote" onClick={() => batchChangeWanted(false)}>{t('detail.skip')}</Button>
-              </>
+              </div>
             )}
-            <div className="flex-1" />
-            <Button size="sm" className="h-8 text-footnote" disabled={loading} onClick={saveFiles}>{t('common.save')}</Button>
+            {wideContent && <div className="flex-1" />}
+            <Button size="sm" className={cn('h-8 text-footnote', !wideContent && 'w-full')} disabled={loading} onClick={saveFiles}>{t('common.save')}</Button>
           </div>
 
           {/* 文件表头：窄容器（含 <560px 的右栏/Sheet）里 FileRow 会 flex-wrap 折行，表头按容器宽度隐藏 */}
           {wideContent && (
-          <div className="flex items-center gap-2 px-2 py-1.5 text-footnote text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700 font-medium">
+          <div className="flex items-center gap-2 px-2 py-1.5 text-footnote text-gray-500 dark:text-subtle border-b border-gray-200 dark:border-gray-700 font-medium">
             <span className="flex-1 min-w-0 truncate">{t('detail.fileName')}</span>
             <span className="w-16 shrink-0 text-right">{t('detail.fileSize')}</span>
             <span className="w-20 shrink-0">{t('detail.fileProgress')}</span>
@@ -936,7 +941,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
           )}
 
           {loading && filteredTree.length === 0 ? (
-            <div className="text-center text-gray-400 text-body py-8">{t('common.loading')}</div>
+            <div className="text-center text-subtle text-body py-8">{t('common.loading')}</div>
           ) : (
             // 文件树始终在有界内滚动区里滚动（不按视口 md 开关）：手机 Sheet、宽屏右栏与弹窗一致，
             // 上方 TabsList 与搜索/批量优先级/保存工具条不会被几百个文件顶出视口
@@ -1006,7 +1011,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
           </Tabs>
         </div>
       ) : (
-        <div className="text-center text-gray-400 text-body py-8">{t('common.loading')}</div>
+        <div className="text-center text-subtle text-body py-8">{t('common.loading')}</div>
       )}
     </div>
   )
@@ -1057,7 +1062,7 @@ export function TorrentDetail({ torrent, onClose, onOpenChange, isMobile, varian
               onClick={closeDetail}
               aria-label={t('common.close')}
               title={t('common.close')}
-              className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full text-gray-500 dark:text-subtle hover:text-primary hover:bg-primary/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="w-4 h-4" aria-hidden />
             </button>

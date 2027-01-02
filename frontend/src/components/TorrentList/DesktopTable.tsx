@@ -73,13 +73,13 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
       return <StatusTag torrent={torrent} />
     case 'download':
       return (
-        <span className={cn('tm-mono', torrent.rateDownload > 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500')}>
+        <span className={cn('tm-mono', torrent.rateDownload > 0 ? 'text-green-600 dark:text-green-400' : 'text-subtle dark:text-gray-500')}>
           {formatSpeed(torrent.rateDownload)}
         </span>
       )
     case 'upload':
       return (
-        <span className={cn('tm-mono', torrent.rateUpload > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-gray-500')}>
+        <span className={cn('tm-mono', torrent.rateUpload > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-subtle dark:text-gray-500')}>
           {formatSpeed(torrent.rateUpload)}
         </span>
       )
@@ -92,9 +92,9 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
     case 'peers':
       return (
         <span className="tm-mono text-footnote">
-          <span className={torrent.peersSendingToUs > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-gray-500'}>{torrent.peersSendingToUs}</span>
+          <span className={torrent.peersSendingToUs > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-subtle dark:text-gray-500'}>{torrent.peersSendingToUs}</span>
           <span className="text-gray-300 dark:text-gray-600"> / </span>
-          <span className={torrent.peersGettingFromUs > 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500'}>{torrent.peersGettingFromUs}</span>
+          <span className={torrent.peersGettingFromUs > 0 ? 'text-green-600 dark:text-green-400' : 'text-subtle dark:text-gray-500'}>{torrent.peersGettingFromUs}</span>
         </span>
       )
     case 'uploaded':
@@ -138,7 +138,7 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
               ))}
               {extraCount > 0 && (
                 <span
-                  className="tm-mono inline-flex items-center rounded-full px-1.5 py-0.5 leading-none text-caption2 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400"
+                  className="tm-mono inline-flex items-center rounded-full px-1.5 py-0.5 leading-none text-caption2 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-subtle"
                   title={labels.slice(MAX_LABELS).join(', ')}
                 >
                   +{extraCount}
@@ -162,7 +162,7 @@ function Cell({ torrent, col }: { torrent: Torrent; col: ColumnConfig }) {
               ? 'text-red-500'
               : (torrent.bandwidthPriority ?? 0) < 0
                 ? 'text-blue-500'
-                : 'text-gray-400 dark:text-gray-500',
+                : 'text-subtle dark:text-gray-500',
           )}
         >
           {(torrent.bandwidthPriority ?? 0) > 0
@@ -265,13 +265,25 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
   // 正在拖拽调宽的列（含实时预览宽度）：拖拽期间分隔线保持高亮，
   // 且只走本地状态——写 store 等于每帧序列化整份列配置落一次 localStorage
   const [resizing, setResizing] = useState<{ key: string; width: number } | null>(null)
+  // 列表可视宽度：列宽固定时右侧会空出一大块，同时在截断名称/速度。
+  // 用实测宽度把剩余空间按权重分给名称与 Tracker（见下方 colWidth），窗口变化时重新分配
+  const [containerW, setContainerW] = useState(0)
+  useEffect(() => {
+    const el = parentRef.current
+    if (!el) return
+    const update = () => setContainerW(el.clientWidth)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   // 表头拖拽调整列宽
   const startColResize = (e: React.MouseEvent, col: ColumnConfig) => {
     e.preventDefault()
     e.stopPropagation()
     const startX = e.clientX
-    const startWidth = col.width ?? 100
+    const startWidth = colWidth(col)
     const cleanup = () => {
       document.removeEventListener('mousemove', onMove)
       document.removeEventListener('mouseup', onUp)
@@ -282,7 +294,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
     const onMove = (ev: MouseEvent) =>
       setResizing({
         key: col.key,
-        width: Math.min(900, Math.max(60, Math.round(startWidth + ev.clientX - startX))),
+        width: baseWidthForDisplay(col, Math.min(900, Math.max(60, Math.round(startWidth + ev.clientX - startX)))),
       })
     const onUp = () => {
       cleanup()
@@ -298,7 +310,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
     document.addEventListener('mouseup', onUp)
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
-    setResizing({ key: col.key, width: startWidth })
+    setResizing({ key: col.key, width: col.width ?? 100 })
   }
 
   // 表头列拖拽移动（指针事件实现，不用 HTML5 DnD：避免浏览器半透明拖影、draggable 与调宽手柄冲突）
@@ -531,20 +543,39 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
 
   // 空结果不再提前 return 掉整个表格：表头留着，列入口（右键 / 右端按钮）才不至于
   // 跟着消失——筛选条件会被持久化，空列表恰恰是最需要改列配置的时候
-  // 所有列统一固定宽度（名称列默认 320），行尾占位吸收剩余空间
-  // 拖拽中的宽度只在本地预览态里，这里优先读它，表头与单元格才会实时跟手
-  const colWidth = (col: ColumnConfig) =>
+  // 列宽基准（store 里保存的 / 拖拽中的基准宽度）。列宽总和小于可视宽度时，
+  // 剩余空间按权重分给名称与 Tracker：它们最容易因列宽不足被截断，而右侧原本只是空白。
+  // 表头右端的列管理按钮与行尾各留 44px（w-11）占位，不再用 flex-1 吃掉余量。
+  const FLEX_COL_WEIGHTS: Record<string, number> = { name: 0.62, tracker: 0.2, download: 0.09, upload: 0.09 }
+  const baseColWidth = (col: ColumnConfig) =>
     resizing?.key === col.key ? resizing.width : col.width ?? 100
+  const visibleFlexCols = visibleColumns.filter((c) => c.key in FLEX_COL_WEIGHTS)
+  const visibleFlexWeight = visibleFlexCols.reduce((sum, c) => sum + FLEX_COL_WEIGHTS[c.key], 0)
+  const flexWeightOf = (key: string) => {
+    const w = FLEX_COL_WEIGHTS[key]
+    if (!w || visibleFlexWeight <= 0) return 0
+    return visibleFlexCols.some((c) => c.key === key) ? w / visibleFlexWeight : 0
+  }
+  const colsBaseTotalWidth = visibleColumns.reduce((sum, c) => sum + baseColWidth(c), 0) + (showCheckboxes ? 32 : 0)
+  // 显式给内容行一个确定的基准盒宽：列基准总和 + 复选框列 + 24px 左右内边距 + 44px 右端按钮余量。
+  // 不能只靠 flex 尾部空白撑开滚动区——Blink 不计入 flex 溢出末尾的弹性占位宽度，
+  // 会导致最后一列最多滚到贴右边缘、被悬浮的列管理按钮压住。
+  const scrollRowWidth = colsBaseTotalWidth + 68
+  const colSlack = Math.max(0, containerW - scrollRowWidth)
+  const colWidth = (col: ColumnConfig) => baseColWidth(col) + colSlack * flexWeightOf(col.key)
+  // 拖拽时鼠标位移对应的是「看到的宽度」；弹性列需要反解回基准宽度，视觉宽度才会跟手
+  const baseWidthForDisplay = (col: ColumnConfig, targetDisplay: number) => {
+    const w = flexWeightOf(col.key)
+    if (w <= 0 || containerW <= 0) return targetDisplay
+    const budget = containerW - 68 - (colsBaseTotalWidth - baseColWidth(col))
+    if (budget <= 0 || targetDisplay >= budget) return targetDisplay
+    return Math.min(900, Math.max(60, Math.round((targetDisplay - w * budget) / (1 - w))))
+  }
 
   const headerStyle = (col: ColumnConfig) => ({
     width: colWidth(col),
     flex: `0 0 ${colWidth(col)}px`,
   })
-  // 显式给内容行一个确定的盒宽：列宽总和 + 复选框列 + 24px 左右内边距 + 44px 右端按钮余量。
-  // 不能只靠 flex 尾部空白撑开滚动区——Blink 不计入 flex 溢出末尾的弹性占位宽度，
-  // 会导致最后一列最多滚到贴右边缘、被悬浮的列管理按钮压住。
-  const colsTotalWidth = visibleColumns.reduce((sum, c) => sum + colWidth(c), 0) + (showCheckboxes ? 32 : 0)
-  const scrollRowWidth = colsTotalWidth + 68
 
   // 可排序列的排序图标。图标槽位常驻（未排序时渲染等宽占位），
   // 否则切换排序字段时表头文字会因为多/少一个箭头而左右跳动
@@ -575,7 +606,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
           e.preventDefault()
           setColMenuPos({ x: e.clientX, y: e.clientY })
         }}
-        className="tm-table-header tm-glass-label h-9 text-footnote font-semibold tracking-wide text-gray-500 dark:text-gray-400 overflow-hidden"
+        className="tm-table-header tm-glass-label h-9 text-footnote font-semibold tracking-wide text-gray-500 dark:text-subtle overflow-hidden"
       >
         <div role="presentation" className="flex items-center h-full px-3" style={{ width: scrollRowWidth, minWidth: '100%' }}>
           {showCheckboxes && <div role="columnheader" className="w-8 shrink-0" />}
@@ -634,7 +665,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
               </div>
             )
           })}
-          <div className="flex-1" />
+          <div className="w-11 shrink-0" aria-hidden />
         </div>
       </div>
         {/* 列管理入口：此前只有「右键表头」一条路，触屏与触控板用户基本发现不了，
@@ -649,7 +680,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
           aria-expanded={!!colMenuPos}
           aria-label={t('columns.manage')}
           title={t('columns.manage')}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center h-8 w-8 rounded-md text-gray-500 dark:text-gray-400 bg-white/85 dark:bg-white/10 transition-colors hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center h-8 w-8 rounded-md text-gray-500 dark:text-subtle bg-white/85 dark:bg-white/10 transition-colors hover:text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <Columns3 className="w-4 h-4" />
         </button>
@@ -753,6 +784,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
                           checked={selectedIds.includes(torrent.id)}
                           aria-label={torrent.name}
                           onCheckedChange={() => { toggleSelect(torrent.id); setSelectAnchor(torrent.id) }}
+                          className="border-gray-300 hover:border-gray-400 dark:border-white/25 dark:hover:border-white/40"
                         />
                       </div>
                     )}
@@ -761,7 +793,7 @@ export function DesktopTable({ torrents, onOpenDetail, onOpenBatchClean, rowHeig
                         <Cell torrent={torrent} col={col} />
                       </div>
                     ))}
-                    <div className="flex-1" />
+                    <div className="w-11 shrink-0" aria-hidden />
                   </div>
                 </TorrentMenuDropdown>
               </div>
