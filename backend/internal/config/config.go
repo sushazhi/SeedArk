@@ -1,36 +1,40 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/spf13/viper"
+	"github.com/sushazhi/seedark/backend/internal/platform"
 )
 
 // Config 服务配置
 type Config struct {
-	TransmissionType  string        // 下载器类型：transmission（默认）| qbittorrent
-	TransmissionURL   string        // 下载器 RPC 端点（qBittorrent 填 WebUI 根地址）
-	User              string        // RPC 用户名
-	Password          string        // RPC 密码
-	Host              string        // 本服务监听地址（默认仅回环，避免局域网裸奔）
-	Port              string        // 本服务监听端口
-	APIToken          string        // 接口访问令牌；为空表示不启用鉴权
-	Platform          string        // 宿主平台：generic（默认）| fnos，留空时自动推断
-	GatewayPrefix     string        // 宿主网关挂载的 URL 前缀（如 /app/transmission）
-	TorrentPathRoots  []string      // 允许按路径读取 .torrent 的根目录（NAS 文件选择器）
-	PathMappings      []string      // 远端→本地路径映射（"远端路径=本地路径"），用于打开目录/复制路径的展示转换
-	PollInterval      time.Duration // WebSocket 轮询间隔
-	LogLevel          string        // 日志级别 debug/info/warn/error
-	DataDir           string        // 数据目录（状态文件存放位置）
-	MCPEnabled        bool          // 启用 MCP 服务（/mcp 端点，供 AI 客户端接入）
-	MCPAllowDelete    bool          // 允许通过 MCP 删除种子（高危操作，默认关闭）
-	MCPAllowDangerous bool          // 允许通过 MCP 执行其它高危操作（移动/重命名/执行做种策略，默认关闭）
-	MCPToken          string        // MCP 接入令牌；空表示不启用（仅建议回环 / 内网使用）
-	MCPPort           string        // MCP 专用直连端口；空表示不开启（socket 部署下供 AI 客户端绕过网关直连）
+	TransmissionType  string                  // 下载器类型：transmission（默认）| qbittorrent
+	TransmissionURL   string                  // 下载器 RPC 端点（qBittorrent 填 WebUI 根地址）
+	User              string                  // RPC 用户名
+	Password          string                  // RPC 密码
+	Host              string                  // 本服务监听地址（默认仅回环，避免局域网裸奔）
+	Port              string                  // 本服务监听端口
+	APIToken          string                  // 接口访问令牌；为空表示不启用鉴权
+	Platform          string                  // 宿主平台：generic（默认）| fnos，留空时自动推断
+	GatewayPrefix     string                  // 宿主网关挂载的 URL 前缀（如 /app/transmission）
+	TorrentPathRoots  []string                // 允许按路径读取 .torrent 的根目录（NAS 文件选择器）
+	PathMappings      []string                // 远端→本地路径映射（"远端路径=本地路径"），用于打开目录/复制路径的展示转换
+	PollInterval      time.Duration           // WebSocket 轮询间隔
+	LogLevel          string                  // 日志级别 debug/info/warn/error
+	DataDir           string                  // 数据目录（状态文件存放位置）
+	MCPEnabled        bool                    // 启用 MCP 服务（/mcp 端点，供 AI 客户端接入）
+	MCPAllowDelete    bool                    // 允许通过 MCP 删除种子（高危操作，默认关闭）
+	MCPAllowDangerous bool                    // 允许通过 MCP 执行其它高危操作（移动/重命名/执行做种策略，默认关闭）
+	MCPToken          string                  // MCP 接入令牌；空表示不启用（仅建议回环 / 内网使用）
+	MCPPort           string                  // MCP 专用直连端口；空表示不开启（socket 部署下供 AI 客户端绕过网关直连）
+	FeedbackLinks     []platform.FeedbackLink // 分发渠道注入的额外问题反馈入口；通常由打包方通过环境变量注入
 }
 
 // Load 加载配置，优先级：环境变量 > .env.local > .env > config.yaml > 默认值
@@ -136,6 +140,10 @@ func Load() (*Config, error) {
 		pathMappings = expandList(strings.Split(raw, ","))
 	}
 
+	// 分发渠道注入的额外反馈入口：FEEDBACK_LINKS（JSON 数组）优先，其次 config.yaml 的 feedback_links。
+	// 这是界面提示类信息，格式有误时记 warn 并忽略，不能让一个坏配置拖垮服务启动。
+	feedbackLinks := loadFeedbackLinks(v)
+
 	return &Config{
 		TransmissionType:  strings.TrimSpace(v.GetString("sa_type")),
 		TransmissionURL:   v.GetString("sa_url"),
@@ -156,7 +164,25 @@ func Load() (*Config, error) {
 		MCPAllowDangerous: v.GetBool("mcp_allow_dangerous"),
 		MCPToken:          strings.TrimSpace(v.GetString("mcp_token")),
 		MCPPort:           strings.TrimSpace(v.GetString("mcp_port")),
+		FeedbackLinks:     feedbackLinks,
 	}, nil
+}
+
+// loadFeedbackLinks 读取分发渠道注入的反馈入口（FEEDBACK_LINKS 环境变量 > config.yaml 的 feedback_links）。
+func loadFeedbackLinks(v *viper.Viper) []platform.FeedbackLink {
+	var raw []platform.FeedbackLink
+	if env, ok := os.LookupEnv("FEEDBACK_LINKS"); ok {
+		if strings.TrimSpace(env) != "" {
+			if err := json.Unmarshal([]byte(env), &raw); err != nil {
+				slog.Warn("FEEDBACK_LINKS 格式无效，已忽略（需为 JSON 数组）", "err", err)
+				return nil
+			}
+		}
+	} else if err := v.UnmarshalKey("feedback_links", &raw); err != nil {
+		slog.Warn("feedback_links 配置格式无效，已忽略", "err", err)
+		return nil
+	}
+	return platform.NormalizeFeedbackLinks(raw)
 }
 
 // expandList 清理并展开路径列表中的 ~ 与环境变量，丢弃空项

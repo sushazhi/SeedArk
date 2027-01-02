@@ -33,11 +33,23 @@ export interface HostEnv {
   [key: string]: unknown
 }
 
+/** 分发渠道注入的额外问题反馈入口（如应用打包仓库的 Issues） */
+export interface FeedbackLink {
+  /** 中文界面名称 */
+  label: string
+  /** 英文界面名称；缺省回退 label */
+  labelEn?: string
+  /** 仅 http(s) 外链 */
+  url: string
+}
+
 export interface HostPlatform {
   /** 平台标识：web | fnos | ... */
   readonly id: string
   /** 该平台实际具备的宿主能力（init 后填充） */
   readonly capabilities: ReadonlySet<Capability>
+  /** 分发渠道注入的额外反馈入口；未注入时为空，通用界面只显示自身 UI 仓库 */
+  readonly feedbackLinks: readonly FeedbackLink[]
   /** 探测宿主能力；可重复调用 */
   init(): Promise<void>
   /**

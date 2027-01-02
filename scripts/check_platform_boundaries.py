@@ -20,11 +20,14 @@ FRONTEND_PATTERNS = [
     re.compile(r"authorize(?:User|Shared)File"),
     re.compile(r"\bTrimApp\b"),
     re.compile(r"\bTRIM_[A-Z0-9_]+\b"),
+    # 具体应用包名/仓库属于打包渠道信息，不得写进通用界面或文案
+    re.compile(r"fnos-transmission"),
 ]
 
 BACKEND_PATTERNS = [
     re.compile(r"internal/platform/fnos"),
     re.compile(r"trim\.file\."),
+    re.compile(r"fnos-transmission"),
 ]
 
 

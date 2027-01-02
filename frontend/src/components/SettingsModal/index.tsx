@@ -214,18 +214,19 @@ function DirInput({ field, session, onCommit, 'aria-label': ariaLabel }: {
 
 // ========== 关于 ==========
 // 应用更新统一由 fnOS 应用中心分发：界面不再内置检查更新 / 一键更新 / fpk 下载。
-// 问题反馈渠道：界面（本仓库，已由 Transmission-WebUI-for-fnOS 更名为 SeedArk）
-// 与飞牛应用分发（fpk 下载）分属两个 GitHub 仓库。
+// 问题反馈渠道：界面（本仓库，已由 Transmission-WebUI-for-fnOS 更名为 SeedArk）固定显示；
+// 分发包专属渠道（如 fpk 打包仓库）由宿主/打包方注入（见 platform.feedbackLinks），
+// 通用界面不写死具体应用名，未注入时不显示。
 const UI_REPO_ISSUES = 'https://github.com/sushazhi/seedark/issues'
-const FPK_REPO_ISSUES = 'https://github.com/sushazhi/fnos-transmission/issues'
 
 // framed=false 供桌面端双列布局使用：那时左栏导航已经写着「关于」，
 // 再套一层同名可折叠卡片就是"点进去又套了一层"
 function AboutSection({ transmissionVersion, framed = true }: { transmissionVersion?: string; framed?: boolean }) {
-  const { t } = useTranslation()
-  const { id } = usePlatform()
-  // 平台标识只用于展示：跑在飞牛壳内才挂「for fnOS」与 fpk 分发渠道
+  const { t, i18n } = useTranslation()
+  const { id, feedbackLinks } = usePlatform()
+  // 平台标识只用于展示：跑在飞牛壳内才挂「for fnOS」
   const hosted = id === 'fnos'
+  const isEn = (i18n.language || 'zh').toLowerCase().startsWith('en')
 
   const body = (
     <>
@@ -241,17 +242,24 @@ function AboutSection({ transmissionVersion, framed = true }: { transmissionVers
         </div>
       </div>
 
-      {/* 问题反馈：界面与飞牛应用分属两处仓库，按问题类型引导到对应的 Issue 区 */}
+      {/* 问题反馈：UI 仓库固定显示；打包渠道注入的入口按注入内容追加 */}
       <div className="rounded-lg glass-section p-3 space-y-2">
         <div className="flex items-center gap-1.5 text-footnote font-medium text-gray-700 dark:text-gray-200">
           <Bug className="w-3.5 h-3.5 text-primary" />
           {t('session.feedback')}
         </div>
-        <p className="text-caption1 text-subtle">{t(hosted ? 'session.feedbackHint' : 'session.feedbackHintUi')}</p>
+        <p className="text-caption1 text-subtle">
+          {t(feedbackLinks.length > 0 ? 'session.feedbackHint' : 'session.feedbackHintUi')}
+        </p>
         <div className="space-y-1.5">
           <FeedbackLink href={UI_REPO_ISSUES} label={t('session.feedbackUi')} />
-          {/* fpk 安装渠道仅在飞牛环境存在，渠道行随之显隐 */}
-          {hosted && <FeedbackLink href={FPK_REPO_ISSUES} label={t('session.feedbackFpk')} />}
+          {feedbackLinks.map((link) => (
+            <FeedbackLink
+              key={link.url}
+              href={link.url}
+              label={isEn ? link.labelEn || link.label : link.label}
+            />
+          ))}
         </div>
       </div>
     </>

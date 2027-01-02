@@ -1,5 +1,6 @@
-import type { Capability, HostEnv, HostPlatform, PickOptions } from './types'
+import type { Capability, FeedbackLink, HostEnv, HostPlatform, PickOptions } from './types'
 import { startDirPermissionRepair } from './fnosDirRepair'
+import { APP_BASE } from './appBase'
 
 /** 飞牛 fnOS 宿主提供的能力全集（探测成功后整体启用） */
 const CAPABILITIES: readonly Capability[] = [
@@ -25,6 +26,48 @@ interface TrimAppInstance {
 
 type TrimAppCtor = new () => TrimAppInstance
 
+/**
+ * 读取打包渠道注入的额外问题反馈入口（后端 /api/platform/feedback）。
+ * 未注入、接口不可用或数据不合法时返回空列表，界面只显示 SeedArk UI 仓库。
+ */
+async function loadFeedbackLinks(): Promise<FeedbackLink[]> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 3000)
+  try {
+    const resp = await fetch(`${APP_BASE}/api/platform/feedback`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+    if (!resp.ok) return []
+    const body = (await resp.json()) as { data?: { links?: unknown } } | null
+    const raw = body?.data?.links
+    if (!Array.isArray(raw)) return []
+    const out: FeedbackLink[] = []
+    const seen = new Set<string>()
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue
+      const rec = item as Record<string, unknown>
+      const url = typeof rec.url === 'string' ? rec.url.trim() : ''
+      const label = typeof rec.label === 'string' ? rec.label.trim() : ''
+      const labelEn = typeof rec.labelEn === 'string' ? rec.labelEn.trim() : ''
+      if ((!label && !labelEn) || url === '' || seen.has(url)) continue
+      try {
+        const parsed = new URL(url)
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue
+      } catch {
+        continue
+      }
+      seen.add(url)
+      out.push({ label: label || labelEn, labelEn: labelEn || label, url })
+    }
+    return out
+  } catch {
+    return []
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 // 动态加载宿主 SDK：非 fnOS 环境既加载不到，也不该被打进主包
 async function loadTrimApp(): Promise<TrimAppCtor | null> {
   try {
@@ -45,6 +88,7 @@ async function loadTrimApp(): Promise<TrimAppCtor | null> {
 export async function createFnOSPlatform(): Promise<HostPlatform> {
   const caps = new Set<Capability>()
   let env: HostEnv = {}
+  let feedbackLinks: FeedbackLink[] = []
   let ctor: TrimAppCtor | null = null
   let loaded = false
 
@@ -59,6 +103,9 @@ export async function createFnOSPlatform(): Promise<HostPlatform> {
   const platform: HostPlatform = {
     id: 'fnos',
     capabilities: caps,
+    get feedbackLinks() {
+      return feedbackLinks
+    },
 
     async init() {
       const Ctor = await app()
@@ -68,6 +115,8 @@ export async function createFnOSPlatform(): Promise<HostPlatform> {
         if (!cfg) return
         CAPABILITIES.forEach((c) => caps.add(c))
         env = cfg
+        // 仅确认在飞牛壳内后才请求打包渠道信息；普通 Web 部署不发这个请求
+        feedbackLinks = await loadFeedbackLinks()
       } catch {
         // 非 fnOS 环境：保持零能力，由调用方回退到通用平台
       }

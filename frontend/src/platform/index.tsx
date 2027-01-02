@@ -61,6 +61,8 @@ export function usePlatform() {
       id: platform.id,
       ready,
       can: (c: Capability) => platform.can(c),
+      /** 分发渠道注入的额外反馈入口（如应用打包仓库），未注入时为空 */
+      feedbackLinks: platform.feedbackLinks,
       pickFiles: (opts?: PickOptions) => platform.pickFiles(opts),
       pickFolder: () => platform.pickFolder(),
       authorizePath: (path: string) => platform.authorizePath(path),

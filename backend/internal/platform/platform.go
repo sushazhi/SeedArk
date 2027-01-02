@@ -8,6 +8,7 @@ package platform
 
 import (
 	"net/http"
+	neturl "net/url"
 	"regexp"
 	"strings"
 
@@ -35,6 +36,52 @@ type Config struct {
 	// 缓存）必须放在这里：系统临时目录所有本机用户可写，固定文件名 +
 	// 可预置软链会让服务以自身权限覆盖任意文件。
 	DataDir string
+	// FeedbackLinks 分发渠道（如 fpk 打包方）注入的额外问题反馈入口。
+	// 为空表示当前渠道没有额外入口，界面只显示 SeedArk 自身 UI 仓库。
+	FeedbackLinks []FeedbackLink
+}
+
+// FeedbackLink 分发渠道注入的额外问题反馈入口（如应用打包仓库的 Issues）。
+// 应用包身份与分发仓库属于打包渠道信息，由打包方在运行时注入，
+// 通用界面与文案不得写死具体应用名。
+type FeedbackLink struct {
+	// Label 中文界面名称
+	Label string `json:"label" mapstructure:"label"`
+	// LabelEn 英文界面名称；缺省回退 Label
+	LabelEn string `json:"labelEn" mapstructure:"labelEn"`
+	// URL 仅接受 http(s) 外链
+	URL string `json:"url" mapstructure:"url"`
+}
+
+// NormalizeFeedbackLinks 清洗并过滤反馈入口：丢弃缺少名称、地址非法（非 http/https）
+// 或重复的项，英文名称缺省时回退中文名称，保证界面渲染出的每一项都可读、可点。
+func NormalizeFeedbackLinks(items []FeedbackLink) []FeedbackLink {
+	out := make([]FeedbackLink, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for _, it := range items {
+		label := strings.TrimSpace(it.Label)
+		labelEn := strings.TrimSpace(it.LabelEn)
+		linkURL := strings.TrimSpace(it.URL)
+		if label == "" {
+			label = labelEn
+		}
+		if labelEn == "" {
+			labelEn = label
+		}
+		if label == "" || linkURL == "" {
+			continue
+		}
+		u, err := neturl.Parse(linkURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			continue
+		}
+		if _, dup := seen[linkURL]; dup {
+			continue
+		}
+		seen[linkURL] = struct{}{}
+		out = append(out, FeedbackLink{Label: label, LabelEn: labelEn, URL: linkURL})
+	}
+	return out
 }
 
 // SecurityPolicy 安全响应头与同源判定策略。

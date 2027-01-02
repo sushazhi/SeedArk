@@ -22,6 +22,7 @@ type Platform struct {
 	prefix     string
 	fileAccess platform.FileAccess
 	paths      *pathHandler
+	feedback   []platform.FeedbackLink
 }
 
 // New 构造 fnOS 平台
@@ -32,6 +33,8 @@ func New(cfg platform.Config) platform.Platform {
 		// 配置 FILE_ALLOWED_PREFIXES 后可把范围收紧到指定目录，不影响其它能力。
 		fileAccess: platform.NewFileAccess(true, cfg.FileAllowedPrefixes),
 		paths:      &pathHandler{tc: newTrimPathClient(cfg.GatewayPrefix)},
+		// 应用包分发渠道（如 fpk 打包仓库）由打包方注入，未注入时为空
+		feedback: platform.NormalizeFeedbackLinks(cfg.FeedbackLinks),
 	}
 	return p
 }
@@ -57,9 +60,20 @@ func (p *Platform) SecurityPolicy() platform.SecurityPolicy {
 
 func (p *Platform) FileAccess() platform.FileAccess { return p.fileAccess }
 
-// RegisterRoutes 挂载 fnOS 专属接口：语义路径转换。
+// RegisterRoutes 挂载 fnOS 专属接口：语义路径转换、分发渠道反馈入口。
 // 应用更新不走应用内下载，统一由 fnOS 应用中心分发。
 func (p *Platform) RegisterRoutes(g *gin.RouterGroup) {
 	g.POST("/paths/semantic", p.paths.convert)
 	g.GET("/session/check-dir", p.checkDir)
+	g.GET("/platform/feedback", p.feedbackLinks)
+}
+
+// feedbackLinks 返回打包渠道注入的额外问题反馈入口。
+// 未注入（非 fnos-transmission 等打包渠道）时返回空列表，关于页只显示 SeedArk UI 仓库。
+func (p *Platform) feedbackLinks(c *gin.Context) {
+	links := p.feedback
+	if links == nil {
+		links = []platform.FeedbackLink{}
+	}
+	respond(c, gin.H{"links": links})
 }

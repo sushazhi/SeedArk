@@ -103,6 +103,8 @@ func main() {
 		FileAllowedPrefixes: append(append([]string{}, cfg.TorrentPathRoots...), cfg.DataDir),
 		// 平台落盘（缓存/快照等）统一放数据目录，避免系统临时目录被预置软链
 		DataDir: cfg.DataDir,
+		// 分发渠道（打包方）注入的额外问题反馈入口，未注入时关于页只显示 UI 仓库
+		FeedbackLinks: cfg.FeedbackLinks,
 	})
 	slog.Info("宿主平台已就绪", "platform", plat.ID(),
 		"gatewayPrefix", gatewayPrefix, "registered", strings.Join(platform.Registered(), ","))

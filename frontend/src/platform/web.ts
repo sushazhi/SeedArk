@@ -9,6 +9,7 @@ import type { Capability, HostPlatform } from './types'
 export const webPlatform: HostPlatform = {
   id: 'web',
   capabilities: new Set<Capability>(),
+  feedbackLinks: [],
   async init() {
     // 通用平台没有需要探测的宿主能力
   },

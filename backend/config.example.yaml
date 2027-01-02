@@ -31,3 +31,10 @@ mcp_token: ""
 # MCP 专用直连端口（1-65535，留空 = 不开启；修改需重启生效）。
 # 该端口不经过宿主网关统一认证，因此必须同时配置 mcp_token 才会启动
 mcp_port: ""
+
+# 分发渠道注入的额外问题反馈入口（显示在「设置 → 关于」，默认只显示 SeedArk UI 仓库）。
+# 由打包方注入（如飞牛 fpk 的启动脚本通过 FEEDBACK_LINKS 传入），自行部署通常留空。
+# feedback_links:
+#   - label: "应用仓库（中文名称）"
+#     labelEn: "App repo (English label)"
+#     url: "https://github.com/owner/repo/issues"
