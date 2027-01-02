@@ -228,6 +228,8 @@ export const demoAdapter: AxiosAdapter = async (config) => {
 
   // —— 多服务器 ——
   if (url === '/servers' && method === 'get') return respond(config, serverList())
+  // 演示模式没有本机下载器可探测：返回空候选，不弹引导窗
+  if (url === '/servers/detect' && method === 'get') return respond(config, { candidates: [] })
   if (url === '/servers' && method === 'post') { serverSave((body.servers ?? []) as never[]); return respond(config) }
   if (url === '/servers/switch' && method === 'post') return respond(config, serverSwitch(num(body.index) ?? 0))
   // 指定服务器的会话：桌面端设置面板按服务器标签各读各的，缺这条会让

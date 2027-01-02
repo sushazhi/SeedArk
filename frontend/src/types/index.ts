@@ -465,6 +465,18 @@ export interface ServerInfo {
   diskTotal?: number
 }
 
+// 后端自动探测到的本机下载器
+export interface DetectedDownloader {
+  type: DownloaderKind
+  // 可直接填入服务器配置的连接地址（Transmission 为 RPC 地址，qBittorrent 为 WebUI 根地址）
+  url: string
+  host: string
+  port: number
+  // 该下载器开启了认证，添加时需要填写用户名/密码
+  authRequired: boolean
+  version?: string
+}
+
 // 自动文件管理规则
 export interface AutoMoveRule {
   id: string

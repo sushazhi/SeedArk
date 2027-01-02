@@ -582,6 +582,15 @@ export default {
       diskTotal: '磁盘总容量',
       diskTotalUnit: 'GB，留空未知',
     },
+    // 自动探测到本机下载器时的添加提醒
+    detected: {
+      title: '发现本机下载器',
+      desc: '检测到本机正在运行以下下载器，可直接添加为服务器：',
+      authRequired: '需要登录',
+      addAndConnect: '添加并连接',
+      added: '已添加服务器',
+      later: '暂不添加',
+    },
     // 设置面板的目标标签与驱动自述面板（qBittorrent 设置）
     targetTitle: '设置目标',
     targetCurrent: '当前连接',

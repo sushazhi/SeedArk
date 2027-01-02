@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/sushazhi/seedark/backend/internal/applog"
 	"github.com/sushazhi/seedark/backend/internal/automove"
 	"github.com/sushazhi/seedark/backend/internal/config"
+	"github.com/sushazhi/seedark/backend/internal/detect"
 	"github.com/sushazhi/seedark/backend/internal/driver"
 	"github.com/sushazhi/seedark/backend/internal/middleware"
 	"github.com/sushazhi/seedark/backend/internal/models"
@@ -53,6 +55,8 @@ type Handler struct {
 	apiToken     string
 	mcp          *McpControl
 	pathMappings []models.PathMapping
+	// localProbe 本机下载器探测（测试注入；nil 时执行真实端口探测）
+	localProbe func(context.Context) []detect.Candidate
 	// wsTickets 一次性 WebSocket 握手票据（见 wsticket.go）
 	wsTickets *wsTicketStore
 
@@ -248,6 +252,7 @@ func (h *Handler) Register(r *gin.Engine, prefix string) {
 		// 多服务器管理
 		api.GET("/servers", h.listServers)
 		api.POST("/servers", h.saveServers)
+		api.GET("/servers/detect", h.detectServers)
 		api.DELETE("/servers/:index", h.deleteServer)
 		api.POST("/servers/switch", h.switchServer)
 		// 指定服务器的会话配置（聚合视图下设置面板按服务器标签各读各的）

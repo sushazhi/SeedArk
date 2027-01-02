@@ -1,5 +1,5 @@
 import { client, request } from './client'
-import type { AutoMoveRule, BandwidthGroup, CreateTorrentJobStatus, CreateTorrentServerOptions, PathMapping, SeedPolicyGuard, SeedPolicyLog, SeedPolicyResult, SeedPolicyRule, ServerInfo, ServerSessionResponse, Session, SessionStats, SessionStatus, SpeedPolicyGuard, SpeedPolicyResult, SpeedPolicyRule, Torrent } from '@/types'
+import type { AutoMoveRule, BandwidthGroup, CreateTorrentJobStatus, CreateTorrentServerOptions, DetectedDownloader, PathMapping, SeedPolicyGuard, SeedPolicyLog, SeedPolicyResult, SeedPolicyRule, ServerInfo, ServerSessionResponse, Session, SessionStats, SessionStatus, SpeedPolicyGuard, SpeedPolicyResult, SpeedPolicyRule, Torrent } from '@/types'
 
 // 添加种子时的下载器专属选项（目前仅 qBittorrent 消费，其余下载器由后端忽略）
 export interface AddTorrentExtra {
@@ -215,6 +215,9 @@ export const serverApi = {
   save: (servers: ServerInfo[]) => request<{ updated: boolean; warning?: string }>(client.post('/servers', { servers })),
   remove: (index: number) => request<{ deleted: boolean; warning?: string }>(client.delete(`/servers/${index}`)),
   switch: (index: number) => request<{ index: number; version: string; warning?: string }>(client.post('/servers/switch', { index })),
+  // 自动探测本机运行的下载器：失败时不弹全局错误（首次启动探测失败是常态）
+  detect: () =>
+    request<{ candidates: DetectedDownloader[] }>(client.get('/servers/detect', { timeout: 5000, ...{ silent: true } })),
 }
 
 // 自动文件管理

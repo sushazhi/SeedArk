@@ -292,14 +292,20 @@ function isConnMismatch(err: unknown): boolean {
 // 下载器元信息（默认地址 / 显示名 / 短标 / 是否 schema 驱动）集中在注册表
 
 // 设置弹窗：连接配置 + 轮询 + 队列 + Blocklist + 端口测试 + 界面 + 高级会话
-export function SettingsModal({ open, onClose, isMobile: isMobileProp }: { open: boolean; onClose: () => void; isMobile?: boolean }) {
+export function SettingsModal({ open, onClose, isMobile: isMobileProp, initialPane }: { open: boolean; onClose: () => void; isMobile?: boolean; initialPane?: string }) {
   const { t, i18n } = useTranslation()
   const { isMobile: viewportMobile } = useResponsive()
   const isMobile = isMobileProp ?? viewportMobile
   // 桌面端左栏选中的节；移动端进入子页时同样复用它记录当前节
-  const [pane, setPane] = useState('connection')
+  const [pane, setPane] = useState(initialPane ?? 'connection')
   // 移动端当前处于「分组索引」还是「单节子页」：false 索引，true 子页
-  const [mobileSectionOpen, setMobileSectionOpen] = useState(false)
+  const [mobileSectionOpen, setMobileSectionOpen] = useState(initialPane != null && initialPane !== 'connection')
+  // 外部指定初始节（如自动探测到下载器添加后跳转多服务器管理）：每次打开时落位
+  useEffect(() => {
+    if (!open || !initialPane) return
+    setPane(initialPane)
+    if (initialPane !== 'connection') setMobileSectionOpen(true)
+  }, [open, initialPane])
   // 关闭那一刻同步归零子页状态：若留到下次 open 的被动 effect 里重置，
   // 重开首帧会先挂载上次的子页（并发请求）再跳回索引
   const closeSettings = useCallback(() => {

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { torrentApi, sessionApi, settingsApi } from '@/api/torrent'
 import { AddTorrent } from '@/components/AddTorrent'
 import { AuthTokenDialog } from '@/components/AuthTokenDialog'
+import { LocalDownloaderPrompt } from '@/components/LocalDownloaderPrompt'
 import { DesktopSidebar, MobileDrawer, STATUS_ITEMS } from '@/components/Sidebar'
 import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt'
 import { StatusBar } from '@/components/StatusBar'
@@ -114,6 +115,16 @@ export default function App() {
 
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // 打开设置时可指定落到哪一节（如自动探测添加服务器后跳到多服务器管理）；普通打开为 undefined
+  const [settingsPane, setSettingsPane] = useState<string | undefined>(undefined)
+  const openSettings = (pane?: string) => {
+    setSettingsPane(pane)
+    setSettingsOpen(true)
+  }
+  const closeSettings = () => {
+    setSettingsOpen(false)
+    setSettingsPane(undefined)
+  }
   const [createOpen, setCreateOpen] = useState(false)
   // 统计并进保种台后只剩一个入口：一颗弹窗、一个 open 状态
   const [ptOpen, setPtOpen] = useState(false)
@@ -480,7 +491,7 @@ export default function App() {
         {wsStatus === 'disconnected' && torrents.length === 0 ? (
           // 断线且库中无数据：列表空态会谎称「还没有添加任何任务」（首次连不上时库本来就是空的），
           // 这里改说真实状态并给出下一步
-          <DisconnectedList onOpenSettings={() => setSettingsOpen(true)} />
+          <DisconnectedList onOpenSettings={() => openSettings()} />
         ) : (
           <TorrentList
             torrents={filtered}
@@ -501,7 +512,7 @@ export default function App() {
           displayWidth={layout.sidebarSlot}
           maxWidth={400}
           onOpenDrawer={() => setDrawerOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettings()}
         />
       )}
 
@@ -516,7 +527,7 @@ export default function App() {
           isMobile={isCompactLayout}
           allowTable={layout.allowTable}
           onOpenDrawer={() => setDrawerOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettings()}
           onOpenAdd={() => setAddOpen(true)}
           onOpenCreate={() => setCreateOpen(true)}
           onOpenPT={() => setPtOpen(true)}
@@ -559,7 +570,7 @@ export default function App() {
           onClose={() => setDrawerOpen(false)}
           onOpenSettings={() => {
             setDrawerOpen(false)
-            setSettingsOpen(true)
+            openSettings()
           }}
         />
       )}
@@ -601,7 +612,7 @@ export default function App() {
       </div>
       {settingsMounted && (
         <Suspense fallback={null}>
-          <LazySettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} isMobile={isCompactLayout} />
+          <LazySettingsModal open={settingsOpen} onClose={closeSettings} isMobile={isCompactLayout} initialPane={settingsPane} />
         </Suspense>
       )}
       {ptMounted && (
@@ -632,6 +643,7 @@ export default function App() {
       </DeferredDialog>
       <PwaUpdatePrompt />
       <AuthTokenDialog />
+      <LocalDownloaderPrompt onOpenSettings={openSettings} />
       <ConfirmHost />
       {/* 系统 chrome 颜色跟随品牌预设，否则 PWA 下顶栏色带断层会破坏玻璃延伸感 */}
       <ThemeColors />

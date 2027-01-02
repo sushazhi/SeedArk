@@ -584,6 +584,15 @@ export default {
       diskTotal: 'Disk total',
       diskTotalUnit: 'GB; blank = unknown',
     },
+    // Prompt shown when a local downloader is auto-detected
+    detected: {
+      title: 'Local downloader found',
+      desc: 'A downloader is running on this machine. You can add it as a server:',
+      authRequired: 'Login required',
+      addAndConnect: 'Add & connect',
+      added: 'Server added',
+      later: 'Not now',
+    },
     // Settings target tabs + driver-described panel (qBittorrent settings)
     targetTitle: 'Settings target',
     targetCurrent: 'Current connection',
